@@ -307,8 +307,8 @@ export function CustomerHome({ user, preview = false, layoutOverride, offersOver
             </Link>
           </div>
 
-          <OfferCarousel3D enabled={webCarousel} variant="stack" label={homeText('exclusiveProductsTitle','Exclusive Products')} fallbackClass="ae-best-offer-carousel" fallbackRef={bestTrack} onInteract={()=>{bestPauseUntil.current=Date.now()+8000;}} onFallbackScroll={()=>{const track=bestTrack.current;if(!track||!track.firstElementChild)return;const first=(track.firstElementChild as HTMLElement).offsetLeft;let nearest=0,distance=Infinity;Array.from(track.children).forEach((item,index)=>{const delta=Math.abs((item as HTMLElement).offsetLeft-first-track.scrollLeft);if(delta<distance){nearest=index;distance=delta;}});setBestIndex(nearest%Math.max(1,bestOffers.length));}}>
-            {(!webCarousel&&bestOffers.length>1?[...bestOffers,bestOffers[0]]:bestOffers).map((offer, idx) => {
+          <OfferCarousel3D enabled variant="stack" label={homeText('exclusiveProductsTitle','Exclusive Products')} fallbackClass="ae-best-offer-carousel">
+            {bestOffers.map((offer, idx) => {
               const photo = getOfferPhoto(offer, idx);
               const tag = getOfferDiscountTag(idx);
               return (
@@ -350,7 +350,6 @@ export function CustomerHome({ user, preview = false, layoutOverride, offersOver
               );
             })}
           </OfferCarousel3D>
-          {!webCarousel&&bestOffers.length>1&&<div className="ae-best-loop-line" role="status" aria-label={`${uiText('Offer')} ${bestIndex+1} / ${bestOffers.length}`}><span style={{left:`${bestIndex*100/bestOffers.length}%`,width:`${100/bestOffers.length}%`}}/></div>}
         </section>
 
         <section style={sectionStyle('image')} className="ae-discovery-section ae-admin-image-grid" aria-label="Featured images">{sections.find(row=>row.id==='image')?.images?.map(image=><img key={image.id} src={image.url} alt={image.alt} loading="lazy"/>)}</section>
@@ -372,7 +371,7 @@ export function CustomerHome({ user, preview = false, layoutOverride, offersOver
           </div>
 
           {/* Horizontal Swipe Carousel */}
-          <OfferCarousel3D enabled={webCarousel} variant="coverflow" label={homeText('trendingTitle','Trending Offers')} fallbackClass="ae-nearby-offer-rail">
+          <OfferCarousel3D enabled variant="coverflow" label={homeText('trendingTitle','Trending Offers')} fallbackClass="ae-nearby-offer-rail">
             {trendingOffers.map((offer, idx) => {
               const photo = getOfferPhoto(offer, idx + 3);
               const tag = getOfferDiscountTag(idx + 2);
