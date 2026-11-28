@@ -660,8 +660,8 @@ function calculateFixedPurchasePoints(amount, pointsPer100 = 10) {
 }
 
 const atomicPointsEnabled = process.env.ATOMIC_POINTS_ENABLED === 'true';
-async function processPurchase(params, idempotencyKey, redemption = null) {
-  if (atomicPointsEnabled || redemption) {
+async function processPurchase(params, idempotencyKey, redemption = null, forceAtomic = false) {
+  if (atomicPointsEnabled || redemption || forceAtomic) {
     const result = await supabaseAdmin.rpc('ae_points_transaction', {
       p_merchant_id: params.p_merchant_id, p_customer_code: params.p_customer_code,
       p_amount: params.p_amount, p_rate: params.p_points_per_100,
@@ -6154,8 +6154,10 @@ async function runMerchantCheckout(req, res) {
     redemptionContext = { customer, membership, discountPercentage: discount.percentage, discountAmount: discount.amount, discountType: discount.type, discountValue: discount.value };
   }
   
-  req.checkoutPurchaseStarted = true;
-  const { data, error, redemption: atomicRedemption } = await processPurchase({
+  if(req.body.couponCode&&redemptionContext)redemptionContext.discountAmount=Math.round(redemptionContext.discountAmount*100)/100;
+  let checkoutResult;
+  try {
+    const purchaseParameters = {
     p_customer_code: customerCode,
     p_merchant_id: req.auth.profile.merchant_id,
     p_amount: amount,
@@ -6165,12 +6167,20 @@ async function runMerchantCheckout(req, res) {
     p_points_per_100: requestedRate,
     p_source: 'qr',
     p_location: cleanText(req.body.location, 160) || 'In-store',
-  }, req.get('Idempotency-Key'), redemptionContext);
+  };
+    if(req.body.couponCode){
+      const isUuid=/^[a-f0-9-]{36}$/i.test(customerCode);const found=await supabaseAdmin.from('customers').select('id').eq(isUuid?'id':'customer_code',customerCode).maybeSingle();
+      if(found.error||!found.data)return res.status(400).json({error:'Unable to verify coupon customer.'});
+      checkoutResult=await require('./backend/checkout-coupon.cjs').checkoutWithCoupon({database:checkoutBillDatabase,code:req.body.couponCode,merchantId:req.auth.profile.merchant_id,customerId:found.data.id,bill:amount,discount:Number(redemptionContext?.discountAmount||0),rate:requestedRate,pointsToRedeem,operationKey:req.get('Idempotency-Key'),context:{location:purchaseParameters.p_location,paymentMode:req.body.paymentMode||'pilot_app_only'},run:async key=>{req.checkoutPurchaseStarted=true;return processPurchase(purchaseParameters,key,redemptionContext,true);}});
+    }else{req.checkoutPurchaseStarted=true;checkoutResult=await processPurchase(purchaseParameters,req.get('Idempotency-Key'),redemptionContext);}
+  }catch(error){return res.status(error.status||503).json({success:false,error:error.message||'Coupon checkout unavailable.'});}
+  const {data,error,redemption:atomicRedemption,couponDiscount=0,couponReplay=false}=checkoutResult;
   if (error || !data?.[0]) {
     return res.status(400).json({ success: false, error: error?.message || 'Checkout failed' });
   }
   const purchase = data[0];
   const orderId = purchase.order_id || purchase.id;
+  if(couponReplay)return res.status(200).json({success:true,purchase,redemption:atomicRedemption||null,discountAmount:Number(redemptionContext?.discountAmount||0)+couponDiscount,couponDiscount,paymentMode:req.body.paymentMode||'pilot_app_only',whatsapp:{skipped:true,reason:'push_only'}});
   let redemption = atomicRedemption || null;
   const { data: merchantForNotification } = await supabaseAdmin
     .from('active_merchants')
@@ -6178,7 +6188,8 @@ async function runMerchantCheckout(req, res) {
     .eq('id', req.auth.profile.merchant_id)
     .maybeSingle();
   const merchantName = merchantForNotification?.name || 'your merchant';
-  const cashAmount = Math.max(0, amount - Number(redemptionContext?.discountAmount || 0));
+  const totalDiscount = Number(redemptionContext?.discountAmount || 0) + couponDiscount;
+  const cashAmount = Math.max(0, Math.round((amount-totalDiscount)*100)/100);
   let cashPaymentRecorded = null;
   if (req.body.paymentMode === 'cash') {
     const { error: cashPaymentError } = await supabaseAdmin.from('payment_transactions').insert({
@@ -6200,12 +6211,12 @@ async function runMerchantCheckout(req, res) {
         const billRef = database.collection('ae_checkout_bills').doc(billId);
         await database.runTransaction(async tx => {
           if ((await tx.get(billRef)).exists) return;
-          tx.set(billRef, { customerId: purchase.customer_id, merchantId: req.auth.profile.merchant_id, merchantName, total: amount, discount: Number(redemptionContext?.discountAmount || 0), payable: cashAmount, paymentMode: req.body.paymentMode === 'cash' ? 'cash' : 'customer_payment', paymentStatus: req.body.paymentMode === 'cash' ? 'paid' : 'pending', createdAt: Date.now(), dismissed: false });
+          tx.set(billRef, { customerId: purchase.customer_id, merchantId: req.auth.profile.merchant_id, merchantName, total: amount, discount: totalDiscount, regularDiscount: Number(redemptionContext?.discountAmount||0), couponDiscount, payable: cashAmount, paymentMode: req.body.paymentMode === 'cash' ? 'cash' : 'customer_payment', paymentStatus: req.body.paymentMode === 'cash' ? 'paid' : 'pending', createdAt: Date.now(), dismissed: false });
         });
         if (req.body.paymentMode === 'cash') {
           await pushToCustomer(purchase.customer_id, 'Cash payment confirmed ✓', `${merchantName}: ₹${cashAmount.toFixed(2)} received in cash. Your bill is ready in AE.`, { url: '/customer/home', type: 'checkout_bill', billId, paymentMode: 'cash' });
         } else {
-          await pushToCustomer(purchase.customer_id, 'Your checkout bill', `${merchantName}: total ₹${amount.toFixed(2)}, discount ₹${Number(redemptionContext?.discountAmount || 0).toFixed(2)}, payable ₹${cashAmount.toFixed(2)}.`, { url: '/customer/home', type: 'checkout_bill', billId });
+          await pushToCustomer(purchase.customer_id, 'Your checkout bill', `${merchantName}: total ₹${amount.toFixed(2)}, discount ₹${totalDiscount.toFixed(2)}, payable ₹${cashAmount.toFixed(2)}.`, { url: '/customer/home', type: 'checkout_bill', billId });
         }
       } catch (error) { console.warn('Checkout bill notification failed:', error.message); }
     }
@@ -6219,7 +6230,7 @@ async function runMerchantCheckout(req, res) {
   await pushToRole('admin', 'Customer purchase recorded', `${merchantName} recorded a purchase of ₹${amount}.`, { url: `/orders?orderId=${encodeURIComponent(orderId)}`, orderId, type: 'purchase' });
   // Purchases use native push notifications only. WhatsApp is reserved for
   // onboarding (welcome and temporary-password messages).
-  res.status(201).json({ success: true, purchase, redemption, discountAmount: redemptionContext?.discountAmount || 0, paymentMode: req.body.paymentMode || 'pilot_app_only', cashPaymentRecorded, whatsapp: { skipped: true, reason: 'push_only' } });
+  res.status(201).json({ success: true, purchase, redemption, discountAmount: totalDiscount, couponDiscount, paymentMode: req.body.paymentMode || 'pilot_app_only', cashPaymentRecorded, whatsapp: { skipped: true, reason: 'push_only' } });
 }
 app.post('/api/checkouts', requireAuth, requireRole('merchant'), runMerchantCheckout);
 

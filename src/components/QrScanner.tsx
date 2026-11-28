@@ -1,3 +1,4 @@
+import {CheckoutCoupon,type CheckoutCouponValue} from './CheckoutCoupon';
 import { uiText } from '../uiText';
 import { maskedPhone } from '../maskedPhone';
 import { useEffect, useRef, useState } from 'react';
@@ -43,6 +44,8 @@ export default function QrScanner({ settings, autoStart = false, mode = 'earn', 
   const [message, setMessage] = useState(() => t('scanner.secure'));
   const [starting, setStarting] = useState(false);
   const [amount, setAmount] = useState('');
+  const [couponChecking,setCouponChecking]=useState(false);
+  const [coupon,setCoupon]=useState<CheckoutCouponValue|null>(null);
   const [notes, setNotes] = useState('');
   const [pointsToRedeem, setPointsToRedeem] = useState('100');
   const [discountType, setDiscountType] = useState<'percentage' | 'flat' | 'none'>(settings.merchantDiscountType ?? 'percentage');
@@ -197,11 +200,11 @@ export default function QrScanner({ settings, autoStart = false, mode = 'earn', 
     mutationFn: (verifiedPaymentId?: string) => apiFetch<{ purchase: { points_earned: number }; discountAmount?: number; cashPaymentRecorded?: boolean | null; whatsapp: { queued?: boolean; sent?: boolean } }>('/api/checkouts', {
       method: 'POST',
       headers: { 'Idempotency-Key': checkoutKey.current },
-      body: JSON.stringify({ customerCode: shopRequest?.customerCode || customer?.id, shopRequestId: shopRequest?.id, amount: Number(amount), rewardPercentage: percentage, pointsToRedeem: transactionMode === 'combined' && discountType !== 'none' ? 100 : 0, discountType, discountValue: Number(discountValue), paymentMode, location: notes.trim() || 'In-store' }),
+      body: JSON.stringify({ customerCode: shopRequest?.customerCode || customer?.id, shopRequestId: shopRequest?.id, amount: Number(amount), rewardPercentage: percentage, pointsToRedeem: transactionMode === 'combined' && discountType !== 'none' ? 100 : 0, discountType, discountValue: Number(discountValue), paymentMode, location: notes.trim() || 'In-store',...(coupon?{couponCode:coupon.code}:{}) }),
     }),
     onSuccess(data) {
       showToast(paymentMode === 'cash' ? `Cash received ✓ ₹${Math.max(0, Number(amount) - Number(data.discountAmount || 0)).toFixed(2)} · checkout complete${data.cashPaymentRecorded === false ? ' (payment record could not sync)' : ''}` : t('scanner.checkoutSaved', { points: formatPoints(data.purchase.points_earned) }), data.cashPaymentRecorded === false ? 'error' : 'success');
-      setCustomer(null); setAmount(''); locked.current = false;
+      setCustomer(null); setCoupon(null); setAmount(''); locked.current = false;
       setPaymentTransactionId(''); setPointsToRedeem('100');
       setPaymentMode('pilot_app_only');
       void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
@@ -244,7 +247,7 @@ export default function QrScanner({ settings, autoStart = false, mode = 'earn', 
     onError(error) { showToast(error.message, 'error'); },
   });
 
-  const postScan = customer ? <ScannedCheckout customer={customer} combined={transactionMode === 'combined'} setCombined={value=>setTransactionMode(value?'combined':'earn')} amount={amount} setAmount={setAmount} rate={percentage} setRate={setPercentage} rates={Array.from(new Set([percentage,...(settings.earnOptions || [5,10,20,30,50])])).filter(n=>n>=1 && n<=100)} discountType={discountType} setDiscountType={setDiscountType} discountValue={discountValue} setDiscountValue={setDiscountValue} points={points} notes={notes} setNotes={setNotes} busy={checkout.isPending} paymentLocked={false} onSubmit={()=>void payAndCheckout()} onBack={()=>{setCustomer(null);setPaymentTransactionId('');locked.current=false;setMessage(t('scanner.ready'));}}/> : null;
+  const postScan = customer ? <ScannedCheckout couponDiscount={coupon?.value||0} couponControl={<CheckoutCoupon customerCode={shopRequest?.customerCode||customer.id} bill={Number(amount)||0} regularDiscount={transactionMode==='combined'&&discountType!=='none'?Math.round(Math.min(Number(amount)||0,Math.max(0,discountType==='flat'?Number(discountValue)||0:(Number(amount)||0)*(Number(discountValue)||0)/100))*100)/100:0} busy={checkout.isPending} onChange={setCoupon} onChecking={setCouponChecking}/>} customer={customer} combined={transactionMode === 'combined'} setCombined={value=>setTransactionMode(value?'combined':'earn')} amount={amount} setAmount={setAmount} rate={percentage} setRate={setPercentage} rates={Array.from(new Set([percentage,...(settings.earnOptions || [5,10,20,30,50])])).filter(n=>n>=1 && n<=100)} discountType={discountType} setDiscountType={setDiscountType} discountValue={discountValue} setDiscountValue={setDiscountValue} points={points} notes={notes} setNotes={setNotes} busy={checkout.isPending||couponChecking} paymentLocked={false} onSubmit={()=>void payAndCheckout()} onBack={()=>{setCustomer(null);setPaymentTransactionId('');locked.current=false;setMessage(t('scanner.ready'));}}/> : null;
 
   if (shopRequest && !customer) {
     return <section className="panel scanner-panel">
