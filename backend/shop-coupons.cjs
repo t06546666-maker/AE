@@ -1,29 +1,70 @@
 const crypto=require('node:crypto');
+function configurationReady(settings) {
+ const triggers=settings?.triggerShops||[],shops=settings?.shops||[];
+ return triggers.length>0&&triggers.every(trigger=>shops.some(shop=>shop.merchantId!==trigger.merchantId&&shop.limit>0));
+}
 async function issueCoupon({database,customerId,orderId,purchaseMerchantId,push}){
  if(!customerId||!orderId||!purchaseMerchantId)return null;
  const db=await database(),ref=db.collection('ae_shop_coupons').doc(customerId),configRef=db.collection('ae_coupon_settings').doc('campaign');
- const result=await db.runTransaction(async tx=>{const existing=await tx.get(ref),config=await tx.get(configRef);if(existing.exists)return null;const current=config.data(),available=(current?.shops||[]).filter(s=>s.issued<s.limit);if(!current?.active||!available.length||!current.shops.some(s=>s.merchantId===purchaseMerchantId))return null;const shop=available[crypto.randomInt(available.length)],code=crypto.randomBytes(16).toString('hex'),now=Date.now();const coupon={value:100,merchantId:shop.merchantId,merchantName:shop.name,code,status:'available',revealed:false,qualifyingOrderId:orderId,qualifyingMerchantId:purchaseMerchantId,issuedAt:new Date(now).toISOString(),expiresAt:new Date(now+7*86400000).toISOString()};tx.create(db.collection('ae_coupon_codes').doc(code),{customerId});tx.create(ref,coupon);tx.update(configRef,{shops:current.shops.map(s=>s.merchantId===shop.merchantId?{...s,issued:s.issued+1}:s)});return coupon;});
+ const result=await db.runTransaction(async tx=>{
+  const existing=await tx.get(ref),config=await tx.get(configRef);if(existing.exists)return null;
+  const current=config.data(),trigger=(current?.triggerShops||[]).find(s=>s.merchantId===purchaseMerchantId);
+  if(!current?.active||!trigger||trigger.issued>=trigger.limit)return null;
+  const available=(current.shops||[]).filter(s=>s.merchantId!==purchaseMerchantId&&(s.issued||0)<s.limit);
+  if(!available.length)return null;
+  const shop=available[crypto.randomInt(available.length)],code=crypto.randomBytes(16).toString('hex'),now=Date.now();
+  const coupon={value:100,merchantId:shop.merchantId,merchantName:shop.name,code,status:'available',revealed:false,qualifyingOrderId:orderId,qualifyingMerchantId:purchaseMerchantId,issuedAt:new Date(now).toISOString(),expiresAt:new Date(now+7*86400000).toISOString()};
+  tx.create(db.collection('ae_coupon_codes').doc(code),{customerId});tx.create(ref,coupon);
+  tx.update(configRef,{shops:current.shops.map(s=>s.merchantId===shop.merchantId?{...s,issued:(s.issued||0)+1}:s),triggerShops:current.triggerShops.map(s=>s.merchantId===purchaseMerchantId?{...s,issued:(s.issued||0)+1}:s)});
+  return coupon;
+ });
  if(result&&push)await push(customerId,'Your ₹100 coupon is ready','Open My Coupons and scratch to reveal your selected shop.',{url:'/customer/coupons',type:'shop_coupon'});return result;
 }
 function registerShopCoupons(app,{auth,customerAuth,adminRole,merchantRole,database,supabase}){
  const wrap=fn=>async(req,res)=>{res.set('Cache-Control','no-store');try{await fn(req,res);}catch(e){res.status(e.status||503).json({error:e.publicMessage||(e.status?e.message:null)||'Coupons are unavailable. Please try again.'});}};
  const fail=message=>{const e=Error(message);e.status=400;e.publicMessage=message;throw e;};
- app.get('/api/admin/shop-coupons',auth,adminRole,wrap(async(req,res)=>{const db=await database(),doc=await db.collection('ae_coupon_settings').doc('campaign').get();const shops=await supabase.from('active_merchants').select('id,name').order('name');if(shops.error)throw shops.error;res.json({settings:doc.data()||{active:false,shops:[]},merchants:shops.data||[]});}));
+ app.get('/api/admin/shop-coupons',auth,adminRole,wrap(async(req,res)=>{
+  const db=await database(),doc=await db.collection('ae_coupon_settings').doc('campaign').get();
+  const shops=await supabase.from('active_merchants').select('id,name').order('name');if(shops.error)throw shops.error;
+  const stored=doc.data()||{active:false,shops:[]},settings={...stored,triggerShops:stored.triggerShops||[]};
+  const ready=configurationReady(settings);
+  res.json({settings:{...settings,configurationReady:ready,issuanceEnabled:settings.active===true&&ready,...(!ready?{configurationMessage:'Select purchase-trigger shops and at least one different redemption shop for every trigger shop.'}:{})},merchants:shops.data||[]});
+ }));
  app.put('/api/admin/shop-coupons',auth,adminRole,wrap(async(req,res)=>{
-  const rows=req.body.shops;if(!Array.isArray(rows)||rows.length>100)fail('Select up to 100 shops.');
-  const seen=new Set();for(const row of rows){if(!/^[a-f0-9-]{36}$/i.test(row.merchantId)||seen.has(row.merchantId)||!Number.isInteger(row.limit)||row.limit<1||row.limit>10000)fail('Enter valid shops and whole coupon quantities.');seen.add(row.merchantId);}
-  if(req.body.active===true&&!rows.length)fail('Select at least one shop.');
-  const check=rows.length?await supabase.from('active_merchants').select('id,name').in('id',rows.map(r=>r.merchantId)):{data:[]};if(check.error||check.data.length!==rows.length)fail('A selected shop is unavailable.');
-  const db=await database(),ref=db.collection('ae_coupon_settings').doc('campaign');await db.runTransaction(async tx=>{const old=(await tx.get(ref)).data()||{};const shops=rows.map(row=>{const previous=(old.shops||[]).find(s=>s.merchantId===row.merchantId);if(row.limit<(previous?.issued||0))fail('Quantity cannot be less than coupons already issued.');return {merchantId:row.merchantId,name:check.data.find(m=>m.id===row.merchantId).name,limit:row.limit,issued:previous?.issued||0};});if((old.shops||[]).some(s=>s.issued>0&&!seen.has(s.merchantId)))fail('Keep shops with issued coupons in the campaign.');tx.set(ref,{active:req.body.active===true,shops,updatedAt:new Date().toISOString()});});res.json({success:true});
+  function validateRows(rows,label){
+   if(!Array.isArray(rows)||rows.length>100)fail('Select up to 100 '+label+'.');
+   const seen=new Set();for(const row of rows){if(!row||!/^[a-f0-9-]{36}$/i.test(row.merchantId)||seen.has(row.merchantId)||!Number.isInteger(row.limit)||row.limit<1||row.limit>10000)fail('Enter valid '+label+' and whole coupon quantities.');seen.add(row.merchantId);}
+  }
+  validateRows(req.body.shops,'redemption shops');
+  if(req.body.triggerShops!==undefined)validateRows(req.body.triggerShops,'purchase-trigger shops');
+  const db=await database(),ref=db.collection('ae_coupon_settings').doc('campaign');
+  // Existing admin clients may edit redemption allocation without erasing trigger rules.
+  const before=(await ref.get()).data()||{},triggers=req.body.triggerShops===undefined?(before.triggerShops||[]):req.body.triggerShops;
+  const ids=[...new Set([...req.body.shops,...triggers].map(s=>s.merchantId))];
+  const check=ids.length?await supabase.from('active_merchants').select('id,name').in('id',ids):{data:[]};
+  if(check.error||check.data.length!==ids.length)fail('A selected shop is unavailable.');
+  await db.runTransaction(async tx=>{
+   const old=(await tx.get(ref)).data()||{};
+   function allocation(rows,previous,label){
+    const result=rows.map(row=>{const prior=previous.find(s=>s.merchantId===row.merchantId);if(row.limit<(prior?.issued||0))fail(label+' quantity cannot be less than coupons already issued.');return {merchantId:row.merchantId,name:check.data.find(m=>m.id===row.merchantId)?.name||prior?.name,limit:row.limit,issued:prior?.issued||0};});
+    if(previous.some(s=>s.issued>0&&!rows.some(row=>row.merchantId===s.merchantId)))fail('Keep '+label+' with issued coupons in the campaign.');return result;
+   }
+   const shops=allocation(req.body.shops,old.shops||[],'redemption shops');
+   const triggerShops=req.body.triggerShops===undefined?(old.triggerShops||[]):allocation(req.body.triggerShops,old.triggerShops||[],'purchase-trigger shops');
+   if(req.body.triggerShops===undefined&&JSON.stringify(old.triggerShops||[])!==JSON.stringify(before.triggerShops||[]))fail('Campaign changed. Refresh and save again.');
+   const settings={active:req.body.active===true,shops,triggerShops,schemaVersion:2,updatedAt:new Date().toISOString()};
+   if(settings.active&&!configurationReady(settings))fail('Select purchase-trigger shops and a different redemption shop for each. Coupons cannot be used at the purchase shop.');
+   tx.set(ref,settings);
+  });res.json({success:true});
  }));
  app.post('/api/merchant/shop-coupons/verify',auth,merchantRole,wrap(async(req,res)=>{
   const customerCode=String(req.body.customerCode||'');const uuid=/^[a-f0-9-]{36}$/i.test(customerCode);const found=await supabase.from('customers').select('id').eq(uuid?'id':'customer_code',customerCode).maybeSingle();if(found.error)throw found.error;if(!found.data)fail('Customer not found.');
   const {coupon}=await require('./checkout-coupon.cjs').inspect({database,code:req.body.code,merchantId:req.auth.profile.merchant_id,customerId:found.data.id,bill:Number(req.body.billAmount),discount:Number(req.body.regularDiscount||0)});
   res.json({valid:true,value:Math.min(100,Math.max(0,Math.round((Number(req.body.billAmount)-Number(req.body.regularDiscount||0))*100)/100)),merchantName:coupon.merchantName,expiresAt:coupon.expiresAt});
  }));
- const display=c=>{if(!c)return null;const expiresAt=c.expiresAt||new Date(Date.parse(c.issuedAt)+7*86400000).toISOString();const expired=Date.parse(expiresAt)<=Date.now();return {value:c.value,revealed:!!c.revealed,issuedAt:c.issuedAt,code:c.code,merchantName:c.merchantName,merchantId:c.merchantId,expiresAt,status:c.status==='redeemed'?'redeemed':c.status==='processing'?'processing':expired?'expired':'available',...(!c.revealed?{code:undefined,merchantName:undefined,merchantId:undefined}:{})};};
+ const display=c=>{if(!c)return null;const expiresAt=c.expiresAt||new Date(Date.parse(c.issuedAt)+7*86400000).toISOString();const expired=Date.parse(expiresAt)<=Date.now();return {value:c.value,revealed:!!c.revealed,issuedAt:c.issuedAt,code:c.code,merchantName:c.merchantName,merchantId:c.merchantId,...(c.revealed?{redeemAt:{merchantId:c.merchantId,name:c.merchantName},qrPayload:JSON.stringify({type:'ae-shop-coupon',version:1,code:c.code})}:{}),expiresAt,status:c.status==='redeemed'?'redeemed':c.status==='processing'?'processing':expired?'expired':'available',...(!c.revealed?{code:undefined,merchantName:undefined,merchantId:undefined}:{})};};
  app.get('/api/customer/shop-coupon',customerAuth,wrap(async(req,res)=>{const db=await database(),doc=await db.collection('ae_shop_coupons').doc(req.customer.id).get();res.json({coupon:display(doc.data())});}));
  app.post('/api/customer/shop-coupon/reveal',customerAuth,wrap(async(req,res)=>{const db=await database(),ref=db.collection('ae_shop_coupons').doc(req.customer.id);const coupon=await db.runTransaction(async tx=>{const doc=await tx.get(ref);if(!doc.exists)fail('No coupon is available.');const c=doc.data();if(display(c).status!=='available')fail('This coupon is no longer available.');tx.update(ref,{revealed:true,revealedAt:new Date().toISOString()});return {...c,revealed:true};});res.json({coupon:display(coupon)});}));
- app.post('/api/merchant/shop-coupons/redeem',auth,merchantRole,wrap(async(req,res)=>{const code=String(req.body.code||'').trim(),bill=Number(req.body.billAmount);if(!/^[a-f0-9]{32}$/.test(code)||!Number.isFinite(bill)||bill<100)fail('Enter the coupon code and a bill of at least ₹100.');const db=await database();const result=await db.runTransaction(async tx=>{const index=await tx.get(db.collection('ae_coupon_codes').doc(code));if(!index.exists)fail('Coupon not found.');const ref=db.collection('ae_shop_coupons').doc(index.data().customerId),doc=await tx.get(ref),coupon=doc.data();if(!coupon||coupon.merchantId!==req.auth.profile.merchant_id)fail('This coupon is valid only at its selected shop.');if(coupon.status==='processing')fail('This coupon has a checkout in progress. Retry that checkout.');if(coupon.status==='redeemed')fail('This coupon has already been redeemed.');if(display(coupon).status==='expired')fail('This coupon has expired.');if(!coupon.revealed)fail('Ask the customer to scratch and reveal the coupon first.');tx.update(ref,{status:'redeemed',redeemedAt:new Date().toISOString(),redeemedBy:req.auth.profile.id,billAmount:bill,amountPayable:Math.round((bill-100)*100)/100});return {discount:100,amountPayable:Math.round((bill-100)*100)/100};});res.json({success:true,...result});}));
+ app.post('/api/merchant/shop-coupons/redeem',auth,merchantRole,wrap(async(req,res)=>{const code=String(req.body.code||'').trim(),bill=Number(req.body.billAmount);if(!/^[a-f0-9]{32}$/.test(code)||!Number.isFinite(bill)||bill<100)fail('Enter the coupon code and a bill of at least ₹100.');const db=await database();const result=await db.runTransaction(async tx=>{const index=await tx.get(db.collection('ae_coupon_codes').doc(code));if(!index.exists)fail('Coupon not found.');const ref=db.collection('ae_shop_coupons').doc(index.data().customerId),doc=await tx.get(ref),coupon=doc.data();if(!coupon||coupon.merchantId!==req.auth.profile.merchant_id)fail('This coupon is valid only at its selected shop.');if(coupon.qualifyingMerchantId===req.auth.profile.merchant_id)fail('This coupon cannot be used at the shop where it was earned.');if(coupon.status==='processing')fail('This coupon has a checkout in progress. Retry that checkout.');if(coupon.status==='redeemed')fail('This coupon has already been redeemed.');if(display(coupon).status==='expired')fail('This coupon has expired.');if(!coupon.revealed)fail('Ask the customer to scratch and reveal the coupon first.');tx.update(ref,{status:'redeemed',redeemedAt:new Date().toISOString(),redeemedBy:req.auth.profile.id,billAmount:bill,amountPayable:Math.round((bill-100)*100)/100});return {discount:100,amountPayable:Math.round((bill-100)*100)/100};});res.json({success:true,...result});}));
 }
-module.exports={registerShopCoupons,issueCoupon};
+module.exports={registerShopCoupons,issueCoupon,configurationReady};

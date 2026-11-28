@@ -3,6 +3,7 @@ function reject(message, status=400) { const error=Error(message);error.status=s
 function normalizedCode(value) { const code=String(value||'').trim().toLowerCase();if(!/^[a-f0-9]{32}$/.test(code))reject('Enter a valid coupon code.');return code; }
 function validate(coupon,{merchantId,customerId,bill,discount=0}) {
  if(!coupon||coupon.merchantId!==merchantId)reject('This coupon is valid only at its selected shop.');
+ if(coupon.qualifyingMerchantId===merchantId)reject('This coupon cannot be used at the shop where it was earned.');
  if(!coupon.revealed)reject('Ask the customer to scratch and reveal the coupon first.');
  if(customerId&&coupon.customerId!==customerId)reject('This coupon belongs to a different customer.');
  if(coupon.status==='redeemed')reject('This coupon has already been used.');

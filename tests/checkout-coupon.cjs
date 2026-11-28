@@ -10,7 +10,7 @@ const success={data:[{order_id:'order-1',customer_id:'customer',points_earned:50
 (async()=>{
  reset();await inspect(options);assert.equal(coupon().status,'available');
  for(const extra of [{merchantId:'wrong'},{customerId:'wrong'},{bill:99},{bill:100.001},{discount:501}])await assert.rejects(inspect({...options,...extra}));
- for(const extra of [{revealed:false},{expiresAt:new Date(Date.now()-1).toISOString()},{status:'redeemed'},{status:'processing'}]){reset(extra);await assert.rejects(inspect(options));}
+ for(const extra of [{qualifyingMerchantId:'shop'},{revealed:false},{expiresAt:new Date(Date.now()-1).toISOString()},{status:'redeemed'},{status:'processing'}]){reset(extra);await assert.rejects(inspect(options));}
  reset();let calls=0;const run=async key=>{calls++;assert.equal(key,'coupon-'+code);return success;};
  const done=await checkoutWithCoupon({...options,run});assert.equal(done.couponDiscount,100);assert.equal(coupon().amountPayable,380);assert.equal(coupon().status,'redeemed');assert.equal(coupon().redeemedOrderId,'order-1');
  const replay=await checkoutWithCoupon({...options,run});assert.equal(calls,1);assert.equal(replay.couponReplay,true);
