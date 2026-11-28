@@ -11,3 +11,5 @@
 @media(max-width:760px){.ac-admin .ac-shop-cards{max-height:none;overflow:visible;padding:3px;scrollbar-gutter:auto}.ac-admin .ac-shop-card{min-height:88px}}
 
 .ae-customer-coupons{max-width:none}.ae-customer-coupons .ac-ticket,.ae-customer-coupons .ac-empty{max-width:460px;margin-left:auto;margin-right:auto}.ae-customer-coupons .ac-ticket{background:#fff;border-color:#e5e7eb}.ae-customer-coupons .ac-code{background:#f3f4f6}.ae-customer-coupons .ac-expiry,.ae-customer-coupons .ac-ticket-foot{border-color:#e5e7eb}
+
+.ac-picker-sections{display:grid;gap:24px;min-width:0}.ac-picker-description{font-size:12px;color:var(--muted);line-height:1.6;margin:9px 0 0;max-width:550px}.ac-selection-summary{border-top:1px dashed var(--border);margin-top:16px;padding-top:10px;max-height:250px;overflow:auto}.ac-selection-summary h3{font-size:12px;margin:12px 0 7px}.ac-selection-summary>div{display:flex;justify-content:space-between;gap:12px;font-size:11px;padding:7px 0}.ac-selection-summary span{overflow-wrap:anywhere}.ac-selection-summary p{font-size:11px;color:var(--muted);margin:0}.ac-section-heading>div{min-width:0}@media(max-width:760px){.ac-picker-sections{gap:16px}}
