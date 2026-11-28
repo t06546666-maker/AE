@@ -672,7 +672,7 @@ async function processPurchase(params, idempotencyKey, redemption = null, forceA
       p_discount_value: redemption?.discountValue || 0, p_issue: true,
     });
     if (result.error) return result; // No non-atomic fallback once enabled.
-    await awardPurchaseCoupon(result.data.purchase);
+    await awardPurchaseCoupon(result.data.purchase,params.p_merchant_id);
     scheduleBackground(() => checkSalesTarget(params.p_merchant_id).catch(error => console.warn('Sales target check failed:', error.message)));
     return { data: [result.data.purchase], error: null, redemption: result.data.redemption };
   }
@@ -713,13 +713,13 @@ async function processPurchase(params, idempotencyKey, redemption = null, forceA
     }
   }
   // -------------------------------------
-  if (!result.error && result.data?.length) await awardPurchaseCoupon(result.data[0]);
+  if (!result.error && result.data?.length) await awardPurchaseCoupon(result.data[0],params.p_merchant_id);
   if (!result.error && result.data?.length) scheduleBackground(() => checkSalesTarget(params.p_merchant_id).catch(error => console.warn('Sales target check failed:',error.message)));
   return result;
 }
 
-async function awardPurchaseCoupon(purchase) {
-  try { await require('./backend/shop-coupons.cjs').issueCoupon({database:checkoutBillDatabase,customerId:purchase.customer_id,orderId:purchase.order_id||purchase.id,push:pushToCustomer}); }
+async function awardPurchaseCoupon(purchase,purchaseMerchantId) {
+  try { await require('./backend/shop-coupons.cjs').issueCoupon({database:checkoutBillDatabase,customerId:purchase.customer_id,orderId:purchase.order_id||purchase.id,purchaseMerchantId,push:pushToCustomer}); }
   catch(error) { console.warn('Coupon issue failed; purchase remains completed:',error.message); }
 }
 async function uploadQrMedia(payload) {
