@@ -4,10 +4,13 @@ import { NavLink, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Home, Gift, User, Menu, X, LogOut, Languages, Search, ListPlus } from 'lucide-react';
 import { UserProfile } from '../types';
+import { CustomerCouponPopup } from './CustomerCouponPopup';
 import { CustomerBillPopup } from './CustomerBillPopup';
 
 export function CustomerLayout({ user, onLogout, children }: { user: UserProfile; onLogout?: () => void; children: ReactNode }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [billVisible,setBillVisible]=useState(true);
+  useEffect(()=>setBillVisible(true),[user.id]);
   const location = useLocation();
   const { t, i18n } = useTranslation();
 
@@ -29,7 +32,8 @@ export function CustomerLayout({ user, onLogout, children }: { user: UserProfile
 
   return (
     <div className="app-shell theme-green customer-glass">
-      <CustomerBillPopup key={user.id} customerId={user.id} />
+      <CustomerBillPopup key={user.id} customerId={user.id} onVisibilityChange={setBillVisible} />
+      <CustomerCouponPopup key={user.id} customerId={user.id} paused={billVisible} />
       <header className="topbar hidden md:flex">
         <div className="topbar-left">
           <button className="icon-button mobile-menu" title={uiText("Open menu")} onClick={() => setSidebarOpen(true)}><Menu /></button>

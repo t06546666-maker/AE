@@ -13,7 +13,7 @@ import './customer-bill-popup.css';
 type UpiApp = { id: string; name: string };
 const upi = registerPlugin<{ list(): Promise<{ apps: UpiApp[] }>; open(options: { id: string }): Promise<void> }>('UpiApps');
 type Bill = { id: string; merchantName: string; total: number; discount: number; payable: number; paymentMode?: 'cash' | 'customer_payment'; paymentStatus?: 'paid' | 'pending' };
-export function CustomerBillPopup({ customerId }: { customerId: string }) {
+export function CustomerBillPopup({ customerId,onVisibilityChange }: { customerId: string;onVisibilityChange?:(visible:boolean)=>void }) {
   const client = useQueryClient(),navigate=useNavigate();
   const [notice,setNotice]=useState<PaymentNotice|null>(null);
   const pendingUpi=useRef<{bill:Bill;departed:boolean}|null>(null);
@@ -25,6 +25,8 @@ export function CustomerBillPopup({ customerId }: { customerId: string }) {
   const [upiApps, setUpiApps] = useState<UpiApp[]>([]);
   const bills = useQuery({ queryKey: ['customer', 'checkout-bills', customerId], queryFn: ({ signal }) => apiFetch<{ bills: Bill[] }>('/api/customer/checkout-bills', { signal }), refetchInterval: query => query.state.data?.bills?.length ? 2000 : 30000 });
   const bill = bills.data?.bills[0];
+  useEffect(()=>{if(!bills.isPending)onVisibilityChange?.(Boolean(bill||notice));},[bills.isPending,bill?.id,notice,onVisibilityChange]);
+  useEffect(()=>{if(bill?.id)void client.invalidateQueries({queryKey:['customer','shop-coupon',customerId]});},[bill?.id,client,customerId]);
   async function dismiss() {
     if (!bill || busy) return;
     setBusy(true); setError('');

@@ -438,7 +438,7 @@ export function App() {
             <Route path="/customer/scan" element={<Navigate to="/customer/shop-scan" replace />} />
             <Route path="/customer/shop-scan" element={<CustomerShopScan key={location.search} user={user} />} />
             <Route path="/customer/rewards" element={<CustomerRewards user={user} />} />
-            <Route path="/customer/coupons" element={<CustomerCoupons/>}/>
+            <Route path="/customer/coupons" element={<CustomerCoupons customerId={user.id}/>}/>
             <Route path="/customer/profile" element={<CustomerProfile user={user} onLogout={logout} />} />
             <Route path="/customer/favorites" element={<CustomerFavorites />} />
             <Route path="/customer/transactions" element={<CustomerTransactions user={user} />} />
