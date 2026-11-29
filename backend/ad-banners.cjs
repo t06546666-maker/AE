@@ -111,6 +111,7 @@ function registerAdBanners(app, { auth, adminRole, customerAuth, supabase, uploa
         const coordinates=new Map((shops.data||[]).map(shop=>[shop.id,shop]));
         activeBanners=activeBanners.filter(b=>!b.merchantId||available.has(b.merchantId)).map(b=>{const shop=coordinates.get(b.merchantId);return {...b,latitude:shop?.latitude??b.latitude,longitude:shop?.longitude??b.longitude};});
       }
+      const popularity=await require('./banner-popularity.cjs').bannerPopularity(supabase,activeBanners.map(b=>b.merchantId));
       const artwork = await require('./customer-home-content.cjs').readStoredContent(supabase);
 
       const latitude = req.query.latitude == null ? NaN : Number(req.query.latitude);
@@ -144,6 +145,7 @@ function registerAdBanners(app, { auth, adminRole, customerAuth, supabase, uploa
           offerImageUrl: offerImgUrl,
           imagePath: b.imagePath,
           distance: dist,
+          popularityScore: popularity.get(b.merchantId)||0,
           createdAt: b.createdAt,
         };
       }));

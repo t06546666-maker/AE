@@ -19,4 +19,16 @@ assert.equal(order([{id:'unknown',distance:null},{id:'far',distance:50}],true,1)
 assert.equal(order(ads,false,5).length,4);
 assert.deepEqual(order([],true),[]);
 assert.deepEqual(ads.map(b=>b.id),['far','near-a','near-b','unknown'],'input is not mutated');
+const mixed=[{id:'new-shop',distance:1,popularityScore:0},{id:'busy-shop',distance:3,popularityScore:.5},{id:'distant-busy',distance:90,popularityScore:1}];
+const rank=(id,seed)=>{let h=seed>>>0;for(let i=0;i<id.length;i++)h=Math.imul(h^id.charCodeAt(i),16777619)>>>0;h^=h>>>16;h=Math.imul(h,0x7feb352d);h^=h>>>15;return h>>>0;};
+let popularStarts=0,newStarts=0;
+for(let seed=0;seed<10000;seed++){
+ const first=order(mixed,true,seed)[0];
+ assert.notEqual(first.id,'distant-busy');
+ if(rank('popular-start',seed)/0x100000000<.3){popularStarts++;assert.equal(first.id,'busy-shop');}
+ if(first.id==='new-shop')newStarts++;
+ assert.deepEqual(order(mixed,true,seed),order([...mixed].reverse(),true,seed));
+}
+assert.ok(popularStarts>2800&&popularStarts<3200,'approximately 30% popular starts');
+assert.ok(newStarts>2500,'new shops keep fair random exposure');
 console.log('PASS: nearby random selection, fresh-session variation, stable refresh order, unknown location, remote fallback and unchanged source ads');

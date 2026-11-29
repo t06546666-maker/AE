@@ -7,7 +7,7 @@ import {apiFetch} from '../api';
 import {uiText} from '../uiText';
 import {orderSessionBanners} from '../homeBannerSelection';
 import {CustomerOfferPreviewModal,type PreviewOfferData} from './CustomerOfferPreviewModal';
-type Banner={id:string;title:string;titleMl?:string;subtitle?:string;subtitleMl?:string;imageUrl:string;offerImageUrl?:string;merchantName?:string;merchantPhone?:string;merchantAddress?:string;category?:string;expiresAt?:string;distance?:number|null};
+type Banner={id:string;title:string;titleMl?:string;subtitle?:string;subtitleMl?:string;imageUrl:string;offerImageUrl?:string;merchantName?:string;merchantPhone?:string;merchantAddress?:string;category?:string;expiresAt?:string;distance?:number|null;popularityScore?:number};
 export function HomeBanners({onImageChange,bannerIds,overrides,location,previewMode=false}:{onImageChange?:(url:string)=>void;bannerIds?:string[];overrides?:Record<string,WebBannerOverride>;location?:{latitude?:number;longitude?:number}|null;previewMode?:boolean}){
  const {i18n}=useTranslation(undefined,{bindI18n:'languageChanged loaded'}),[index,setIndex]=useState(0),[paused,setPaused]=useState(false),[preview,setPreview]=useState<PreviewOfferData|null>(null);
  const latitude=location?.latitude,longitude=location?.longitude,hasLocation=typeof latitude==='number'&&Number.isFinite(latitude)&&Math.abs(latitude)<=90&&typeof longitude==='number'&&Number.isFinite(longitude)&&Math.abs(longitude)<=180;
