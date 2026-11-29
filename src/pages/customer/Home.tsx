@@ -226,7 +226,7 @@ export function CustomerHome({ user, preview = false, layoutOverride, offersOver
           </div>
         </div>
 
-        <div className={`ae-hero-banner ${webCarousel?'ae-web-carousel':''}`} style={layout?.carouselHeight?{'--ae-carousel-height':`${layout.carouselHeight}px`} as CSSProperties:undefined}><HomeBanners overrides={webCarousel?layout?.carouselWebOverrides:undefined} onImageChange={setHeroImage} bannerIds={carouselFor(layout,carouselPlatform||(Capacitor.isNativePlatform()?'app':'web'))}/></div>
+        <div className={`ae-hero-banner ${webCarousel?'ae-web-carousel':''}`} style={layout?.carouselHeight?{'--ae-carousel-height':`${layout.carouselHeight}px`} as CSSProperties:undefined}><HomeBanners location={customerLocation.data} previewMode={preview} overrides={webCarousel?layout?.carouselWebOverrides:undefined} onImageChange={setHeroImage} bannerIds={carouselFor(layout,carouselPlatform||(Capacitor.isNativePlatform()?'app':'web'))}/></div>
 
         {/* 3. Hero Points Section (Radiant Blue Theme, Compact) */}
         <section className="ae-hero-points" ref={heroPointsRef}>

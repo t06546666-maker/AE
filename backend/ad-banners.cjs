@@ -105,10 +105,11 @@ function registerAdBanners(app, { auth, adminRole, customerAuth, supabase, uploa
       let activeBanners = allBanners.filter(b => b.active);
       const shopIds=[...new Set(activeBanners.map(b=>b.merchantId).filter(Boolean))];
       if(shopIds.length){
-        const shops=await supabase.from('active_merchants').select('id').in('id',shopIds);
+        const shops=await supabase.from('active_merchants').select('id, latitude, longitude').in('id',shopIds);
         if(shops.error)throw shops.error;
         const available=new Set((shops.data||[]).map(shop=>shop.id));
-        activeBanners=activeBanners.filter(b=>!b.merchantId||available.has(b.merchantId));
+        const coordinates=new Map((shops.data||[]).map(shop=>[shop.id,shop]));
+        activeBanners=activeBanners.filter(b=>!b.merchantId||available.has(b.merchantId)).map(b=>{const shop=coordinates.get(b.merchantId);return {...b,latitude:shop?.latitude??b.latitude,longitude:shop?.longitude??b.longitude};});
       }
       const artwork = await require('./customer-home-content.cjs').readStoredContent(supabase);
 
