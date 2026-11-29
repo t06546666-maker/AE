@@ -21,6 +21,7 @@ import type { Role, UserProfile } from './types';
 // Keep the startup bundle small. Route pages load only when needed, then the
 // common next screens can be warmed after the first screen has appeared.
 const CounterStaff = lazy(() => import('./pages/CounterStaff').then(m => ({default:m.CounterStaff})));
+const AdminCounterStaff = lazy(() => import('./pages/AdminCounterStaff').then(m=>({default:m.AdminCounterStaff})));
 const CounterStaffManager = lazy(() => import('./pages/CounterStaffManager').then(m => ({default:m.CounterStaffManager})));
 const AddCustomer = lazy(() => import('./pages/AddCustomer').then(m => ({ default: m.AddCustomer })));
 const Administrators = lazy(() => import('./pages/Administrators').then(m => ({ default: m.Administrators })));
@@ -489,6 +490,7 @@ export function App() {
           <Route path="/merchants/:id/qr-poster" element={<RoleRoute user={user} role="admin"><MerchantQrPoster /></RoleRoute>} />
           <Route path="/qr-common" element={<RoleRoute user={user} role="admin"><QrCommon /></RoleRoute>} />
           <Route path="/admin/banners" element={<RoleRoute user={user} role="admin"><AdminBanners user={user} /></RoleRoute>} />
+          <Route path="/admin/counter-staff" element={<RoleRoute user={user} role="admin"><AdminCounterStaff /></RoleRoute>} />
           <Route path="/admin/customer-ui" element={<RoleRoute user={user} role="admin"><AdminCustomerUi /></RoleRoute>} />
           <Route path="/banners" element={<Navigate to="/admin/banners" replace />} />
           <Route path="/admin/notifications" element={<RoleRoute user={user} role="admin"><AdminNotifications /></RoleRoute>} />

@@ -1,3 +1,4 @@
+import {AdminCounterStaff} from './AdminCounterStaff';
 import {AdminCustomerGrowth} from './AdminCustomerGrowth';
 import { AdminTransactionReports } from './AdminTransactionReports';
 import { useDeferredValue, useEffect, useState } from 'react';
@@ -14,7 +15,7 @@ import { formatCurrency, formatDate, formatPoints, formatTime, initials } from '
 
 export function Orders({ user }: { user: UserProfile }) {
   const [report,setReport]=useState('transactions');
-  return user.role === 'admin' ? <><div className="report-tabs" style={{marginBottom:20}}><button className={'button '+(report==='transactions'?'primary':'secondary')} aria-pressed={report==='transactions'} onClick={()=>setReport('transactions')}>Transactions</button><button className={'button '+(report==='customers'?'primary':'secondary')} aria-pressed={report==='customers'} onClick={()=>setReport('customers')}>Customer growth</button></div>{report==='customers'?<AdminCustomerGrowth/>:<AdminTransactionReports/>}</> : <PurchaseOrders user={user}/>;
+  return user.role === 'admin' ? <><div className="report-tabs" style={{marginBottom:20}}><button className={'button '+(report==='transactions'?'primary':'secondary')} aria-pressed={report==='transactions'} onClick={()=>setReport('transactions')}>Transactions</button><button className={'button '+(report==='customers'?'primary':'secondary')} aria-pressed={report==='customers'} onClick={()=>setReport('customers')}>Customer growth</button><button className={'button '+(report==='counters'?'primary':'secondary')} aria-pressed={report==='counters'} onClick={()=>setReport('counters')}>Counter Staff</button></div>{report==='customers'?<AdminCustomerGrowth/>:report==='counters'?<AdminCounterStaff/>:<AdminTransactionReports/>}</> : <PurchaseOrders user={user}/>;
 }
 
 function PurchaseOrders({ user }: { user: UserProfile }) {
