@@ -1,0 +1,10 @@
+const assert=require('node:assert/strict');
+const {rotateIds}=require('../backend/home-ad-rotation.cjs');
+const ads=[{id:'a',merchantId:'one',active:true,latitude:10,longitude:76},{id:'b',merchantId:'two',active:true,latitude:10.01,longitude:76},{id:'far',merchantId:'three',active:true,latitude:20,longitude:76},{id:'off',active:false}];
+const ids=ads.map(b=>b.id),scores=new Map([['one',.1],['two',.5],['three',1]]),coords={latitude:10,longitude:76};
+const popular=rotateIds(ids,ads,scores,coords,()=>.1);assert.equal(popular[0],'b');assert.equal(popular.includes('off'),false);assert.equal(popular.at(-1),'far');
+assert.equal(rotateIds(ids,ads,scores,null,()=>.1)[0],'far');
+const starts=new Set(Array.from({length:100},()=>rotateIds(ids,ads,new Map(),coords)[0]));assert.deepEqual(starts,new Set(['a','b']));
+assert.deepEqual(ids,['a','b','far','off']);
+assert.deepEqual(rotateIds([],[],new Map(),null),[]);
+console.log('PASS: legacy app response rotation, inactive exclusion, nearby priority, popularity, random variation and immutable saved layout');

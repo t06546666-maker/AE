@@ -45,10 +45,12 @@ function cleanContent(input) {
 function registerCustomerHomeContent(app, { auth, adminRole, supabase, uploadMiddleware }) {
   const readContent=()=>readStoredContent(supabase);
 
-  app.get('/api/customer/home-content', async (_req, res) => {
+  app.get('/api/customer/home-content', async (req, res) => {
     try {
       const content = await readContent();
-      res.json({ success: true, content });
+      const rotated=await require('./home-ad-rotation.cjs').rotatedAppContent(content,supabase,req.query);
+      res.set('Cache-Control','private, no-store');
+      res.json({ success: true, content:rotated });
     } catch (error) {
       console.error('Customer home content read failed:', error);
       res.status(500).json({ success: false, error: 'Unable to load customer home content' });
