@@ -30,7 +30,7 @@ import 'aos/dist/aos.css';
 
 export function CustomerHome({ user, preview = false, layoutOverride, offersOverride, carouselPlatform }: { user: UserProfile; preview?: boolean; layoutOverride?:HomeLayout; offersOverride?:CustomerOffer[]; carouselPlatform?:"web"|"app" }) {
   const [heroImage,setHeroImage] = useState('');
-  const homeContent = useQuery({queryKey:['customer-home-content'],queryFn:()=>apiFetch<{content:HomeLayout}>('/api/customer/home-content'),refetchInterval:30000});
+  const homeContent = useQuery({queryKey:['customer-home-content'],queryFn:()=>apiFetch<{content:HomeLayout}>('/api/customer/home-content'),staleTime:60000,refetchInterval:300000,refetchOnMount:'always',refetchOnWindowFocus:false});
   const layout=layoutOverride||homeContent.data?.content;
   const sections=homeSections(layout);
   const webCarousel=(carouselPlatform||(Capacitor.isNativePlatform()?'app':'web'))==='web';

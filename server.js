@@ -176,6 +176,7 @@ const allowedOrigins = [...new Set(`${process.env.CORS_ORIGINS || ''},https://af
 
 app.disable('x-powered-by');
 app.use(require('./backend/security-headers.cjs').securityHeaders);
+app.use(require('./backend/catalog-browser-cache.cjs').catalogBrowserCache);
 app.use(cors({
   origin(origin, callback) {
     if (!origin || allowedOrigins.length === 0 || allowedOrigins.includes(origin)) {

@@ -12,7 +12,7 @@ export function HomeBanners({onImageChange,bannerIds,overrides,location,previewM
  const {i18n}=useTranslation(undefined,{bindI18n:'languageChanged loaded'}),[index,setIndex]=useState(0),[paused,setPaused]=useState(false),[preview,setPreview]=useState<PreviewOfferData|null>(null);
  const latitude=location?.latitude,longitude=location?.longitude,hasLocation=typeof latitude==='number'&&Number.isFinite(latitude)&&Math.abs(latitude)<=90&&typeof longitude==='number'&&Number.isFinite(longitude)&&Math.abs(longitude)<=180;
  const params=hasLocation?'?'+new URLSearchParams({latitude:String(latitude),longitude:String(longitude)}):'';
- const query=useQuery({queryKey:['customer','home-banners',hasLocation?latitude:null,hasLocation?longitude:null],queryFn:({signal})=>apiFetch<{banners:Banner[]}>('/api/customer/banners'+params,{signal}),staleTime:30000,refetchInterval:60000});
+ const query=useQuery({queryKey:['customer','home-banners',hasLocation?latitude:null,hasLocation?longitude:null],queryFn:({signal})=>apiFetch<{banners:Banner[]}>('/api/customer/banners'+params,{signal}),staleTime:120000,refetchInterval:300000,refetchOnWindowFocus:false});
  const available=(query.data?.banners||[]).map(banner=>({...banner,...overrides?.[banner.id]})),configured=bannerIds?bannerIds.flatMap(id=>{const banner=available.find(row=>row.id===id);return banner?[banner]:[];}):available,banners=previewMode?configured:orderSessionBanners(configured,hasLocation),count=banners.length,current=banners[index]||banners[0],ml=i18n.language.startsWith('ml');
  useEffect(()=>{onImageChange?.(current?.imageUrl||'');},[current?.imageUrl,onImageChange]);
  useEffect(()=>{if(index>=count)setIndex(0);},[index,count]);
