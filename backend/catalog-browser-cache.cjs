@@ -12,8 +12,7 @@ function catalogBrowserCache(req,res,next){
  const json=res.json;
  res.json=function(body){
   if(this.statusCode===200&&body&&typeof body==='object'&&body.success!==false&&!body.error){
-   const openingAd=req.path==='/api/customer/banners'&&require('./native-start-banner.cjs').isNativeBannerOrigin(req.get?.('Origin')||req.headers?.origin||'');
-   this.setHeader('Cache-Control',openingAd?'private, no-store':`private, max-age=${age}, must-revalidate`);
+   this.setHeader('Cache-Control',`private, max-age=${age}, must-revalidate`);
    this.vary('Authorization');
   }
   return json.call(this,body);
