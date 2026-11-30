@@ -156,7 +156,11 @@ function registerAdBanners(app, { auth, adminRole, customerAuth, supabase, uploa
         resolved.sort((a, b) => (a.displayOrder - b.displayOrder) || (new Date(b.createdAt) - new Date(a.createdAt)));
       }
 
-      res.json({ banners: resolved });
+      const origin=req.get('Origin')||'';
+      const {nativeStartBanner}=require('./native-start-banner.cjs');
+      // One final selection prevents the legacy app's independent layout fetch
+      // from replacing the first poster immediately after it is displayed.
+      res.json({ banners: nativeStartBanner(resolved,artwork.carouselAppIds??artwork.carouselIds,origin) });
     } catch (err) {
       console.error('[ad-banners] Error getting customer banners:', err);
       res.status(500).json({ error: 'Failed to load banners' });
