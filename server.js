@@ -4043,6 +4043,16 @@ app.patch('/api/merchants/:id', requireAuth, requireRole('admin'), async (req, r
     updates.phone = cleanPhone;
   }
   if (req.body.address !== undefined) updates.address = cleanText(req.body.address, 300) || null;
+  if (req.body.opening_time !== undefined || req.body.closing_time !== undefined) {
+    const opening = String(req.body.opening_time ?? existing.opening_time ?? '').slice(0, 5);
+    const closing = String(req.body.closing_time ?? existing.closing_time ?? '').slice(0, 5);
+    const validTime = /^([01]\d|2[0-3]):[0-5]\d$/;
+    if (Boolean(opening) !== Boolean(closing) || (opening && (!validTime.test(opening) || !validTime.test(closing)))) {
+      return res.status(400).json({ success: false, error: 'Provide both valid opening and closing times.' });
+    }
+    updates.opening_time = opening || null;
+    updates.closing_time = closing || null;
+  }
   if (req.body.category_id !== undefined) updates.category_id = cleanText(req.body.category_id, 100) || null;
   if (req.body.image_url !== undefined) updates.image_url = typeof req.body.image_url === 'string' && req.body.image_url.trim() ? req.body.image_url.trim() : null;
   if (req.body.images !== undefined && Array.isArray(req.body.images)) updates.images = req.body.images.filter(img => typeof img === 'string' && img.trim().length > 0);

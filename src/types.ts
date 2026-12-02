@@ -42,6 +42,8 @@ export interface MerchantCategory {
 }
 
 export interface Merchant {
+  opening_time?: string | null;
+  closing_time?: string | null;
   id: string;
   merchantCode: string;
   name: string;
@@ -273,3 +275,4 @@ export interface AdBanner {
   createdAt: string;
   updatedAt?: string;
 }
+
