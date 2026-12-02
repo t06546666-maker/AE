@@ -1,0 +1,66 @@
+const MONTHLY_AMOUNT=35000;
+const PLAN_ID=process.env.RAZORPAY_PUC_MONTHLY_PLAN_ID||'';
+const eligibleCategory=name=>require('./puc-register.cjs').eligibleCategory(name);
+
+function registerPucSubscription(app,{db,auth,merchantRole,razorpay,publicKey=process.env.RAZORPAY_KEY_ID||'',now=()=>new Date()}){
+ const shopFor=async req=>{
+  const result=await db.from('active_merchants').select('id,name,merchant_categories(name)').eq('id',req.auth.profile.merchant_id).maybeSingle();
+  if(result.error)throw Object.assign(Error('PUC shop details are unavailable.'),{status:503});
+  if(!result.data||!eligibleCategory(result.data.merchant_categories?.name))throw Object.assign(Error('This payment plan is only for PUC category shops.'),{status:403});
+  return result.data;
+ };
+ app.get('/api/merchant/puc/subscription',auth,merchantRole,async(req,res)=>{
+  try{
+   const shop=await shopFor(req),fields='puc_subscription_expires_at,puc_subscription_mandate_id,puc_subscription_status',result=await db.from('active_merchants').select(fields).eq('id',shop.id).maybeSingle();
+   if(result.error)return res.status(503).json({error:'PUC payment status is unavailable.'});
+   const expiresAt=result.data?.puc_subscription_expires_at||null,active=Boolean(expiresAt&&Date.parse(expiresAt)>now().getTime());
+   const autopayAvailable=Boolean(razorpay&&publicKey&&process.env.RAZORPAY_KEY_SECRET&&PLAN_ID&&process.env.RAZORPAY_PUC_WEBHOOK_SECRET);
+   return res.json({eligible:true,shopName:shop.name,amount:350,currency:'INR',period:'monthly',active,expiresAt,mandateId:result.data?.puc_subscription_mandate_id||null,autopayAvailable,status:result.data?.puc_subscription_status||null,message:autopayAvailable?'':'PUC AutoPay will be enabled after the Razorpay account and monthly plan are connected.'});
+  }catch(e){return res.status(e.status||503).json({error:e.status?e.message:'PUC payment status is unavailable.'});}
+ });
+ app.post('/api/merchant/puc/subscription',auth,merchantRole,async(req,res)=>{
+  try{
+   const shop=await shopFor(req);
+   if(!razorpay||!publicKey||!process.env.RAZORPAY_KEY_SECRET||!PLAN_ID||!process.env.RAZORPAY_PUC_WEBHOOK_SECRET)return res.status(503).json({error:'₹350 monthly AutoPay will be enabled after the Razorpay account and plan are connected. No payment was started.'});
+   const plan=await razorpay.plans.fetch(PLAN_ID);
+   if(Number(plan?.item?.amount)!==MONTHLY_AMOUNT||plan?.item?.currency!=='INR'||plan?.period!=='monthly'||Number(plan?.interval)!==1)return res.status(409).json({error:'The connected Razorpay plan must be ₹350 INR billed monthly. No payment was started.'});
+   const prior=await db.from('active_merchants').select('puc_subscription_expires_at').eq('id',shop.id).maybeSingle();
+   if(prior.error)return res.status(503).json({error:'Could not check the current PUC plan.'});
+   if(prior.data?.puc_subscription_expires_at&&Date.parse(prior.data.puc_subscription_expires_at)>now().getTime())return res.status(409).json({error:'This PUC plan is already active.'});
+   const subscription=await razorpay.subscriptions.create({plan_id:PLAN_ID,total_count:120,customer_notify:1,notes:{merchant_id:shop.id,merchant_user_id:req.auth.user.id,category:'PUC',monthly_amount_paise:String(MONTHLY_AMOUNT)}});
+   if(!subscription?.id||subscription.plan_id!==PLAN_ID||Number(subscription.notes?.monthly_amount_paise)!==MONTHLY_AMOUNT)return res.status(502).json({error:'The payment provider returned unexpected plan details. No checkout was opened.'});
+   const saved=await db.from('merchants').update({puc_subscription_id:subscription.id,puc_subscription_status:subscription.status||'created'}).eq('id',shop.id).select('id').maybeSingle();
+   if(saved.error||!saved.data){try{await razorpay.subscriptions.cancel(subscription.id,false);}catch{}return res.status(503).json({error:'Could not save the PUC plan before opening payment. No checkout was opened.'});}
+   return res.json({success:true,key:publicKey,subscription:{id:subscription.id,planId:PLAN_ID,amount:350,currency:'INR',name:shop.name,expiresAt:subscription.current_end||null}});
+  }catch(e){return res.status(e.status||503).json({error:e.status?e.message:'Could not start PUC AutoPay. No payment was confirmed.'});}
+ });
+ app.post('/api/webhooks/razorpay/puc',async(req,res)=>{
+  const secret=process.env.RAZORPAY_PUC_WEBHOOK_SECRET,signature=req.headers['x-razorpay-signature'];
+  if(!secret||!PLAN_ID||!razorpay||!req.rawBody||typeof signature!=='string')return res.sendStatus(503);
+  const expected=require('node:crypto').createHmac('sha256',secret).update(req.rawBody).digest('hex');
+  if(signature.length!==expected.length||!require('node:crypto').timingSafeEqual(Buffer.from(signature),Buffer.from(expected)))return res.sendStatus(401);
+  try{
+   const event=req.body?.event,payload=req.body?.payload||{},sub=payload.subscription?.entity,payment=payload.payment?.entity;
+   const sid=String(sub?.id||payment?.subscription_id||''),merchantId=String(sub?.notes?.merchant_id||'');
+   const acceptedEvents=new Set(['subscription.activated','subscription.charged','subscription.resumed','subscription.cancelled','subscription.halted','subscription.completed']);
+   if(!acceptedEvents.has(event)||!/^sub_[A-Za-z0-9]+$/.test(sid)||!/^[-\da-f]{36}$/i.test(merchantId))return res.sendStatus(400);
+   const details=await razorpay.subscriptions.fetch(sid);
+   if(details.plan_id!==PLAN_ID||String(details.notes?.merchant_id)!==merchantId||Number(details.notes?.monthly_amount_paise)!==MONTHLY_AMOUNT)return res.sendStatus(400);
+   const eventId=String(req.body?.id||'');if(!eventId)return res.sendStatus(400);
+   const record={event_id:eventId,subscription_id:sid,merchant_id:merchantId,event_type:event,payment_id:payment?.id||null};
+   const inserted=await db.from('puc_subscription_events').insert(record).select('event_id').maybeSingle();
+   if(inserted.error){const existing=await db.from('puc_subscription_events').select('event_id').eq('event_id',eventId).maybeSingle();if(existing.data)return res.sendStatus(200);return res.sendStatus(503);}
+   const activeEvents=new Set(['subscription.activated','subscription.charged','subscription.resumed']);
+   const inactiveEvents=new Set(['subscription.cancelled','subscription.halted','subscription.completed']);
+   const paidAt=payment?.created_at?new Date(Number(payment.created_at)*1000).toISOString():new Date().toISOString();
+   const updates={puc_subscription_status:details.status||event.replace('subscription.','')};
+   if(activeEvents.has(event))updates.puc_subscription_expires_at=new Date((details.current_end||Math.floor(Date.now()/1000)+30*86400)*1000).toISOString();
+   if(inactiveEvents.has(event))updates.puc_subscription_expires_at=null;
+   if(payment?.id)updates.puc_subscription_last_payment_at=paidAt;
+   const changed=await db.from('merchants').update(updates).eq('id',merchantId).eq('puc_subscription_id',sid).select('id').maybeSingle();
+   if(changed.error||!changed.data){await db.from('puc_subscription_events').delete().eq('event_id',eventId);return res.sendStatus(503);}
+   return res.sendStatus(200);
+  }catch{return res.sendStatus(503);}
+ });
+}
+module.exports={registerPucSubscription,MONTHLY_AMOUNT};

@@ -15,7 +15,7 @@ import type { UserProfile } from '../types';
 import { formatCurrency, formatDate, formatPhone, formatPoints, initials } from '../utils';
 import './puc-register.css';
 
-type Config = { eligible: boolean; shopName?: string; earnOptions?: number[]; fixedEarnPoints?: number; testAccount?: boolean };
+type Config = { eligible: boolean; shopName?: string; earnOptions?: number[]; fixedEarnPoints?: number; testAccount?: boolean; subscriptionActive?: boolean; subscriptionExpiresAt?: string | null; subscriptionMandateId?: string | null; pucSubscriptionStatus?: string | null; pucAutopayAvailable?: boolean };
 export type RecordRow = {
   id: string;
   name: string;
@@ -136,6 +136,15 @@ export const configQuery = () => ({
   staleTime: 60_000,
 });
 
+async function loadRazorpayCheckout() {
+  const existing = document.querySelector<HTMLScriptElement>('script[data-ae-razorpay]');
+  if (existing) return new Promise<boolean>(resolve => { if ((window as any).Razorpay) resolve(true); else { existing.addEventListener('load', () => resolve(true), { once: true }); existing.addEventListener('error', () => resolve(false), { once: true }); } });
+  return new Promise<boolean>(resolve => {
+    const script = document.createElement('script'); script.src = 'https://checkout.razorpay.com/v1/checkout.js'; script.dataset.aeRazorpay = 'true';
+    script.onload = () => resolve(true); script.onerror = () => resolve(false); document.body.appendChild(script);
+  });
+}
+
 export function PucCustomerEntry({ user, fallback }: { user: UserProfile; fallback?: ReactNode }) {
   const config = useQuery(configQuery());
   if (config.isPending) return <LoadingState />;
@@ -162,6 +171,7 @@ export function PucRegister({ initialOpen = false, customersView = false, embedd
     filter === 'due_custom' ? 'custom' : month ? 'month' : filter
   );
   const [notice, setNotice] = useState('');
+  const [billingBusy, setBillingBusy] = useState(false);
   const [page, setPage] = useState({ key: '', cursor: '' });
   const [sending, setSending] = useState<string | null>(null);
   const [profile, setProfile] = useState<RecordRow | null>(null);
@@ -187,6 +197,22 @@ export function PucRegister({ initialOpen = false, customersView = false, embedd
       { signal }
     )
   });
+
+  const setupPucAutoPay = async () => {
+    if (billingBusy) return;
+    setBillingBusy(true); setNotice('');
+    try {
+      const { subscription, key } = await apiFetch<{ subscription: { id: string; amount: number; currency: string; name: string }; key: string }>('/api/merchant/puc/subscription', { method: 'POST', body: JSON.stringify({}) });
+      if (!(await loadRazorpayCheckout())) throw new Error('Payment screen could not be opened. Check your internet and try again.');
+      await new Promise<void>((resolve, reject) => {
+        const checkout = new (window as any).Razorpay({ key, subscription_id: subscription.id, name: 'Affiliate AE', description: 'PUC shop plan · ₹350 / month', prefill: { name: subscription.name }, theme: { color: '#3158f5' }, modal: { ondismiss: () => reject(new Error('AutoPay setup was cancelled.')) }, handler: async () => { await client.invalidateQueries({ queryKey: ['puc-config'] }); resolve(); } });
+        checkout.on('payment.failed', (event: any) => reject(new Error(event?.error?.description || 'AutoPay authorization failed.')));
+        checkout.open();
+      });
+      setNotice('AutoPay authorization was completed. The plan becomes active after the payment provider confirms it.');
+    } catch (e) { setNotice((e as Error).message || 'AutoPay setup could not be started.'); }
+    finally { setBillingBusy(false); }
+  };
 
   if (config.isPending) return <LoadingState />;
   if (config.isError) return <ErrorState error={config.error} retry={() => config.refetch()} />;
@@ -346,6 +372,10 @@ export function PucRegister({ initialOpen = false, customersView = false, embedd
   return (
     <main className={embedded ? "puc-embedded-workspace" : "puc-unified-workspace"}>
       {/* Header & Primary Action */}
+      {!customersView && <section aria-label="PUC monthly plan" style={{ margin: '12px 0 18px', padding: 16, border: '1px solid var(--border, #dbe2ee)', borderRadius: 14, background: 'var(--panel, #fff)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap' }}>
+        <div><strong style={{ fontSize: 16 }}>PUC monthly plan · ₹350 / month</strong><p style={{ margin: '4px 0', color: 'var(--muted)' }}>{config.data.subscriptionActive ? `Active until ${config.data.subscriptionExpiresAt ? formatDate(config.data.subscriptionExpiresAt.slice(0, 10)) : 'the next renewal'}` : 'Authorize UPI AutoPay for this shop.'}</p></div>
+        {!config.data.subscriptionActive && <><button type="button" className="button primary" disabled={billingBusy || !config.data.pucAutopayAvailable} onClick={() => void setupPucAutoPay()}>{billingBusy ? 'Opening…' : 'Set up AutoPay'}</button><span style={{ fontSize: 12, width: '100%', color: 'var(--muted)' }}>{config.data.pucAutopayAvailable ? 'Monthly charge starts only after you authorize the UPI mandate.' : 'AutoPay will be available after AE connects the Razorpay account and ₹350 monthly plan.'} {config.data.pucSubscriptionStatus ? `Plan status: ${config.data.pucSubscriptionStatus}.` : ''}</span></>}
+      </section>}
       {embedded ? (
         <div className="puc-embedded-head" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, flexWrap: 'wrap', gap: 10 }}>
           <div style={{ flex: '1 1 200px', minWidth: 0 }}>
