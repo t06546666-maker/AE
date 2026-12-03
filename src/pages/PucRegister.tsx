@@ -205,7 +205,7 @@ export function PucRegister({ initialOpen = false, customersView = false, embedd
       const { subscription, key } = await apiFetch<{ subscription: { id: string; amount: number; currency: string; name: string }; key: string }>('/api/merchant/puc/subscription', { method: 'POST', body: JSON.stringify({}) });
       if (!(await loadRazorpayCheckout())) throw new Error('Payment screen could not be opened. Check your internet and try again.');
       await new Promise<void>((resolve, reject) => {
-        const checkout = new (window as any).Razorpay({ key, subscription_id: subscription.id, name: 'Affiliate AE', description: 'PUC shop plan · ₹350 / month', prefill: { name: subscription.name }, theme: { color: '#3158f5' }, modal: { ondismiss: () => reject(new Error('AutoPay setup was cancelled.')) }, handler: async () => { await client.invalidateQueries({ queryKey: ['puc-config'] }); resolve(); } });
+        const checkout = new (window as any).Razorpay({ key, subscription_id: subscription.id, name: 'Affiliate AE', description: 'AE automation · ₹350 / month', prefill: { name: subscription.name }, theme: { color: '#3158f5' }, modal: { ondismiss: () => reject(new Error('AutoPay setup was cancelled.')) }, handler: async () => { await client.invalidateQueries({ queryKey: ['puc-config'] }); resolve(); } });
         checkout.on('payment.failed', (event: any) => reject(new Error(event?.error?.description || 'AutoPay authorization failed.')));
         checkout.open();
       });
@@ -373,7 +373,7 @@ export function PucRegister({ initialOpen = false, customersView = false, embedd
     <main className={embedded ? "puc-embedded-workspace" : "puc-unified-workspace"}>
       {/* Header & Primary Action */}
       {!customersView && <section aria-label="PUC monthly plan" style={{ margin: '12px 0 18px', padding: 16, border: '1px solid var(--border, #dbe2ee)', borderRadius: 14, background: 'var(--panel, #fff)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap' }}>
-        <div><strong style={{ fontSize: 16 }}>PUC monthly plan · ₹350 / month</strong><p style={{ margin: '4px 0', color: 'var(--muted)' }}>{config.data.subscriptionActive ? `Active until ${config.data.subscriptionExpiresAt ? formatDate(config.data.subscriptionExpiresAt.slice(0, 10)) : 'the next renewal'}` : 'Authorize UPI AutoPay for this shop.'}</p></div>
+        <div><strong style={{ fontSize: 16 }}>AE automation · ₹350 / month</strong><p style={{ margin: '4px 0', color: 'var(--muted)' }}>{config.data.subscriptionActive ? `Active until ${config.data.subscriptionExpiresAt ? formatDate(config.data.subscriptionExpiresAt.slice(0, 10)) : 'the next renewal'}` : 'Authorize UPI AutoPay for this shop.'}</p></div>
         {!config.data.subscriptionActive && <><button type="button" className="button primary" disabled={billingBusy || !config.data.pucAutopayAvailable} onClick={() => void setupPucAutoPay()}>{billingBusy ? 'Opening…' : 'Set up AutoPay'}</button><span style={{ fontSize: 12, width: '100%', color: 'var(--muted)' }}>{config.data.pucAutopayAvailable ? 'Monthly charge starts only after you authorize the UPI mandate.' : 'AutoPay will be available after AE connects the Razorpay account and ₹350 monthly plan.'} {config.data.pucSubscriptionStatus ? `Plan status: ${config.data.pucSubscriptionStatus}.` : ''}</span></>}
       </section>}
       {embedded ? (

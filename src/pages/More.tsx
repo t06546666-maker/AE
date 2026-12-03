@@ -94,7 +94,7 @@ export function More({ user, onLogout }: { user: UserProfile; onLogout: () => vo
             <div className="mobile-transaction-avatar blue" style={{ width: 40, height: 40 }}><ShieldCheck size={20} /></div>
             <div className="mobile-transaction-info" style={{ textAlign: 'left' }}>
               <h4>{uiText("Subscription")}</h4>
-              <p>{uiText("Free trial · Subscriptions coming soon")}</p>
+              <p>{uiText(pucAccess.data?.eligible ? "AE automation · ₹350 / month" : "Free trial · Subscriptions coming soon")}</p>
             </div>
             <ChevronRight color="#94a3b8" />
           </button>
@@ -135,7 +135,7 @@ export function More({ user, onLogout }: { user: UserProfile; onLogout: () => vo
             ['Where can I change my reward settings?', 'Open More → Reward Settings, choose your earning rate and redemption discount, then select Save Settings.'],
             ['Where can I find purchase history?', 'Open Purchase History to review recorded transactions. Customer phone numbers are masked in the merchant view.'],
             ['What should I do if a transaction or QR scan fails?', 'Check your internet connection and review purchase history before retrying to avoid submitting the transaction twice. If you still need help, send support the time, order reference, and a screenshot. Never share passwords or OTPs.'],
-            ['Is a subscription payment required now?', 'The pilot is free. Subscriptions are coming soon; no subscription payment is required during the free pilot.'],
+            ['Is a subscription payment required now?', pucAccess.data?.eligible ? 'AE automation costs ₹350 per month for PUC shops. AutoPay will be available after payment setup is activated.' : 'The pilot is free. Subscriptions are coming soon; no subscription payment is required during the free pilot.'],
           ].map(([question, answer]) => <details key={question} style={{ padding: '15px 0', borderBottom: '1px solid var(--border)' }}><summary style={{ cursor: 'pointer', fontWeight: 600 }}>{uiText(question)}</summary><p style={{ marginTop: 10, lineHeight: 1.6, color: 'var(--muted)' }}>{uiText(answer)}</p></details>)}
         </section>}
       </div>
@@ -159,7 +159,7 @@ export function More({ user, onLogout }: { user: UserProfile; onLogout: () => vo
       {feedbackOpen && <MerchantFeedback onClose={() => setFeedbackOpen(false)}/>}
       
       {subscribeOpen && user.role === 'merchant' && merchantQuery.data?.data && (
-        <SubscriptionModal merchant={merchantQuery.data.data} onClose={() => setSubscribeOpen(false)} onUpdate={() => merchantQuery.refetch()} />
+        <SubscriptionModal isPuc={Boolean(pucAccess.data?.eligible)} merchant={merchantQuery.data.data} onClose={() => setSubscribeOpen(false)} onUpdate={() => merchantQuery.refetch()} />
       )}
     </div>
   );
