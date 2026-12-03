@@ -14,7 +14,7 @@ import type { Merchant, MerchantSummaryResponse, Pagination, MerchantCategory } 
 import { formatDate, formatPoints } from '../utils';
 import { useToast } from '../toast';
 import { AllocateMerchantPoints } from '../components/MerchantPointBalance';
-import { MERCHANT_ROUTES, routeLabel } from '../merchantRoutes';
+import { useMerchantRoutes, routeLabel } from '../merchantRoutes';
 import { LiveCamera } from '../components/LiveCamera';
 import '../admin-directory.css';
 
@@ -43,6 +43,8 @@ interface CreateMerchantResponse {
 }
 
 export function Merchants({onboardingOnly=false}:{onboardingOnly?:boolean}) {
+
+  const {routes:dynamicRoutes}=useMerchantRoutes();
   const [showOnboarding, setShowOnboarding] = useState(onboardingOnly);
   const [allocation, setAllocation] = useState<Merchant | null>(null);
   const { t } = useTranslation();
@@ -263,7 +265,7 @@ export function Merchants({onboardingOnly=false}:{onboardingOnly?:boolean}) {
             {categoryId === '__other__' && <input value={customCategory} onChange={(e) => setCustomCategory(e.target.value)} placeholder={uiText("Enter new category")} style={{ marginTop: '6px' }} required autoFocus />}
           </label>
           </div></fieldset><fieldset disabled={onboardStep !== 1} hidden={onboardStep !== 1} style={{ border: 0 }}><div className="four-column-form"><label>{uiText("Store address ")}<input value={address} onChange={(event) => setAddress(event.target.value)} placeholder={uiText("Street, city")} /></label>
-          <label>{uiText("Merchant route")}<select value={merchantRoute} onChange={event => setMerchantRoute(event.target.value)}><option value="">{uiText("Select route")}</option>{MERCHANT_ROUTES.map(route => <option key={route} value={route}>{routeLabel(route)}</option>)}</select></label>
+          <label>{uiText("Merchant route")}<select value={merchantRoute} onChange={event => setMerchantRoute(event.target.value)}><option value="">{uiText("Select route")}</option>{dynamicRoutes.map(route => <option key={route} value={route}>{routeLabel(route)}</option>)}</select></label>
           <label>{uiText("Opening Time")}<TimeInput value={openingTime} required={!!closingTime} onChange={setOpeningTime} /></label><label>{uiText("Closing Time")}<TimeInput value={closingTime} required={!!openingTime} onChange={setClosingTime} /></label>
           <MerchantTimeRanges value={tradingTimes} onChange={setTradingTimes}/>
           <label>{uiText("Latitude ")}<input type="number" step="any" value={latitude} onChange={(event) => setLatitude(event.target.value)} placeholder="e.g. 9.9312" /></label>

@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MapPin, Store, ChevronRight, Check } from 'lucide-react';
 import { apiFetch } from '../api';
-import { MERCHANT_ROUTES } from '../merchantRoutes';
+import { useMerchantRoutes } from '../merchantRoutes';
 import { useToast } from '../toast';
 import './field-route-planning.css';
 import { FieldRouteMap } from './FieldRouteMap';
@@ -13,6 +13,8 @@ import { FieldRouteReference } from './FieldRouteReference';
 type RouteMerchant = { id: string; name: string; merchant_code: string; address?: string; route_name?: string; latitude?: number; longitude?: number };
 type RoutePlan = { route_name: string; work_date: string };
 export function FieldRoutePlanning({ merchants }: { merchants: RouteMerchant[] }) {
+
+  const {routes:dynamicRoutes}=useMerchantRoutes();
   const client = useQueryClient(); const { showToast } = useToast();
   const [candidate, setCandidate] = useState<string | null>(null); const [showMerchants, setShowMerchants] = useState(false);
   const query = useQuery({ queryKey: ['field-route-plan'], queryFn: () => apiFetch<{ plan: RoutePlan | null; workDate: string }>('/api/field/route-plan'), refetchInterval: 60000 });
@@ -28,7 +30,7 @@ export function FieldRoutePlanning({ merchants }: { merchants: RouteMerchant[] }
     <header><MapPin /><div><h1>{showMerchants ? uiText("Merchants on your route") : uiText("Route Selection")}</h1><p>{uiText("Plan your merchant visits for today.")}</p></div></header>
     {query.isPending ? <p>{uiText("Loading today’s route…")}</p> : query.isError ? <div role="alert"><p>{query.error.message}</p><button className="button secondary" onClick={() => void query.refetch()}>{uiText("Retry")}</button></div> : <>
       <article className="route-summary"><div><small>{uiText("Today’s route")}</small><strong>{selected || uiText("Not selected")}</strong><span>{query.data?.workDate}</span></div><div><Store /><strong>{selected ? selectedMerchants.length : '—'}</strong><small>{uiText("Merchants")}</small></div></article>
-      {!showMerchants ? <><div className="route-options">{MERCHANT_ROUTES.map(route => {
+      {!showMerchants ? <><div className="route-options">{dynamicRoutes.map(route => {
         const count = merchants.filter(merchant => merchant.route_name === route).length;
         return <button key={route} className={selected === route ? 'selected' : ''} disabled={save.isPending} onClick={() => { if (selected !== route) setCandidate(route); }}><div><strong>{route}</strong><small>{count}{uiText(" merchants")}</small></div>{selected === route ? <Check /> : <ChevronRight />}</button>;
       })}</div><button className="button primary route-continue" disabled={!selected || save.isPending} onClick={() => setShowMerchants(true)}>{uiText("Continue ")}<ChevronRight size={18} /></button></> : <>

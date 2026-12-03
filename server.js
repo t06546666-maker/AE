@@ -1816,6 +1816,7 @@ const fieldManagerRole = (req, res, next) => {
 
 const attendanceDate = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 require('./backend/admin-attendance.cjs').registerAdminAttendance(app,{auth:requireAuth,adminRole:requireRole('admin'),db:supabaseAdmin,workDate:attendanceDate});
+require('./backend/merchant-route-catalog.cjs').register(app,{db:supabaseAdmin,auth:requireAuth,admin:requireRole('admin')});
 app.get('/api/field/route-plan', requireAuth, requireRole('field_manager'), async (req, res) => {
   const workDate = attendanceDate();
   const { data, error } = await supabaseAdmin.from('field_route_plans').select('route_name,work_date').eq('manager_id', req.auth.profile.id).eq('work_date', workDate).maybeSingle();
@@ -1824,7 +1825,7 @@ app.get('/api/field/route-plan', requireAuth, requireRole('field_manager'), asyn
 });
 app.put('/api/field/route-plan', requireAuth, requireRole('field_manager'), async (req, res) => {
   const route_name = cleanText(req.body.route_name, 80);
-  if (!['Chittur 1','Chittur 2','Chittur 3','Thathamangalam 1','Thathamangalam 2','Thathamangalam 3'].includes(route_name)) return res.status(400).json({ error: 'Select a valid merchant route.' });
+  if (!(await require('./backend/merchant-route-catalog.cjs').validRoute(supabaseAdmin,route_name))) return res.status(400).json({ error: 'Select a valid merchant route.' });
   const { data, error } = await supabaseAdmin.from('field_route_plans').upsert({ manager_id: req.auth.profile.id, work_date: attendanceDate(), route_name, selected_at: new Date().toISOString() }, { onConflict: 'manager_id,work_date' }).select('route_name,work_date').single();
   if (error) return res.status(503).json({ error: 'Could not save the route. Check route-planning database setup.' });
   res.json({ plan: data });
@@ -4447,7 +4448,7 @@ app.post('/api/merchants', requireAuth, (req, res, next) => {
   const phone = normalizePhone(req.body.phone);
   let category_id = cleanText(req.body.category_id, 100) || null;
   const route_name = cleanText(req.body.route_name, 80) || null;
-  if (route_name && !['Chittur 1', 'Chittur 2', 'Chittur 3', 'Thathamangalam 1', 'Thathamangalam 2', 'Thathamangalam 3'].includes(route_name)) {
+  if (route_name && !(await require('./backend/merchant-route-catalog.cjs').validRoute(supabaseAdmin,route_name))) {
     return res.status(400).json({ success: false, error: 'Select a valid merchant route' });
   }
   const password = typeof req.body.password === 'string' ? req.body.password : '';

@@ -5,7 +5,7 @@ import { TimeInput } from '../components/TimeInput';
 import { formatClockTime, optimizeImageForUpload } from '../utils';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useSearchParams, useNavigate } from 'react-router-dom';
-import { MERCHANT_ROUTES, routeLabel } from '../merchantRoutes';
+import { useMerchantRoutes, routeLabel } from '../merchantRoutes';
 import { FieldAttendance } from '../components/FieldAttendance';
 import { FieldRoutePlanning } from '../components/FieldRoutePlanning';
 import { FieldHome } from '../components/FieldHome';
@@ -136,6 +136,8 @@ const calculateDistanceMeters = (lat1: number, lon1: number, lat2: number, lon2:
 };
 
 export function FieldManager({ user }: { user: UserProfile; onLogout: () => void }) {
+
+  const {routes:dynamicRoutes}=useMerchantRoutes();
   const { t } = useTranslation();
   const { showToast } = useToast();
   const queryClient = useQueryClient();
@@ -672,7 +674,7 @@ export function FieldManager({ user }: { user: UserProfile; onLogout: () => void
                 )}
               </label>
               <button type="button" className="button secondary" onClick={handleGenerateBoth}><Sparkles size={16} />{uiText(" Generate User ID & Password")}</button>
-              <label>{uiText("Merchant route")}<select value={merchantRoute} onChange={event => setMerchantRoute(event.target.value)}><option value="">{uiText("Select route")}</option>{MERCHANT_ROUTES.map(route => <option key={route} value={route}>{routeLabel(route)}</option>)}</select></label>
+              <label>{uiText("Merchant route")}<select value={merchantRoute} onChange={event => setMerchantRoute(event.target.value)}><option value="">{uiText("Select route")}</option>{dynamicRoutes.map(route => <option key={route} value={route}>{routeLabel(route)}</option>)}</select></label>
           <label>{uiText("Opening Time")}<TimeInput value={openingTime} required={!!closingTime} onChange={setOpeningTime} /></label><label>{uiText("Closing Time")}<TimeInput value={closingTime} required={!!openingTime} onChange={setClosingTime} /></label>
           <MerchantTimeRanges value={tradingTimes} onChange={setTradingTimes}/>
               </>}

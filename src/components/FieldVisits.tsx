@@ -3,7 +3,7 @@ import { formatDateTime } from '../utils';
 import { useEffect, useState } from 'react';
 import { CalendarDays, CheckCircle2, MapPin, Store } from 'lucide-react';
 import '../field-visits.css';
-import { MERCHANT_ROUTES } from '../merchantRoutes';
+import { useMerchantRoutes } from '../merchantRoutes';
 
 type Merchant = { id: string; name: string; merchant_code: string; route_name?: string | null; address?: string; latitude?: number | null; longitude?: number | null; image_url?: string; distance: number | null };
 type Visit = { id: string; merchant_id: string; status: string; check_in_at: string; check_out_at?: string | null; accuracy_m?: number | null; distance_m?: number | null; notes?: string; check_in_latitude?: number; check_in_longitude?: number; merchants?: { name?: string; merchant_code?: string } };
@@ -11,11 +11,13 @@ export function FieldVisits({ merchants, visits, active, notes, setNotes, onChec
   merchants: Merchant[]; visits: Visit[]; active: Visit | null; notes: string; setNotes: (value: string) => void;
   onCheckIn: (merchantId: string) => void; onCheckOut: () => void; busy: boolean; loading: boolean; error: string | null; retry: () => void;
 }) {
+  const {routes:dynamicRoutes}=useMerchantRoutes();
+
   const [filter, setFilter] = useState<'today' | 'all'>('today');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [route, setRoute] = useState('');
-  const routes = [...new Set([...MERCHANT_ROUTES, ...merchants.map(merchant => merchant.route_name).filter((name): name is string => !!name)])];
+  const routes = [...new Set([...dynamicRoutes, ...merchants.map(merchant => merchant.route_name).filter((name): name is string => !!name)])];
   const visibleMerchants = merchants.filter(merchant => (!route || merchant.route_name === route) && `${merchant.name} ${merchant.merchant_code}`.toLowerCase().includes(search.trim().toLowerCase()));
   const [now, setNow] = useState(Date.now());
   useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, []);

@@ -1,3 +1,5 @@
+import {useQuery} from '@tanstack/react-query';
+import {apiFetch} from './api';
 export const MERCHANT_ROUTES = ['Chittur 1', 'Chittur 2', 'Chittur 3', 'Thathamangalam 1', 'Thathamangalam 2', 'Thathamangalam 3'] as const;
 
 // Reference coverage supplied by the AE weekly route plan. Not GPS geofences.
@@ -14,3 +16,6 @@ export function routeLabel(route: string) {
   const reference = ROUTE_REFERENCE.find(item => item.route === route);
   return reference ? `${route} (${[reference.from, reference.via, reference.to].filter(Boolean).join(' → ')})` : route;
 }
+
+export type RouteCatalog={locations:string[];routes:{name:string;location:string;from:string;to:string;active:boolean}[]};
+export function useMerchantRoutes(){const q=useQuery({queryKey:['merchant-route-catalog'],queryFn:()=>apiFetch<RouteCatalog>('/api/merchant-routes'),refetchInterval:30000});return {...q,routes:q.data?.routes.filter(r=>r.active!==false).map(r=>r.name)||[...MERCHANT_ROUTES]};}

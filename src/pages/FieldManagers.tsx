@@ -1,3 +1,4 @@
+import {AdminRouteCatalog} from '../components/AdminRouteCatalog';
 import { uiText } from '../uiText';
 import { formatDateTime } from '../utils';
 import { Link } from 'react-router-dom';
@@ -35,7 +36,7 @@ function AddFieldManager() {
 
 export function FieldManagers() {
   const [adding,setAdding]=useState(false);
-  return <div className="admin-directory-page"><PageHeader title={uiText('Field Managers')} subtitle={uiText('Field operations, attendance and merchant onboarding')} actions={<button className="button primary" aria-expanded={adding} onClick={()=>setAdding(!adding)}><Plus size={16}/>{uiText(adding?'Close form':'Add Field Manager')}</button>}/>{adding&&<AddFieldManager/>}<FieldManagerReport/></div>;
+  return <div className="admin-directory-page"><PageHeader title={uiText('Field Managers')} subtitle={uiText('Field operations, attendance and merchant onboarding')} actions={<button className="button primary" aria-expanded={adding} onClick={()=>setAdding(!adding)}><Plus size={16}/>{uiText(adding?'Close form':'Add Field Manager')}</button>}/>{adding&&<AddFieldManager/>}<AdminRouteCatalog/><FieldManagerReport/></div>;
 }
 
 function FieldManagerReport() {
