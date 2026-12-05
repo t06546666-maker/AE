@@ -1,5 +1,6 @@
 import { useToast } from './toast';
 import {uiText} from "./uiText";
+import { classifyMerchantAlert, setupMerchantAudioUnlock, triggerMerchantAlertAudio } from './merchantAlertAudio';
 import {AdminShopCoupons,MerchantShopCoupons} from './components/ShopCoupons';
 import {CustomerCoupons} from './pages/customer/Coupons';
 import {counterToken} from './counterApi';
@@ -55,6 +56,7 @@ const LegalNavigation = lazy(() => import('./components/LegalNavigation').then(m
 const CustomerShopScan = lazy(() => import('./components/ShopCheckout').then(m => ({ default: m.CustomerShopScan })));
 const MerchantShopCheckout = lazy(() => import('./components/ShopCheckout').then(m => ({ default: m.MerchantShopCheckout })));
 const MerchantExpiryManager = lazy(() => import('./pages/PucRegister').then(m => ({ default: m.PucRegister })));
+const SalonBookings = lazy(() => import('./pages/SalonBookings').then(m => ({ default: m.SalonBookings })));
 const PucCustomerEntry = lazy(() => import('./pages/PucRegister').then(m => ({default:m.PucCustomerEntry})));
 const PucCustomerDirectory = lazy(() => import('./pages/PucRegister').then(m => ({default:m.PucCustomerDirectory})));
 const ShopRequestAlert = lazy(() => import('./components/ShopCheckout').then(m => ({ default: m.ShopRequestAlert })));
@@ -80,6 +82,7 @@ const CustomerProfile = lazy(() => import('./pages/customer/Profile').then(m => 
 const CustomerTransactions = lazy(() => import('./pages/customer/Transactions').then(m => ({ default: m.CustomerTransactions })));
 const CustomerOffers = lazy(() => import('./pages/customer/Offers').then(m => ({ default: m.CustomerOffers })));
 const CustomerNotifications = lazy(() => import('./pages/customer/Notifications').then(m => ({ default: m.CustomerNotifications })));
+const CustomerBookings = lazy(() => import('./pages/customer/Bookings').then(m => ({ default: m.CustomerBookings })));
 const CustomerReferral = lazy(() => import('./pages/customer/Referral').then(m => ({ default: m.CustomerReferral })));
 const CustomerFavorites = lazy(() => import('./pages/customer/Favorites').then(m => ({ default: m.CustomerFavorites })));
 const FieldManager = lazy(() => import('./pages/FieldManager').then(m => ({ default: m.FieldManager })));
@@ -245,6 +248,9 @@ export function App() {
     let registrationRetryTimer: ReturnType<typeof setInterval> | undefined;
     let registrationAttempts = 0;
     const reportPush = (message: string) => window.dispatchEvent(new CustomEvent('ae:push-status', { detail: message }));
+    if (user && user.role === 'merchant') {
+      setupMerchantAudioUnlock();
+    }
     if (user && CapacitorApp && Capacitor.isNativePlatform()) {
       // Let the authenticated screen paint before loading native notification
       // and location code or showing any permission prompts.
@@ -302,9 +308,25 @@ export function App() {
           void queryClient.invalidateQueries({ queryKey: ['shop-requests'] });
           void queryClient.invalidateQueries({ queryKey: ['customer-product-lists'] });
           void queryClient.invalidateQueries({ queryKey: ['merchant-product-lists'] });
+          void queryClient.invalidateQueries({ queryKey: ['salon-slots'] });
+          void queryClient.invalidateQueries({ queryKey: ['salon-bookings-all'] });
           reportPush('A notification was received on this phone.');
           const notifTitle = (notification as any)?.title || (notification as any)?.notification?.title || 'AE Notification';
           const notifBody = (notification as any)?.body || (notification as any)?.notification?.body || '';
+          const notifData = (notification as any)?.data || (notification as any)?.notification?.data || {};
+          if (user.role === 'merchant') {
+            const alertType = classifyMerchantAlert({
+              eventType: notifData?.type,
+              url: notifData?.url,
+              title: notifTitle,
+            });
+            if (alertType) {
+              void triggerMerchantAlertAudio({
+                type: alertType,
+                dedupeKey: String(notifData?.bookingId || notifData?.requestId || notifTitle),
+              });
+            }
+          }
           if (notifTitle || notifBody) {
             showToast(`🔔 ${notifTitle}: ${notifBody}`);
           }
@@ -445,6 +467,7 @@ export function App() {
             <Route path="/customer/transactions" element={<CustomerTransactions user={user} />} />
             <Route path="/customer/offers" element={<CustomerOffers userId={user.id} />} />
             <Route path="/customer/notifications" element={<CustomerNotifications />} />
+            <Route path="/customer/bookings" element={<CustomerBookings />} />
             <Route path="/customer/referral" element={<CustomerReferral user={user} />} />
             <Route path="*" element={<Navigate to="/customer/home" replace />} />
           </Routes></Suspense>
@@ -472,6 +495,7 @@ export function App() {
           <Route path="/shop-checkout" element={<RoleRoute user={user} role="merchant"><MerchantShopCheckout /></RoleRoute>} />
           <Route path="/customer-orders" element={<CustomerOrders user={user} />} />
           <Route path="/expiry-reminders" element={<RoleRoute user={user} role="merchant"><MerchantExpiryManager /></RoleRoute>} />
+          <Route path="/salon-bookings" element={<RoleRoute user={user} role="merchant"><SalonBookings /></RoleRoute>} />
           <Route path="/customer-product-lists" element={<RoleRoute user={user} role="admin"><ProductLists /></RoleRoute>} />
           <Route path="/customers" element={user.role === 'admin' ? <AdminCustomers /> : user.role === 'merchant' && new URLSearchParams(location.search).get('view') !== 'qr' ? <MerchantOverview user={user} /> : <Customers user={user} />} />
           <Route path="/customers/:id" element={<RoleRoute user={user} role="admin"><AdminCustomerDetails /></RoleRoute>} />

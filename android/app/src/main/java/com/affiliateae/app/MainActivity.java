@@ -21,6 +21,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(UpiAppsPlugin.class);
+        registerPlugin(AeVoiceAlertPlugin.class);
         super.onCreate(savedInstanceState);
 
         // Ensure high-priority notification channel exists natively on Android 8.0+ (Oreo+) immediately on app launch

@@ -3364,5 +3364,15 @@
   "ui.Nearby Shops & Offers": "സമീപത്തെ കടകളും ഓഫറുകളും",
   "ui.Favourite Shops Offers": "പ്രിയപ്പെട്ട കടകളിലെ ഓഫറുകൾ",
   "ui.Exclusive Products": "പ്രത്യേക ഉൽപ്പന്നങ്ങൾ",
-  "ui.Discover exclusive products from our partner shops": "ഞങ്ങളുടെ പങ്കാളി കടകളിലെ പ്രത്യേക ഉൽപ്പന്നങ്ങൾ കണ്ടെത്തൂ"
+  "ui.Discover exclusive products from our partner shops": "ഞങ്ങളുടെ പങ്കാളി കടകളിലെ പ്രത്യേക ഉൽപ്പന്നങ്ങൾ കണ്ടെത്തൂ",
+  "ui.Book Slot": "സ്ലോട്ട് ബുക്ക് ചെയ്യുക",
+  "ui.Book Salon Appointment": "സലൂൺ അപ്പോയിന്റ്മെന്റ് ബുക്ക് ചെയ്യുക",
+  "ui.Book Salon Slot": "സലൂൺ സ്ലോട്ട് ബുക്ക് ചെയ്യുക",
+  "ui.My Salon Bookings": "എന്റെ സലൂൺ ബുക്കിംഗുകൾ",
+  "ui.Salon Bookings": "സലൂൺ ബുക്കിംഗുകൾ",
+  "ui.Salon Slot & Booking Manager": "സലൂൺ സ്ലോട്ട് & ബുക്കിംഗ് മാനേജർ",
+  "ui.Salon Slot Board & Appointments": "സലൂൺ സ്ലോട്ട് ബോർഡും ബുക്കിംഗുകളും",
+  "ui.Open Slot Board": "സ്ലോട്ട് ബോർഡ് തുറക്കുക",
+  "ui.Appointment Booked!": "അപ്പോയിന്റ്മെന്റ് ബുക്ക് ചെയ്തു!",
+  "ui.Cancel Booking": "ബുക്കിംഗ് റദ്ദാക്കുക"
 }

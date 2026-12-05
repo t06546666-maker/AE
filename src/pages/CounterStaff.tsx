@@ -18,6 +18,7 @@ import {counterApi,counterToken,setCounterToken} from '../counterApi';
 import {AuthShell} from '../components/AuthShell';
 import {formatCurrency} from '../utils';
 import {uiText} from '../uiText';
+import { classifyMerchantAlert, setupMerchantAudioUnlock, triggerMerchantAlertAudio } from '../merchantAlertAudio';
 import './counter-staff.css';
 type Staff={id:string;name:string;merchantName:string;mustChangePassword:boolean};
 type Request={id:string;customerName:string;customerCode:string;amount:number;revision:number;expiresAt:number;status:string;action?:string;staffAmountFlow?:boolean;awaitingStaffAmount?:boolean;quote:{amount:number;discountAmount:number;payable:number;pointsToEarn:number;pointsToRedeem:number}};
@@ -30,9 +31,9 @@ export function CounterStaff(){
  const [view,setView]=useState(new URLSearchParams(window.location.search).get('view')==='product-lists'?'product-lists':'checkout');
  const [decision,setDecision]=useState<{row:Request;action:CounterAction}|null>(null);
  const requests=useQuery({queryKey:['counter','requests',staff?.id],enabled:!!staff&&!staff.mustChangePassword,queryFn:()=>counterApi<{requests:Request[];modeActive:boolean}>('/api/counter/requests'),refetchInterval:3000,retry:false});
- useEffect(()=>{if(!staff||staff.mustChangePassword||!Capacitor.isNativePlatform())return;let disposed=false;const listeners:Array<{remove:()=>Promise<void>}>=[];void(async()=>{
+ useEffect(()=>{if(!staff||staff.mustChangePassword)return;setupMerchantAudioUnlock();if(!Capacitor.isNativePlatform())return;let disposed=false;const listeners:Array<{remove:()=>Promise<void>}>=[];void(async()=>{
   listeners.push(await PushNotifications.addListener('registration',token=>{if(!disposed)void counterApi('/api/counter/preferences',{method:'PUT',body:JSON.stringify({push_token:token.value})}).catch(()=>{});}));
-  listeners.push(await PushNotifications.addListener('pushNotificationReceived',()=>{void client.invalidateQueries({queryKey:['counter','requests']});void client.invalidateQueries({queryKey:['counter','product-lists']});}));
+  listeners.push(await PushNotifications.addListener('pushNotificationReceived',notification=>{void client.invalidateQueries({queryKey:['counter','requests']});void client.invalidateQueries({queryKey:['counter','product-lists']});const data=(notification as any)?.data||(notification as any)?.notification?.data||{};const title=(notification as any)?.title||(notification as any)?.notification?.title||'';const alertType=classifyMerchantAlert({eventType:data?.type,url:data?.url,title});if(alertType==='product_list'){void triggerMerchantAlertAudio({type:'product_list',dedupeKey:String(data?.requestId||title)});}}));
   listeners.push(await PushNotifications.addListener('pushNotificationActionPerformed',event=>{const products=event.notification.data?.type==='product_list';setView(products?'product-lists':'checkout');navigate(products?'/counter?view=product-lists':'/counter');void client.invalidateQueries({queryKey:['counter','requests']});}));
   let permission=await PushNotifications.checkPermissions();if(permission.receive==='prompt'||permission.receive==='prompt-with-rationale')permission=await PushNotifications.requestPermissions();if(!disposed&&permission.receive==='granted')await PushNotifications.register();
  })().catch(()=>{}).finally(()=>{if(disposed)listeners.forEach(listener=>void listener.remove());});return()=>{disposed=true;listeners.forEach(listener=>void listener.remove());};},[staff?.id,staff?.mustChangePassword,client,navigate]);

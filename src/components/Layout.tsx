@@ -1,13 +1,21 @@
 import { uiText } from '../uiText';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   BadgeIndianRupee, BarChart3 as BarChartIcon, Bell, Building2, CalendarClock, Gift, Home, Languages, LayoutDashboard, LogOut, MapPin, Menu, Moon, MoreHorizontal,
-  PieChart, Plus, ReceiptText, Settings2, ShoppingBag, Sun, UserCog, Users, X, MessageSquare, Search, QrCode, ImagePlus, Ticket,
+  PieChart, Plus, ReceiptText, Settings2, ShoppingBag, Sun, UserCog, Users, Volume2, VolumeX, X, MessageSquare, Search, QrCode, ImagePlus, Ticket,
 } from 'lucide-react';
 import { apiFetch } from '../api';
+import { useToast } from '../toast';
+import {
+  classifyMerchantAlert,
+  isVoiceAlertsEnabled,
+  setVoiceAlertsEnabled,
+  setupMerchantAudioUnlock,
+  triggerMerchantAlertAudio,
+} from '../merchantAlertAudio';
 import type { UserProfile } from '../types';
 import '../field-shell.css';
 import '../field-footer.css';
@@ -66,6 +74,10 @@ export function Layout({ user, onLogout, children }: { user: UserProfile; onLogo
   const location = useLocation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { showToast } = useToast();
+  const [voiceAlerts, setVoiceAlerts] = useState<boolean>(() => isVoiceAlertsEnabled());
+  const seenNotifsRef = useRef<Set<string>>(new Set());
+  const initializedNotifsRef = useRef(false);
   const [fieldSearch, setFieldSearch] = useState('');
   const { t, i18n } = useTranslation();
   const status = useQuery({
@@ -76,10 +88,51 @@ export function Layout({ user, onLogout, children }: { user: UserProfile; onLogo
   });
   const notifications = useQuery({
     queryKey: ['notifications'],
-    queryFn: ({ signal }) => apiFetch<{ notifications: Array<{ id: string; title: string; body: string; readAt: string | null; requestNo: string; url?:string }>; unreadCount: number }>('/api/notifications?limit=6', { signal }),
+    queryFn: ({ signal }) => apiFetch<{ notifications: Array<{ id: string; title: string; body: string; readAt: string | null; requestNo: string; url?: string; eventType?: string; entityId?: string | null }>; unreadCount: number }>('/api/notifications?limit=6', { signal }),
     enabled: user.role === 'merchant' || user.role === 'admin',
-    refetchInterval: 15_000,
+    refetchInterval: user.role === 'merchant' ? 10_000 : 15_000,
   });
+
+  useEffect(() => {
+    if (user.role === 'merchant') {
+      setupMerchantAudioUnlock();
+    }
+  }, [user.role]);
+
+  useEffect(() => {
+    const items = notifications.data?.notifications;
+    if (!items) return;
+    if (!initializedNotifsRef.current) {
+      items.forEach((n) => seenNotifsRef.current.add(n.id));
+      initializedNotifsRef.current = true;
+      return;
+    }
+    const freshUnread = items.filter((n) => !n.readAt && !seenNotifsRef.current.has(n.id));
+    items.forEach((n) => seenNotifsRef.current.add(n.id));
+    if (user.role !== 'merchant' || freshUnread.length === 0) return;
+
+    for (const notice of freshUnread) {
+      const alertType = classifyMerchantAlert({
+        eventType: notice.eventType,
+        url: notice.url,
+        title: notice.title,
+      });
+      if (alertType) {
+        if (alertType === 'salon_booking') {
+          void queryClient.invalidateQueries({ queryKey: ['salon-slots'] });
+          void queryClient.invalidateQueries({ queryKey: ['salon-bookings-all'] });
+        } else if (alertType === 'product_list') {
+          void queryClient.invalidateQueries({ queryKey: ['merchant-product-lists'] });
+        }
+        showToast(`🔔 ${notice.title}: ${notice.body}`);
+        void triggerMerchantAlertAudio({
+          type: alertType,
+          dedupeKey: String(notice.entityId || notice.id),
+        });
+        break;
+      }
+    }
+  }, [notifications.data?.notifications, user.role, queryClient, showToast]);
 
   useEffect(() => setSidebarOpen(false), [location.pathname, location.search]);
   useEffect(() => {
@@ -87,11 +140,64 @@ export function Layout({ user, onLogout, children }: { user: UserProfile; onLogo
     document.documentElement.lang = i18n.language;
   }, [i18n.language]);
 
+  const toggleVoiceAlerts = () => {
+    const next = !voiceAlerts;
+    setVoiceAlerts(next);
+    setVoiceAlertsEnabled(next);
+    if (next) {
+      setupMerchantAudioUnlock();
+      void triggerMerchantAlertAudio({ type: 'salon_booking', forceTest: true });
+    }
+  };
+
   const renderNotificationPopover = () => {
     if (!notificationsOpen) return null;
     return (
       <div className="notification-popover">
-        <strong>{uiText("Notifications")}</strong>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+          <strong>{uiText("Notifications")}</strong>
+          {user.role === 'merchant' && (
+            <button
+              type="button"
+              onClick={toggleVoiceAlerts}
+              style={{
+                border: '1px solid var(--border)',
+                background: voiceAlerts ? 'var(--green-soft, #ecfdf5)' : 'var(--surface-alt)',
+                color: voiceAlerts ? 'var(--green, #059669)' : 'var(--muted)',
+                borderRadius: 999,
+                padding: '3px 8px',
+                fontSize: 11,
+                fontWeight: 700,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 4,
+                cursor: 'pointer',
+              }}
+              title={uiText("Toggle voice alerts for new bookings & product lists")}
+            >
+              {voiceAlerts ? <Volume2 size={13} /> : <VolumeX size={13} />}
+              <span>{voiceAlerts ? uiText("Sound On") : uiText("Muted")}</span>
+            </button>
+          )}
+        </div>
+        {user.role === 'merchant' && (
+          <div style={{ display: 'flex', gap: 6, marginTop: 6, marginBottom: 4 }}>
+            <button
+              type="button"
+              onClick={() => void triggerMerchantAlertAudio({ type: 'salon_booking', forceTest: true })}
+              style={{ flex: 1, fontSize: 10.5, fontWeight: 700, padding: '4px 6px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--surface-alt)', cursor: 'pointer' }}
+            >
+              🔊 {uiText("Test Booking")}
+            </button>
+            <button
+              type="button"
+              onClick={() => void triggerMerchantAlertAudio({ type: 'product_list', forceTest: true })}
+              style={{ flex: 1, fontSize: 10.5, fontWeight: 700, padding: '4px 6px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--surface-alt)', cursor: 'pointer' }}
+            >
+              🔊 {uiText("Test Product List")}
+            </button>
+          </div>
+        )}
         {notifications.data?.notifications.length ? notifications.data.notifications.map((notice) => (
           <Link key={notice.id} to={notice.url || (user.role === 'admin' ? '/orders' : '/customer-orders')} onClick={() => { setNotificationsOpen(false); if (!notice.readAt) void apiFetch(`/api/notifications/${encodeURIComponent(notice.id)}/read`, { method: 'POST' }).then(() => queryClient.invalidateQueries({ queryKey: ['notifications'] })).catch(() => {}); }} className={notice.readAt ? '' : 'unread'}>
             <b>{notice.requestNo || notice.title}</b><span>{notice.body}</span>

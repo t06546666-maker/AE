@@ -11,7 +11,7 @@ function createProfileNotificationInbox(getDatabase) {
   return {
     async save(profileId, title, body, data = {}) {
       const items = await itemsFor(profileId);
-      const entityId = data.requestId || data.orderId || data.transactionId || data.paymentId || data.offerId || data.billId || null;
+      const entityId = data.bookingId || data.requestId || data.orderId || data.transactionId || data.paymentId || data.offerId || data.billId || null;
       const result = await items.add({
         title: String(title).slice(0, 160), body: String(body).slice(0, 1000),
         target_url: typeof data.url === 'string' && data.url.startsWith('/') && !data.url.startsWith('//') ? data.url.slice(0, 500) : null,

@@ -1,0 +1,337 @@
+/* Phone-first styling for AE Salon Slot Board & Booking Manager (supports light & dark themes) */
+.ae-salon-page {
+  padding-bottom: 96px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 1080px;
+  margin: 0 auto;
+}
+
+.ae-salon-hero {
+  background: linear-gradient(135deg, #065f46 0%, #087a4b 55%, #059669 100%);
+  color: #ffffff;
+  border-radius: 20px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: 0 10px 26px rgba(5, 150, 105, 0.22);
+}
+
+.ae-salon-hero-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.ae-salon-hero-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  color: #ecfdf5;
+}
+
+.ae-salon-hero h1 {
+  margin: 6px 0 2px;
+  font-size: 19px;
+  font-weight: 800;
+  color: #ffffff;
+  line-height: 1.2;
+}
+
+.ae-salon-hero p {
+  font-size: 12px;
+  color: rgba(236, 253, 245, 0.88);
+}
+
+.ae-salon-segmented {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 14px;
+  background: rgba(0, 0, 0, 0.18);
+}
+
+.ae-salon-segmented button {
+  border: 0;
+  border-radius: 10px;
+  padding: 9px 12px;
+  font-size: 12.5px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: background 0.16s, color 0.16s, transform 0.12s;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.ae-salon-segmented button.active {
+  background: #ffffff;
+  color: #065f46;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.14);
+}
+
+.ae-salon-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ae-salon-kpi-card {
+  background: var(--surface, #ffffff);
+  border: 1px solid var(--border, #cfdaea);
+  border-radius: 16px;
+  padding: 12px 14px;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.04);
+}
+
+.ae-salon-kpi-label {
+  display: block;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  color: var(--muted, #617086);
+  text-transform: uppercase;
+}
+
+.ae-salon-kpi-value {
+  display: block;
+  font-size: 22px;
+  font-weight: 850;
+  margin-top: 2px;
+  color: var(--text, #162235);
+}
+
+.ae-salon-board-card {
+  background: var(--surface, #ffffff);
+  border: 1px solid var(--border, #cfdaea);
+  border-radius: 20px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-shadow: var(--shadow);
+}
+
+.ae-salon-date-pills {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+
+.ae-salon-date-pills .button {
+  border-radius: 999px;
+  min-height: 36px;
+  padding: 6px 14px;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.ae-salon-date-input {
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border, #cbd5e1);
+  background: var(--surface-alt, #f8fafc);
+  color: var(--text, #162235);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.ae-salon-slot-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
+  gap: 10px;
+}
+
+.ae-salon-slot-card {
+  text-align: left;
+  padding: 11px 12px;
+  border-radius: 16px;
+  border: 1.5px solid var(--border, #cbd5e1);
+  background: var(--surface, #ffffff);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  transition: transform 0.12s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+}
+
+.ae-salon-slot-card.clickable:active {
+  transform: scale(0.985);
+}
+
+.ae-salon-slot-card.open {
+  background: var(--green-soft, #ecfdf5);
+  border-color: color-mix(in srgb, var(--green, #059669) 42%, var(--border, #a7f3d0));
+}
+
+.ae-salon-slot-card.partial {
+  background: var(--blue-soft, #eff6ff);
+  border-color: color-mix(in srgb, var(--blue, #0284c7) 42%, var(--border, #93c5fd));
+}
+
+.ae-salon-slot-card.full {
+  background: var(--danger-soft, #fee2e2);
+  border-color: color-mix(in srgb, var(--danger, #dc2626) 35%, var(--border, #fecaca));
+}
+
+.ae-salon-slot-card.break {
+  background: var(--amber-soft, #fef3c7);
+  border-color: color-mix(in srgb, var(--amber, #f59e0b) 55%, var(--border, #fbbf24));
+}
+
+.ae-salon-slot-card.past {
+  background: var(--surface-alt, #f1f5f9);
+  border-color: var(--border, #e2e8f0);
+  opacity: 0.56;
+}
+
+.ae-salon-slot-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  gap: 6px;
+}
+
+.ae-salon-slot-time {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--text, #0f172a);
+}
+
+.ae-salon-slot-badge {
+  font-size: 10px;
+  font-weight: 850;
+  letter-spacing: 0.02em;
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+
+.ae-salon-slot-badge.open { background: rgba(5, 150, 105, 0.14); color: var(--green, #047857); }
+.ae-salon-slot-badge.full { background: rgba(220, 38, 38, 0.14); color: var(--danger, #b91c1c); }
+.ae-salon-slot-badge.break { background: rgba(217, 119, 6, 0.18); color: var(--amber, #92400e); }
+.ae-salon-slot-badge.past { background: rgba(100, 116, 139, 0.15); color: var(--muted, #64748b); }
+
+.ae-salon-pill-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.ae-salon-mini-pill {
+  padding: 5px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  cursor: pointer;
+  border: 1px solid transparent;
+  line-height: 1;
+  min-height: 26px;
+}
+
+.ae-salon-mini-pill.add {
+  background: #d1fae5;
+  border-color: #34d399;
+  color: #065f46;
+}
+
+.ae-salon-mini-pill.call {
+  background: #dbeafe;
+  border-color: #60a5fa;
+  color: #1d4ed8;
+  text-decoration: none;
+}
+
+.ae-salon-mini-pill.break {
+  background: #fef3c7;
+  border-color: #f59e0b;
+  color: #92400e;
+}
+
+.ae-salon-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(15, 23, 42, 0.56);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0;
+}
+
+.ae-salon-sheet {
+  width: 100%;
+  max-width: 480px;
+  max-height: 92vh;
+  overflow-y: auto;
+  background: var(--surface, #ffffff);
+  color: var(--text, #162235);
+  border-radius: 26px 26px 0 0;
+  padding: 12px 18px 24px;
+  box-shadow: 0 -12px 36px rgba(15, 23, 42, 0.25);
+  border: 1px solid var(--border, #e2e8f0);
+}
+
+.ae-salon-sheet-handle {
+  width: 42px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--border, #cbd5e1);
+  margin: 0 auto 12px;
+}
+
+@media (min-width: 640px) {
+  .ae-salon-sheet-backdrop {
+    align-items: center;
+    padding: 16px;
+  }
+  .ae-salon-sheet {
+    border-radius: 24px;
+    padding: 20px;
+  }
+  .ae-salon-sheet-handle {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .ae-salon-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ae-salon-board-card {
+    padding: 13px;
+    border-radius: 18px;
+  }
+  .ae-salon-slot-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .ae-salon-slot-card {
+    padding: 10px;
+    border-radius: 14px;
+  }
+}

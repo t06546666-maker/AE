@@ -2,12 +2,14 @@ import {useMerchantFavorites} from '../../customerFavorites';
 import { uiText } from '../../uiText';
 import { CustomerShopCard, checkMerchantOpen } from '../../components/CustomerShopCard';
 import { Link, useLocation } from 'react-router-dom';
-import { ArrowLeft, Search, X, Map } from 'lucide-react';
+import { ArrowLeft, Search, X, Map, Calendar } from 'lucide-react';
 import { useCustomerMerchants, useCustomerCategories } from '../../hooks/useCustomerData';
 import { useEffect, useLayoutEffect, useState } from 'react';
 import { CustomerNearbyMap } from '../../components/CustomerNearbyMap';
 import { useCustomerLocation } from '../../hooks/useCustomerLocation';
 import { CustomerLocationBar } from '../../components/CustomerLocationBar';
+import { SalonBookingModal } from '../../components/SalonBookingModal';
+import { isSalonCategory } from '../../salonUtils';
 import { apiFetch } from '../../api';
 
 export function CustomerExplore({userId}:{userId:string}) {
@@ -38,6 +40,7 @@ export function CustomerExplore({userId}:{userId:string}) {
   const currentLocation = useCustomerLocation(true, true);
   const userLocation = currentLocation.data?.routeGroup ? currentLocation.data : { ...currentLocation.data, area: 'All', routeGroup: 'all' as const };
   const [detailMerchant, setDetailMerchant] = useState<typeof merchants[number] | null>(null);
+  const [bookingMerchant, setBookingMerchant] = useState<{ id: string; name: string } | null>(null);
   const [reviewRating, setReviewRating] = useState(5);
   const [reviewMessage, setReviewMessage] = useState('');
   const [reviews, setReviews] = useState<any[]>([]);
@@ -304,6 +307,20 @@ export function CustomerExplore({userId}:{userId:string}) {
               </div>
               <button onClick={() => setDetailMerchant(null)} className="text-2xl text-gray-400">×</button>
             </div>
+            {isSalonCategory(detailMerchant.category) && (
+              <button
+                type="button"
+                onClick={() => {
+                  const target = { id: detailMerchant.id, name: detailMerchant.merchant_name };
+                  setDetailMerchant(null);
+                  setBookingMerchant(target);
+                }}
+                className="mb-3 w-full flex items-center justify-center gap-2 rounded-xl bg-[#087a4b] hover:bg-[#065f46] px-4 py-3 text-center font-extrabold text-white shadow-sm transition-colors cursor-pointer"
+              >
+                <Calendar size={17} />
+                <span>{uiText("Book Salon Appointment")}</span>
+              </button>
+            )}
             {detailMerchant.latitude != null && detailMerchant.longitude != null ? (
               <a className="mb-5 block rounded-xl bg-[#0066f4] hover:bg-[#0052cc] px-4 py-3 text-center font-bold text-white shadow-sm transition-colors" target="_blank" rel="noreferrer" href={`https://www.google.com/maps/dir/?api=1&destination=${detailMerchant.latitude},${detailMerchant.longitude}`}>
                 {uiText("Get directions")}
@@ -356,6 +373,14 @@ export function CustomerExplore({userId}:{userId:string}) {
           </section>
         </div>
       ) : null}
+
+      {bookingMerchant && (
+        <SalonBookingModal
+          merchantId={bookingMerchant.id}
+          merchantName={bookingMerchant.name}
+          onClose={() => setBookingMerchant(null)}
+        />
+      )}
 
       {/* Pagination */}
       {data?.pagination && data.pagination.totalPages > 1 && (

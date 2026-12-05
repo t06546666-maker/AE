@@ -2,7 +2,7 @@ import {useCouponVisibility} from '../../hooks/useCouponVisibility';
 import { uiText } from '../../uiText';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Settings, LogOut, ChevronRight, Gift, Clock, Heart, HelpCircle, ArrowLeft, Star, X, Phone, Mail, MessageCircle, ShieldCheck, UserRoundMinus } from 'lucide-react';
+import { Settings, LogOut, ChevronRight, Gift, Clock, Heart, HelpCircle, ArrowLeft, Star, X, Phone, Mail, MessageCircle, ShieldCheck, UserRoundMinus, Calendar } from 'lucide-react';
 import { UserProfile } from '../../types';
 import { usePermissions } from '../../hooks/usePermissions';
 import { useCustomerMerchants } from '../../hooks/useCustomerData';
@@ -101,6 +101,7 @@ export function CustomerProfile({ user, onLogout }: { user: UserProfile; onLogou
             <ChevronRight size={18} className="text-gray-400" />
           </Link>
         {couponsVisible&&<Link to="/customer/coupons" className="p-4 border-b border-gray-50 flex items-center justify-between hover:bg-gray-50 transition-colors active:scale-[0.99]"><div className="flex items-center space-x-4"><Gift size={20} className="text-gray-400"/><span className="font-semibold text-[15px] text-gray-800">{uiText('My Coupons')}</span></div><ChevronRight size={18} className="text-gray-400"/></Link>}
+        <Link to="/customer/bookings" className="p-4 flex items-center justify-between bg-white rounded-[24px] hover:bg-gray-50 transition-colors active:scale-[0.99]"><div className="flex items-center space-x-4"><Calendar size={20} className="text-[#087a4b]"/><span className="font-semibold text-[15px] text-gray-800">{uiText('My Bookings')}</span></div><ChevronRight size={18} className="text-gray-400"/></Link>
           <Link to="/customer/transactions" className="p-4 border-b border-gray-50 flex items-center justify-between hover:bg-gray-50 transition-colors active:scale-[0.99]">
             <div className="flex items-center space-x-4">
               <Clock size={20} className="text-gray-400" />
