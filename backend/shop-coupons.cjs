@@ -23,6 +23,20 @@ async function issueCoupon({database,customerId,orderId,purchaseMerchantId,push}
 function registerShopCoupons(app,{auth,customerAuth,adminRole,merchantRole,database,supabase}){
  const wrap=fn=>async(req,res)=>{res.set('Cache-Control','no-store');try{await fn(req,res);}catch(e){res.status(e.status||503).json({error:e.publicMessage||(e.status?e.message:null)||'Coupons are unavailable. Please try again.'});}};
  const fail=message=>{const e=Error(message);e.status=400;e.publicMessage=message;throw e;};
+ // Visibility is separate from issuance and preserves existing coupons and allocations.
+ app.get('/api/coupon-visibility',wrap(async(req,res)=>{
+  const db=await database(),doc=await db.collection('ae_coupon_settings').doc('visibility').get();
+  res.json({visible:doc.data()?.visible===true});
+ }));
+ app.get('/api/admin/coupon-visibility',auth,adminRole,wrap(async(req,res)=>{
+  const db=await database(),doc=await db.collection('ae_coupon_settings').doc('visibility').get();
+  res.json({visible:doc.data()?.visible===true});
+ }));
+ app.put('/api/admin/coupon-visibility',auth,adminRole,wrap(async(req,res)=>{
+  if(typeof req.body.visible!=='boolean')fail('Choose whether coupons are visible.');
+  const db=await database();await db.collection('ae_coupon_settings').doc('visibility').set({visible:req.body.visible,updatedAt:new Date().toISOString()});
+  res.json({visible:req.body.visible});
+ }));
  app.get('/api/admin/shop-coupons',auth,adminRole,wrap(async(req,res)=>{
   const db=await database(),doc=await db.collection('ae_coupon_settings').doc('campaign').get();
   const shops=await supabase.from('active_merchants').select('id,name').order('name');if(shops.error)throw shops.error;

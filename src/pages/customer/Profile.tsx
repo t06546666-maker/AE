@@ -1,3 +1,4 @@
+import {useCouponVisibility} from '../../hooks/useCouponVisibility';
 import { uiText } from '../../uiText';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -8,6 +9,7 @@ import { useCustomerMerchants } from '../../hooks/useCustomerData';
 import { apiFetch } from '../../api';
 
 export function CustomerProfile({ user, onLogout }: { user: UserProfile; onLogout: () => void }) {
+  const couponsVisible=useCouponVisibility();
   const [showHelp, setShowHelp] = useState(false);
   const [selectedFaq, setSelectedFaq] = useState<string | null>(null);
   const [showContact, setShowContact] = useState(false);
@@ -98,7 +100,7 @@ export function CustomerProfile({ user, onLogout }: { user: UserProfile; onLogou
             </div>
             <ChevronRight size={18} className="text-gray-400" />
           </Link>
-        <Link to="/customer/coupons" className="p-4 border-b border-gray-50 flex items-center justify-between hover:bg-gray-50 transition-colors active:scale-[0.99]"><div className="flex items-center space-x-4"><Gift size={20} className="text-gray-400"/><span className="font-semibold text-[15px] text-gray-800">{uiText('My Coupons')}</span></div><ChevronRight size={18} className="text-gray-400"/></Link>
+        {couponsVisible&&<Link to="/customer/coupons" className="p-4 border-b border-gray-50 flex items-center justify-between hover:bg-gray-50 transition-colors active:scale-[0.99]"><div className="flex items-center space-x-4"><Gift size={20} className="text-gray-400"/><span className="font-semibold text-[15px] text-gray-800">{uiText('My Coupons')}</span></div><ChevronRight size={18} className="text-gray-400"/></Link>}
           <Link to="/customer/transactions" className="p-4 border-b border-gray-50 flex items-center justify-between hover:bg-gray-50 transition-colors active:scale-[0.99]">
             <div className="flex items-center space-x-4">
               <Clock size={20} className="text-gray-400" />

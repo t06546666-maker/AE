@@ -25,6 +25,8 @@ function CouponShopPicker({kind,title,description,merchants,selected,onChange,bu
 }
 
 export function AdminShopCoupons(){
+ const visibility=useQuery({queryKey:['admin-coupon-visibility'],queryFn:()=>apiFetch<{visible:boolean}>('/api/admin/coupon-visibility')});
+ const toggleVisibility=useMutation({mutationFn:(visible:boolean)=>apiFetch<{visible:boolean}>('/api/admin/coupon-visibility',{method:'PUT',body:JSON.stringify({visible})}),onSuccess:()=>{void visibility.refetch();}});
  const query=useQuery({queryKey:['shop-coupon-settings'],queryFn:({signal})=>apiFetch<{settings:{active:boolean;shops:Shop[];triggerShops?:Shop[];configurationReady?:boolean;issuanceEnabled?:boolean};merchants:{id:string;name:string}[]}>('/api/admin/shop-coupons',{signal}),refetchOnWindowFocus:false});
  const [shops,setShops]=useState<Shop[]>([]),[triggerShops,setTriggerShops]=useState<Shop[]>([]),[active,setActive]=useState(false),[message,setMessage]=useState('');
  useEffect(()=>{if(query.data){setShops(query.data.settings.shops);setTriggerShops(query.data.settings.triggerShops||[]);setActive(query.data.settings.active);}},[query.data]);
@@ -37,6 +39,7 @@ export function AdminShopCoupons(){
  const name=(shop:Shop)=>shop.name||merchants.find(m=>m.id===shop.merchantId)?.name||'Shop';
  return <main className="ac-coupons ac-admin">
   <header className="ac-title"><span className="ac-icon"><Gift/></span><div><h1>Coupon campaign</h1><p>Choose where customers earn coupons and where they can use them.</p></div><span className={'ac-status '+(query.data?.settings.issuanceEnabled?'ac-live':'')}>{query.data?.settings.issuanceEnabled?'Active':query.data?.settings.active?'Setup needed':'Inactive'}</span></header>
+  <section className="panel" style={{padding:20,marginBottom:20}}><label className="ac-activation"><span><strong>Show coupon features</strong><small>Show My Coupons, scratch popup and checkout coupon redemption. Other app screens stay unchanged. Supported apps refresh within 30 seconds.</small></span><input type="checkbox" role="switch" aria-label="Show coupon features" checked={visibility.data?.visible===true} disabled={visibility.isPending||visibility.isError||toggleVisibility.isPending} onChange={e=>toggleVisibility.mutate(e.target.checked)}/></label>{(visibility.isError||toggleVisibility.isError)&&<p role="alert">Could not update coupon visibility. Please retry.</p>}</section>
   <div className="ac-rules"><span>₹100 per coupon</span><span>1 per customer</span><span>Valid for 7 days</span><span>Never at the purchase shop</span></div>
   <div className="ac-campaign-layout"><div className="ac-picker-sections">
    {query.isPending?<section className="panel ac-picker"><p role="status">Loading shops…</p></section>:query.isError?<section className="panel ac-picker"><p role="alert">{query.error.message}</p><button className="button secondary" onClick={()=>void query.refetch()}>Retry</button></section>:<>
