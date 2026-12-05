@@ -11,7 +11,7 @@ function registerPucSubscription(app,{db,auth,merchantRole,razorpay,publicKey=pr
  };
  app.get('/api/merchant/puc/subscription',auth,merchantRole,async(req,res)=>{
   try{
-   const shop=await shopFor(req),fields='puc_subscription_expires_at,puc_subscription_mandate_id,puc_subscription_status',result=await db.from('active_merchants').select(fields).eq('id',shop.id).maybeSingle();
+   const shop=await shopFor(req),fields='puc_subscription_expires_at,puc_subscription_mandate_id,puc_subscription_status',result=await db.from('merchants').select(fields).eq('id',shop.id).maybeSingle();
    if(result.error)return res.status(503).json({error:'PUC payment status is unavailable.'});
    const expiresAt=result.data?.puc_subscription_expires_at||null,active=Boolean(expiresAt&&Date.parse(expiresAt)>now().getTime());
    const autopayAvailable=Boolean(razorpay&&publicKey&&process.env.RAZORPAY_KEY_SECRET&&PLAN_ID&&process.env.RAZORPAY_PUC_WEBHOOK_SECRET);
@@ -24,7 +24,7 @@ function registerPucSubscription(app,{db,auth,merchantRole,razorpay,publicKey=pr
    if(!razorpay||!publicKey||!process.env.RAZORPAY_KEY_SECRET||!PLAN_ID||!process.env.RAZORPAY_PUC_WEBHOOK_SECRET)return res.status(503).json({error:'₹350 monthly AutoPay will be enabled after the Razorpay account and plan are connected. No payment was started.'});
    const plan=await razorpay.plans.fetch(PLAN_ID);
    if(Number(plan?.item?.amount)!==MONTHLY_AMOUNT||plan?.item?.currency!=='INR'||plan?.period!=='monthly'||Number(plan?.interval)!==1)return res.status(409).json({error:'The connected Razorpay plan must be ₹350 INR billed monthly. No payment was started.'});
-   const prior=await db.from('active_merchants').select('puc_subscription_expires_at').eq('id',shop.id).maybeSingle();
+   const prior=await db.from('merchants').select('puc_subscription_expires_at').eq('id',shop.id).maybeSingle();
    if(prior.error)return res.status(503).json({error:'Could not check the current PUC plan.'});
    if(prior.data?.puc_subscription_expires_at&&Date.parse(prior.data.puc_subscription_expires_at)>now().getTime())return res.status(409).json({error:'This PUC plan is already active.'});
    const subscription=await razorpay.subscriptions.create({plan_id:PLAN_ID,total_count:120,customer_notify:1,notes:{merchant_id:shop.id,merchant_user_id:req.auth.user.id,category:'PUC',monthly_amount_paise:String(MONTHLY_AMOUNT)}});
