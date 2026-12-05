@@ -46,7 +46,7 @@ function registerPucSubscription(app,{db,auth,merchantRole,razorpay,publicKey=pr
    if(!acceptedEvents.has(event)||!/^sub_[A-Za-z0-9]+$/.test(sid)||!/^[-\da-f]{36}$/i.test(merchantId))return res.sendStatus(400);
    const details=await razorpay.subscriptions.fetch(sid);
    if(details.plan_id!==PLAN_ID||String(details.notes?.merchant_id)!==merchantId||Number(details.notes?.monthly_amount_paise)!==MONTHLY_AMOUNT)return res.sendStatus(400);
-   const eventId=String(req.body?.id||'');if(!eventId)return res.sendStatus(400);
+   const eventId=req.headers['x-razorpay-event-id'];if(typeof eventId!=='string'||!eventId.trim()||eventId.length>255)return res.sendStatus(400);
    const record={event_id:eventId,subscription_id:sid,merchant_id:merchantId,event_type:event,payment_id:payment?.id||null};
    const inserted=await db.from('puc_subscription_events').insert(record).select('event_id').maybeSingle();
    if(inserted.error){const existing=await db.from('puc_subscription_events').select('event_id').eq('event_id',eventId).maybeSingle();if(existing.data)return res.sendStatus(200);return res.sendStatus(503);}
