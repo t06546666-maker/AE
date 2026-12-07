@@ -1,6 +1,6 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 
-export type MerchantAlertType = 'salon_booking' | 'product_list';
+export type MerchantAlertType = 'salon_booking' | 'salon_booking_cancelled' | 'product_list';
 
 type AeVoiceAlertNative = {
   speak(options: { text: string; chime?: boolean }): Promise<{ spoken: boolean }>;
@@ -58,7 +58,7 @@ export function setupMerchantAudioUnlock(): void {
   window.addEventListener('keydown', unlock, { passive: true });
 }
 
-function playWebChime(): Promise<void> {
+function playWebChime(type: MerchantAlertType): Promise<void> {
   return new Promise((resolve) => {
     const ctx = getAudioContext();
     if (!ctx) {
@@ -68,7 +68,7 @@ function playWebChime(): Promise<void> {
     const run = () => {
       try {
         const now = ctx.currentTime;
-        const notes = [659.25, 880, 1046.5];
+        const notes = type === 'salon_booking_cancelled' ? [880, 659.25, 523.25] : [659.25, 880, 1046.5];
         notes.forEach((freq, idx) => {
           const osc = ctx.createOscillator();
           const gain = ctx.createGain();
@@ -124,6 +124,14 @@ export function classifyMerchantAlert(input: {
   const t = String(input.eventType || '').toLowerCase();
   const u = String(input.url || '').toLowerCase();
   const title = String(input.title || '').toLowerCase();
+  if (
+    t === 'salon_booking_cancelled' ||
+    t === 'booking_cancelled' ||
+    title.includes('booking cancelled') ||
+    (title.includes('cancelled') && (u.includes('/salon-bookings') || title.includes('booking') || title.includes('slot')))
+  ) {
+    return 'salon_booking_cancelled';
+  }
   if (t === 'salon_booking' || u.includes('/salon-bookings') || title.includes('salon booking')) {
     return 'salon_booking';
   }
@@ -138,6 +146,9 @@ export function classifyMerchantAlert(input: {
 }
 
 export function buildVoiceAlertMessage(type: MerchantAlertType): string {
+  if (type === 'salon_booking_cancelled') {
+    return 'A salon slot booking has been cancelled. The time slot is open again. Please check it.';
+  }
   if (type === 'salon_booking') {
     return 'You have a new salon booking. Someone booked your account. Please check it.';
   }
@@ -175,6 +186,6 @@ export async function triggerMerchantAlertAudio(opts: {
     }
   }
 
-  await playWebChime();
+  await playWebChime(opts.type);
   speakWithWebSpeech(text);
 }

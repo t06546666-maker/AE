@@ -119,7 +119,7 @@ export function Layout({ user, onLogout, children }: { user: UserProfile; onLogo
         title: notice.title,
       });
       if (alertType) {
-        if (alertType === 'salon_booking') {
+        if (alertType === 'salon_booking' || alertType === 'salon_booking_cancelled') {
           void queryClient.invalidateQueries({ queryKey: ['salon-slots'] });
           void queryClient.invalidateQueries({ queryKey: ['salon-bookings-all'] });
         } else if (alertType === 'product_list') {
@@ -183,18 +183,25 @@ export function Layout({ user, onLogout, children }: { user: UserProfile; onLogo
           )}
         </div>
         {user.role === 'merchant' && (
-          <div style={{ display: 'flex', gap: 6, marginTop: 6, marginBottom: 4 }}>
+          <div style={{ display: 'flex', gap: 6, marginTop: 6, marginBottom: 4, flexWrap: 'wrap' }}>
             <button
               type="button"
               onClick={() => void triggerMerchantAlertAudio({ type: 'salon_booking', forceTest: true })}
-              style={{ flex: 1, fontSize: 10.5, fontWeight: 700, padding: '4px 6px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--surface-alt)', cursor: 'pointer' }}
+              style={{ flex: 1, minWidth: '88px', fontSize: 10.5, fontWeight: 700, padding: '4px 6px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--surface-alt)', cursor: 'pointer' }}
             >
               🔊 {uiText("Test Booking")}
             </button>
             <button
               type="button"
+              onClick={() => void triggerMerchantAlertAudio({ type: 'salon_booking_cancelled', forceTest: true })}
+              style={{ flex: 1, minWidth: '88px', fontSize: 10.5, fontWeight: 700, padding: '4px 6px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--surface-alt)', cursor: 'pointer' }}
+            >
+              🔊 {uiText("Test Cancel")}
+            </button>
+            <button
+              type="button"
               onClick={() => void triggerMerchantAlertAudio({ type: 'product_list', forceTest: true })}
-              style={{ flex: 1, fontSize: 10.5, fontWeight: 700, padding: '4px 6px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--surface-alt)', cursor: 'pointer' }}
+              style={{ flex: 1, minWidth: '96px', fontSize: 10.5, fontWeight: 700, padding: '4px 6px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--surface-alt)', cursor: 'pointer' }}
             >
               🔊 {uiText("Test Product List")}
             </button>
