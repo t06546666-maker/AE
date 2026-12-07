@@ -1,7 +1,7 @@
 import { uiText } from '../uiText';
 import { formatDateTime } from '../utils';
 import { useEffect, useState } from 'react';
-import { CalendarDays, CheckCircle2, MapPin, Store } from 'lucide-react';
+import { CalendarDays, CheckCircle2, MapPin, Store, Search } from 'lucide-react';
 import '../field-visits.css';
 import { useMerchantRoutes } from '../merchantRoutes';
 
@@ -18,10 +18,11 @@ export function FieldVisits({ merchants, visits, active, notes, setNotes, onChec
   const [search, setSearch] = useState('');
   const [route, setRoute] = useState('');
   const routes = [...new Set([...dynamicRoutes, ...merchants.map(merchant => merchant.route_name).filter((name): name is string => !!name)])];
-  const visibleMerchants = merchants.filter(merchant => (!route || merchant.route_name === route) && `${merchant.name} ${merchant.merchant_code}`.toLowerCase().includes(search.trim().toLowerCase()));
+  const visibleMerchants = merchants.filter(merchant => (!route || merchant.route_name === route) && `${merchant.name} ${merchant.merchant_code} ${merchant.address || ''} ${merchant.route_name || ''}`.toLowerCase().includes(search.trim().toLowerCase()));
+  const matchingVisits = visits.filter(visit => { const shop=merchants.find(m=>m.id===visit.merchant_id); return `${visit.merchants?.name || shop?.name || ''} ${visit.merchants?.merchant_code || shop?.merchant_code || ''} ${shop?.address || ''}`.toLowerCase().includes(search.trim().toLowerCase()) && (!route || shop?.route_name===route); });
   const [now, setNow] = useState(Date.now());
   useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, []);
-  const today = visits.filter(v => new Date(v.check_in_at).toDateString() === new Date(now).toDateString());
+  const today = matchingVisits.filter(v => new Date(v.check_in_at).toDateString() === new Date(now).toDateString());
   const selected = visits.find(v => v.id === selectedId) || active;
   const merchant = merchants.find(m => m.id === selected?.merchant_id);
   const duration = selected ? Math.max(0, Math.floor(((selected.check_out_at ? new Date(selected.check_out_at).getTime() : now) - new Date(selected.check_in_at).getTime()) / 1000)) : 0;
@@ -29,7 +30,8 @@ export function FieldVisits({ merchants, visits, active, notes, setNotes, onChec
   const mapLat = selected?.check_in_latitude ?? merchant?.latitude;
   const mapLng = selected?.check_in_longitude ?? merchant?.longitude;
   return <section className="field-visits">
-    <header><div><h1>{uiText("Visits &amp; Check-in")}</h1><p>{uiText("Track field visits, check-ins and activity for your merchants")}</p></div></header>
+    <header><div><h1>{uiText("Visits & Check-in")}</h1><p>{uiText("Track field visits, check-ins and activity for your merchants")}</p></div></header>
+    <form className="fv-merchant-search" role="search" onSubmit={event=>{event.preventDefault();document.getElementById('fv-merchant-results')?.scrollIntoView({behavior:'smooth',block:'start'});}}><label htmlFor="fv-merchant-search">{uiText('Search merchants and visits')}</label><div><input id="fv-merchant-search" type="search" placeholder={uiText('Merchant name, ID or address')} value={search} onChange={event=>{setSearch(event.target.value);setSelectedId(null);}}/><button className="button primary" type="submit"><Search size={18}/>{uiText('Search')}</button></div></form>
     <div className="fv-stats">{[
       { title: "Today's Visits", value: today.length, Icon: CalendarDays },
       { title: 'Completed Today', value: today.filter(v => v.status === 'completed').length, Icon: CheckCircle2 },
@@ -40,8 +42,8 @@ export function FieldVisits({ merchants, visits, active, notes, setNotes, onChec
     {error && <p role="alert">{error} <button onClick={retry}>{uiText("Retry")}</button></p>}
     <div className="fv-grid"><div className="fv-panel">
       <div className="fv-tabs"><button aria-pressed={filter === 'today'} onClick={() => setFilter('today')}>{uiText("Today's Visits (")}{today.length})</button><button aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>{uiText("All Visits")}</button></div>
-      <div className="fv-history">{(filter === 'today' ? today : visits).map(v => <button className={`fv-visit ${selected?.id === v.id ? 'selected' : ''}`} key={v.id} onClick={() => setSelectedId(v.id)}><MapPin /><div><strong>{v.merchants?.name || merchants.find(m => m.id === v.merchant_id)?.name || uiText('Merchant')}</strong><small>{time(v.check_in_at)}</small></div><span className={`fv-badge ${v.status}`}>{uiText(v.status)}</span></button>)}{!(filter === 'today' ? today : visits).length && !loading && <p className="fv-empty">{uiText("No visits recorded ")}{filter === 'today' ? uiText("today") : uiText("yet")}.</p>}</div>
-      <h2>{uiText("Start a merchant visit")}</h2><input aria-label={uiText("Search merchants for check-in")} placeholder={uiText("Search merchants…")} value={search} onChange={e => setSearch(e.target.value)} />
+      <div className="fv-history">{(filter === 'today' ? today : matchingVisits).map(v => <button className={`fv-visit ${selected?.id === v.id ? 'selected' : ''}`} key={v.id} onClick={() => setSelectedId(v.id)}><MapPin /><div><strong>{v.merchants?.name || merchants.find(m => m.id === v.merchant_id)?.name || uiText('Merchant')}</strong><small>{time(v.check_in_at)}</small></div><span className={`fv-badge ${v.status}`}>{uiText(v.status)}</span></button>)}{!(filter === 'today' ? today : matchingVisits).length && !loading && <p className="fv-empty">{uiText("No visits recorded ")}{filter === 'today' ? uiText("today") : uiText("yet")}.</p>}</div>
+      <h2 id="fv-merchant-results">{uiText("Start a merchant visit")}</h2>
       <label style={{ display: 'grid', gap: 8, margin: '14px 0' }}>{uiText('Route')}<select value={route} onChange={event => setRoute(event.target.value)} style={{ width: '100%', padding: 12, borderRadius: 12 }}><option value="">{uiText('All routes')}</option>{routes.map(name => <option key={name} value={name}>{name}</option>)}</select></label>
       <div className="fv-merchants">{visibleMerchants.map(m => <div className="fv-merchant" key={m.id}>{m.image_url ? <img src={m.image_url} alt="" /> : <Store />}<div><strong>{m.name}</strong><small>{m.merchant_code} · {m.distance == null ? uiText("Location unavailable") : `${Math.round(m.distance)} m away`}</small></div><button disabled={busy} onClick={() => { setSelectedId(null); onCheckIn(m.id); }}>{uiText("Open Visit")}</button></div>)}</div>
       {!visibleMerchants.length && <p className="fv-empty">{uiText('No merchants match this route and search.')}</p>}
