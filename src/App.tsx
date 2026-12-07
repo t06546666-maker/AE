@@ -86,6 +86,7 @@ const CustomerTransactions = lazy(() => import('./pages/customer/Transactions').
 const CustomerOffers = lazy(() => import('./pages/customer/Offers').then(m => ({ default: m.CustomerOffers })));
 const CustomerNotifications = lazy(() => import('./pages/customer/Notifications').then(m => ({ default: m.CustomerNotifications })));
 const CustomerBookings = lazy(() => import('./pages/customer/Bookings').then(m => ({ default: m.CustomerBookings })));
+const CustomerBookingReminderSync = lazy(() => import('./components/CustomerBookingReminderSync').then(m => ({ default: m.CustomerBookingReminderSync })));
 const CustomerChats = lazy(() => import('./pages/customer/Chats').then(m => ({ default: m.CustomerChats })));
 const CustomerReferral = lazy(() => import('./pages/customer/Referral').then(m => ({ default: m.CustomerReferral })));
 const CustomerFavorites = lazy(() => import('./pages/customer/Favorites').then(m => ({ default: m.CustomerFavorites })));
@@ -461,6 +462,7 @@ export function App() {
   if (user.role === 'customer') {
     return (
       <LegalGate user={user} onLogout={logout}><CustomerLayout user={user} onLogout={logout}>
+        <Suspense fallback={null}><CustomerBookingReminderSync /></Suspense>
         <PageErrorBoundary key={location.pathname}>
           <Suspense fallback={<RouteFallback />}><Routes>
             <Route path="/customer/home" element={<CustomerHome user={user} />} />

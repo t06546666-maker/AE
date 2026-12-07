@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { Calendar, CheckCircle2, Clock, PhoneCall, Scissors, Sparkles, X, AlertCircle } from 'lucide-react';
 import { apiFetch } from '../api';
 import { uiText } from '../uiText';
+import { scheduleBookingCountdownAlerts } from '../customerBookingAlerts';
 import {
   addDaysDate,
   formatShortDay,
@@ -110,6 +111,7 @@ export function SalonBookingModal({
       }),
     onSuccess: (res) => {
       setConfirmedBooking(res.booking);
+      void scheduleBookingCountdownAlerts(res.booking);
       void queryClient.invalidateQueries({ queryKey: ['customer-salon-availability', merchantId] });
       void queryClient.invalidateQueries({ queryKey: ['customer-salon-bookings'] });
     },

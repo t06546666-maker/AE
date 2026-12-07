@@ -136,6 +136,7 @@ function createMemorySupabase() {
   const getNow = () => new Date(currentEpoch);
 
   const alerts = [];
+  const waSent = [];
   let awarded = 0;
   const routes = {};
   const pass = (_req, _res, next) => next && next();
@@ -154,6 +155,7 @@ function createMemorySupabase() {
     supabase,
     pushCustomer: async (id, title) => alerts.push({ to: id, title }),
     pushMerchant: async (id, title) => alerts.push({ to: id, title }),
+    sendWhatsApp: async (payload) => { waSent.push(payload); return { sent: true }; },
     onboard: async (_req, value) => {
       awarded++;
       return { status: 201, body: { success: true, order: { order_id: 'ord-1', order_no: 'AE099', points_earned: Math.round(value.amount * value.rate / 100) } } };
@@ -394,6 +396,11 @@ function createMemorySupabase() {
   });
   assert.equal(merchantReject.statusCode, 200);
   assert.equal(merchantReject.payload.booking.status, 'cancelled');
+
+  // 17. WhatsApp Utility confirmation fires cleanly on confirmed booking with 6 template parameters
+  assert.ok(waSent.length >= 1);
+  assert.equal(waSent[0].recipient, '919800000001');
+  assert.equal(waSent[0].components[0].parameters.length, 6);
 
   console.log('PASS: Salon category booking, required phone on direct calls, break tap-to-block/unblock, 25m custom intervals, merchant-controlled menu, reschedule, points billing & cancel cutoff');
 })().catch((e) => {

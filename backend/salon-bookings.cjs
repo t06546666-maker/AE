@@ -259,8 +259,38 @@ function validateBookingWindow({ date, startTime, durationMins, settings, hours,
   };
 }
 
-function registerSalonBookings(app, { auth, customerAuth, merchantRole, database, supabase, pushCustomer, pushMerchant, onboard, getNow }) {
+function registerSalonBookings(app, { auth, customerAuth, merchantRole, database, supabase, pushCustomer, pushMerchant, sendWhatsApp, onboard, getNow }) {
   const nowFn = getNow || (() => new Date());
+
+  async function sendBookingUtilityWhatsApp(shop, booking) {
+    if (!sendWhatsApp || !booking?.customerPhone) return false;
+    const rawDigits = String(booking.customerPhone).replace(/\D/g, '');
+    const national = rawDigits.length >= 10 ? rawDigits.slice(-10) : '';
+    if (!/^[6-9]\d{9}$/.test(national)) return false;
+    const recipient = `91${national}`;
+    const dateFormatted = String(booking.date || '').split('-').reverse().join('-');
+    const timeFormatted = formatSlotLabel(booking.startTime);
+    const servicesLabel = (booking.services || []).map((s) => s.name).join(', ') || 'Salon Appointment';
+    const params = [
+      String(booking.customerName || 'Customer').trim(),
+      String(shop?.name || booking.merchantName || 'AE Salon').trim(),
+      dateFormatted,
+      timeFormatted,
+      servicesLabel,
+      String(booking.bookingNo || '').trim(),
+    ].map((text) => ({ type: 'text', text: text.slice(0, 120).replace(/[\r\n\t]+/g, ' ') || '-' }));
+    try {
+      await sendWhatsApp({
+        customerId: booking.customerId || null,
+        merchantId: shop?.id || booking.merchantId,
+        recipient,
+        components: [{ type: 'body', parameters: params }],
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }
 
   const wrap = fn => async (req, res) => {
     res.set('Cache-Control', 'no-store');
@@ -461,6 +491,10 @@ function registerSalonBookings(app, { auth, customerAuth, merchantRole, database
         `Someone booked your salon (${srvNames}) for ${date} at ${formatSlotLabel(startTime)}. Check your Slot Board.`,
         { url: `/salon-bookings?date=${encodeURIComponent(date)}`, type: 'salon_booking', bookingId: booking.id }
       );
+    }
+
+    if (booking.status === 'confirmed') {
+      void sendBookingUtilityWhatsApp(shop, booking);
     }
 
     res.status(201).json({ success: true, booking });
@@ -721,6 +755,10 @@ function registerSalonBookings(app, { auth, customerAuth, merchantRole, database
       },
     });
 
+    if (booking.status === 'confirmed') {
+      void sendBookingUtilityWhatsApp(shop, booking);
+    }
+
     res.status(201).json({ success: true, booking });
   }));
 
@@ -901,6 +939,10 @@ function registerSalonBookings(app, { auth, customerAuth, merchantRole, database
           { url: '/customer/bookings', type: 'salon_booking_rescheduled', bookingId }
         );
       }
+    }
+
+    if (action === 'confirm' || action === 'reschedule') {
+      void sendBookingUtilityWhatsApp(shop, updated);
     }
 
     res.json({ success: true, booking: updated, billingResult, billingError });

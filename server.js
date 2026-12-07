@@ -261,6 +261,7 @@ const WA_CUSTOMER_ORDER_STATUS_TEMPLATE = cleanText(
   process.env.WA_CUSTOMER_ORDER_STATUS_TEMPLATE || 'customer_order_status_v1',
   512,
 );
+const WA_SALON_CONFIRM_TEMPLATE = cleanText(process.env.WA_SALON_CONFIRM_TEMPLATE || '', 512);
 const WA_OTP_TEMPLATE = cleanText(process.env.WA_OTP_TEMPLATE || 'customer_login_otp', 512);
 const WA_MILESTONE_TEMPLATE = cleanText(process.env.WA_MILESTONE_TEMPLATE || 'ae_milestone_reward_v1', 512);
 // Keep WhatsApp limited to onboarding when the app uses Firebase push notifications
@@ -1188,7 +1189,7 @@ async function sendWhatsAppTemplate({
   languageCode = WA_TEMPLATE_LANGUAGE,
   logId,
 }) {
-  if (WA_REGISTRATION_ONLY && !['registration', 'registration_password', 'merchant_credentials', 'milestone', 'announcement', 'puc_reminder'].includes(messageType)) {
+  if (WA_REGISTRATION_ONLY && !['registration', 'registration_password', 'merchant_credentials', 'milestone', 'announcement', 'puc_reminder', 'salon_confirmation'].includes(messageType)) {
     return { sent: false, skipped: true, error: 'WhatsApp is limited to registration messages' };
   }
   if (!WA_TOKEN || !WA_PHONE_ID) {
@@ -1209,7 +1210,7 @@ async function sendWhatsAppTemplate({
         offer_recipient_id: offerRecipientId,
         // Registration templates share the existing database onboarding type.
         // `registration_password` is a delivery label, not the Meta template name.
-        message_type: ['registration', 'registration_password'].includes(messageType) ? 'qr' : messageType === 'puc_reminder' ? 'order' : messageType,
+        message_type: ['registration', 'registration_password'].includes(messageType) ? 'qr' : ['puc_reminder', 'salon_confirmation'].includes(messageType) ? 'order' : messageType,
         template_name: templateName,
         recipient,
         status: 'queued',
@@ -6044,7 +6045,7 @@ async function resolvePucReminderTemplate(shop){
 require('./backend/puc-reminders.cjs').registerPucReminders(app,{db:supabaseAdmin,database:checkoutBillDatabase,auth:requireAuth,merchantRole:requireRole('merchant'),send:sendWhatsAppTemplate,resolveTemplate:resolvePucReminderTemplate,pushCustomer:pushToCustomer});
 require('./backend/puc-subscription.cjs').registerPucSubscription(app,{db:supabaseAdmin,auth:requireAuth,merchantRole:requireRole('merchant'),razorpay,publicKey:process.env.RAZORPAY_KEY_ID||''});
 require('./backend/puc-register.cjs').registerPuc(app,{db:supabaseAdmin,database:checkoutBillDatabase,auth:requireAuth,merchantRole:requireRole('merchant'),rewards:getAdminRewardConfig,billingAvailable:Boolean(razorpay&&process.env.RAZORPAY_KEY_ID&&process.env.RAZORPAY_KEY_SECRET&&process.env.RAZORPAY_PUC_MONTHLY_PLAN_ID&&process.env.RAZORPAY_PUC_WEBHOOK_SECRET),onboard:async(req,value,key)=>{let status=200,body;await onboardShopCustomer({...req,body:{name:value.name,phone:value.phone,amount:value.amount,rewardPercentage:value.rate,location:'PUC vehicle test'},get:header=>header.toLowerCase()==='idempotency-key'?key:req.get(header)},{status(code){status=code;return this;},json(data){body=data;return this;}});return {status,body};}});
-require('./backend/salon-bookings.cjs').registerSalonBookings(app,{auth:requireAuth,customerAuth:requireCustomerAuth,merchantRole:requireRole('merchant'),database:checkoutBillDatabase,supabase:supabaseAdmin,pushCustomer:pushToCustomer,pushMerchant:pushToMerchant,onboard:async(req,value,key)=>{let status=200,body;await onboardShopCustomer({...req,body:{name:value.name,phone:value.phone,amount:value.amount,rewardPercentage:value.rate,location:value.location||'Salon Appointment'},get:header=>header.toLowerCase()==='idempotency-key'?key:req.get(header)},{status(code){status=code;return this;},json(data){body=data;return this;}});return {status,body};}});
+require('./backend/salon-bookings.cjs').registerSalonBookings(app,{auth:requireAuth,customerAuth:requireCustomerAuth,merchantRole:requireRole('merchant'),database:checkoutBillDatabase,supabase:supabaseAdmin,pushCustomer:pushToCustomer,pushMerchant:pushToMerchant,sendWhatsApp:(WA_TOKEN&&WA_PHONE_ID&&WA_SALON_CONFIRM_TEMPLATE)?({customerId,merchantId,recipient,components})=>sendWhatsAppTemplate({customerId,merchantId,messageType:'salon_confirmation',recipient,templateName:WA_SALON_CONFIRM_TEMPLATE,components,languageCode:WA_TEMPLATE_LANGUAGE}):null,onboard:async(req,value,key)=>{let status=200,body;await onboardShopCustomer({...req,body:{name:value.name,phone:value.phone,amount:value.amount,rewardPercentage:value.rate,location:value.location||'Salon Appointment'},get:header=>header.toLowerCase()==='idempotency-key'?key:req.get(header)},{status(code){status=code;return this;},json(data){body=data;return this;}});return {status,body};}});
 require('./backend/shop-chat.cjs').registerShopChat(app,{auth:requireAuth,customerAuth:requireCustomerAuth,merchantRole:requireRole('merchant'),database:checkoutBillDatabase,supabase:supabaseAdmin,pushCustomer:pushToCustomer,pushMerchant:pushToMerchant,cleanText});
 
 app.get('/api/customers/scan/:code', requireAuth, requireRole('merchant'), async (req, res) => {

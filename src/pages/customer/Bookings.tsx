@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, Calendar, Clock, MapPin, Scissors, XCircle, AlertCircle } from 'lucide-react';
+import { ArrowLeft, Bell, Calendar, Clock, MapPin, Scissors, XCircle, AlertCircle } from 'lucide-react';
 import { apiFetch } from '../../api';
 import { uiText } from '../../uiText';
+import { syncCustomerBookingReminders } from '../../customerBookingAlerts';
 import { formatTime12, todayISTDate, type SalonBooking } from '../../salonUtils';
 
 export function CustomerBookings() {
@@ -33,6 +34,11 @@ export function CustomerBookings() {
 
   const today = todayISTDate();
   const all = query.data?.bookings || [];
+
+  useEffect(() => {
+    if (!query.data?.bookings) return;
+    void syncCustomerBookingReminders(query.data.bookings);
+  }, [query.data?.bookings]);
   const upcoming = all.filter((b) => ['pending', 'confirmed'].includes(b.status) && b.date >= today);
   const past = all.filter((b) => !(['pending', 'confirmed'].includes(b.status) && b.date >= today));
   const list = tab === 'upcoming' ? upcoming : past;
@@ -142,6 +148,13 @@ export function CustomerBookings() {
                 {b.merchantAddress && (
                   <p className="text-[11px] text-gray-500 flex items-center gap-1">
                     <MapPin size={12} /> {b.merchantAddress}
+                  </p>
+                )}
+
+                {['pending', 'confirmed'].includes(b.status) && b.date >= today && (
+                  <p className="text-[11px] font-semibold text-[#087a4b] flex items-center gap-1 bg-emerald-50 rounded-xl px-2.5 py-1.5">
+                    <Bell size={12} className="shrink-0" />
+                    <span>{uiText('Alerts set: 1 hr, 30m, 15m & 5m before slot')}</span>
                   </p>
                 )}
 
