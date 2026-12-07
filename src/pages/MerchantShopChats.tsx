@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
-import { Loader2, MessageCircle, Phone, Search, Send, User } from 'lucide-react';
+import { Loader2, MessageCircle, Search, Send, User } from 'lucide-react';
 import { apiFetch } from '../api';
 import { EmptyState, ErrorState, LoadingState, PageHeader } from '../components/Common';
 import { uiText } from '../uiText';
@@ -10,7 +10,6 @@ type ChatThread = {
   id: string;
   customerId: string;
   customerName: string;
-  customerPhone?: string;
   lastMessage?: string;
   lastSenderRole?: 'customer' | 'merchant';
   updatedAt?: number;
@@ -21,7 +20,6 @@ type MerchantChatCustomer = {
   id: string;
   customerCode?: string | null;
   name: string;
-  phone?: string;
   hasThread?: boolean;
   lastMessage?: string;
   lastSenderRole?: 'customer' | 'merchant' | null;
@@ -63,7 +61,6 @@ export function MerchantShopChats() {
       id: t.customerId,
       customerCode: null,
       name: t.customerName || 'AE Customer',
-      phone: t.customerPhone || '',
       hasThread: true,
       lastMessage: t.lastMessage || '',
       lastSenderRole: t.lastSenderRole || null,
@@ -87,7 +84,6 @@ export function MerchantShopChats() {
     return base.filter(
       (c) =>
         c.name.toLowerCase().includes(q) ||
-        String(c.phone || '').toLowerCase().includes(q) ||
         String(c.customerCode || '').toLowerCase().includes(q)
     );
   }, [allCustomers, listMode, search]);
@@ -124,7 +120,6 @@ export function MerchantShopChats() {
   const listedCustomer = allCustomers.find((c) => c.id === activeCustomerId) || null;
   const activeThread = threads.find((t) => t.customerId === activeCustomerId) || messagesQuery.data?.thread || null;
   const activeCustomerName = activeThread?.customerName || listedCustomer?.name || uiText('Select a customer');
-  const activeCustomerPhone = activeThread?.customerPhone || listedCustomer?.phone || '';
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
@@ -146,7 +141,7 @@ export function MerchantShopChats() {
     <div style={{ paddingBottom: 90 }}>
       <PageHeader
         title={uiText('Customer Chat')}
-        subtitle={uiText('Chat with or call any onboarded customer directly from your inbox.')}
+        subtitle={uiText('Chat directly with customers. Phone numbers remain private until a slot booking is made.')}
       />
 
       {threadsQuery.isPending ? (
@@ -211,7 +206,7 @@ export function MerchantShopChats() {
               <input
                 type="search"
                 value={search}
-                placeholder={uiText('Search customer name or phone...')}
+                placeholder={uiText('Search customer name...')}
                 onChange={(e) => setSearch(e.target.value)}
                 style={{ width: '100%', paddingLeft: 32 }}
               />
@@ -273,9 +268,6 @@ export function MerchantShopChats() {
                           <div style={{ fontWeight: 800, fontSize: 13.5, color: '#0f172a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                             {c.name}
                           </div>
-                          <div style={{ fontSize: 11.5, color: '#087a4b', fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                            {c.phone || uiText('No phone')}
-                          </div>
                           {c.lastMessage && (
                             <div style={{ fontSize: 11.5, color: '#64748b', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                               {c.lastMessage}
@@ -298,25 +290,6 @@ export function MerchantShopChats() {
                           >
                             {c.unreadForMerchant}
                           </span>
-                        )}
-                        {c.phone && (
-                          <a
-                            href={`tel:${c.phone}`}
-                            title={`Call ${c.phone}`}
-                            aria-label={`Call ${c.name}`}
-                            style={{
-                              width: 30,
-                              height: 30,
-                              borderRadius: 8,
-                              background: '#ecfdf5',
-                              color: '#059669',
-                              display: 'grid',
-                              placeItems: 'center',
-                              textDecoration: 'none',
-                            }}
-                          >
-                            <Phone size={14} />
-                          </a>
                         )}
                         <button
                           type="button"
@@ -350,21 +323,9 @@ export function MerchantShopChats() {
                   <strong style={{ display: 'block', fontSize: 14.5, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                     {activeCustomerName}
                   </strong>
-                  {activeCustomerPhone && (
-                    <small style={{ color: '#087a4b', fontWeight: 700 }}>{activeCustomerPhone}</small>
-                  )}
+                  <small style={{ color: '#64748b' }}>{uiText('Direct chat · Phone hidden')}</small>
                 </div>
               </div>
-              {activeCustomerPhone && (
-                <a
-                  href={`tel:${activeCustomerPhone}`}
-                  className="button secondary"
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 12px', fontSize: 12, fontWeight: 800, textDecoration: 'none' }}
-                >
-                  <Phone size={14} />
-                  <span>{uiText('Call')}</span>
-                </a>
-              )}
             </header>
 
             <div style={{ flex: 1, padding: 14, background: '#f8fafc', overflowY: 'auto', maxHeight: 380, display: 'flex', flexDirection: 'column', gap: 8 }}>

@@ -47,6 +47,7 @@ const merchantNav = [
   ['/orders', 'nav.orders', ReceiptText],
   ['/customer-orders', 'Customer orders', ShoppingBag],
   ['/shop-chats', 'Customer Chat', MessageSquare],
+  ['/salon-bookings', 'Salon Bookings', CalendarClock],
   ['/shop-coupons', 'Redeem Coupon', Ticket],
   ['/customers', 'nav.customers', Users],
   ['/rewards', 'nav.rewards', Gift],
@@ -210,7 +211,8 @@ export function Layout({ user, onLogout, children }: { user: UserProfile; onLogo
   };
 
   const pucAccess=useQuery({queryKey:['puc-config',user.merchant_id],enabled:user.role==='merchant',queryFn:({signal})=>apiFetch<{eligible:boolean}>('/api/merchant/puc/config',{signal})});
-  const nav = user.role === 'admin' ? adminNav : user.role === 'field_manager' ? fieldNav : merchantNav.filter(item=>item[0]!=='/expiry-reminders'||pucAccess.data?.eligible);
+  const salonAccess=useQuery({queryKey:['salon-config',user.merchant_id],enabled:user.role==='merchant',queryFn:({signal})=>apiFetch<{eligible:boolean}>('/api/merchant/salon/config',{signal})});
+  const nav = user.role === 'admin' ? adminNav : user.role === 'field_manager' ? fieldNav : merchantNav.filter(item => (item[0] !== '/expiry-reminders' || pucAccess.data?.eligible) && (item[0] !== '/salon-bookings' || salonAccess.data?.eligible));
   const signOut = async () => {
     if (user.role === 'field_manager') {
       try { await apiFetch('/api/field/sessions/end', { method: 'POST' }); }

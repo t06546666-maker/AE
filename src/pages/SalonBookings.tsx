@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   Calendar,
   CheckCircle2,
@@ -53,12 +53,31 @@ const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 export function SalonBookings() {
   const queryClient = useQueryClient();
+  const [searchParams, setSearchParams] = useSearchParams();
   const baseToday = useMemo(() => todayISTDate(), []);
   const tomorrow = useMemo(() => addDaysDate(baseToday, 1), [baseToday]);
+  const urlDate = searchParams.get('date') || '';
+  const initialDate = /^\d{4}-\d{2}-\d{2}$/.test(urlDate) && urlDate >= baseToday ? urlDate : baseToday;
 
   const [tab, setTab] = useState<'board' | 'settings'>('board');
-  const [date, setDate] = useState(baseToday);
+  const [date, setDateState] = useState(initialDate);
+  const [bookingsScope, setBookingsScope] = useState<'selected' | 'upcoming'>('upcoming');
   const [statusFilter, setStatusFilter] = useState<'all' | 'confirmed' | 'pending' | 'completed' | 'cancelled'>('all');
+
+  const setDate = (nextDate: string) => {
+    setDateState(nextDate);
+    if (nextDate && nextDate !== baseToday) {
+      setSearchParams({ date: nextDate }, { replace: true });
+    } else {
+      setSearchParams({}, { replace: true });
+    }
+  };
+
+  useEffect(() => {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(urlDate) && urlDate >= baseToday && urlDate !== date) {
+      setDateState(urlDate);
+    }
+  }, [urlDate, baseToday]);
   const [search, setSearch] = useState('');
   const [notice, setNotice] = useState<{ text: string; ok: boolean } | null>(null);
 
@@ -295,11 +314,17 @@ export function SalonBookings() {
   const slots = slotsQuery.data?.slots || [];
   const dayBookings = slotsQuery.data?.bookings || [];
   const allBookings = allBookingsQuery.data?.bookings || dayBookings;
+  const todayCount = allBookings.filter((b) => b.date === baseToday && b.status !== 'cancelled').length;
+  const tomorrowCount = allBookings.filter((b) => b.date === tomorrow && b.status !== 'cancelled').length;
+  const upcomingBookings = allBookings
+    .filter((b) => b.date >= baseToday)
+    .sort((a, b) => `${a.date} ${a.startTime}`.localeCompare(`${b.date} ${b.startTime}`));
+  const sourceBookings = bookingsScope === 'upcoming' ? upcomingBookings : dayBookings;
   const openChairSlotsCount = slots.filter((s) => s.isAvailable).reduce((n, s) => n + s.remaining, 0);
   const pendingCount = allBookings.filter((b) => b.status === 'pending').length;
   const completedToday = dayBookings.filter((b) => b.status === 'completed').length;
 
-  const filteredBookings = dayBookings.filter((b) => {
+  const filteredBookings = sourceBookings.filter((b) => {
     if (statusFilter !== 'all' && b.status !== statusFilter) return false;
     if (!search.trim()) return true;
     const q = search.trim().toLowerCase();
@@ -498,10 +523,10 @@ export function SalonBookings() {
               </div>
               <div className="ae-salon-date-pills">
                 <button type="button" className={`button ${date === baseToday ? 'primary' : 'secondary'}`} onClick={() => setDate(baseToday)}>
-                  Today
+                  Today{todayCount > 0 ? ` (${todayCount})` : ''}
                 </button>
                 <button type="button" className={`button ${date === tomorrow ? 'primary' : 'secondary'}`} onClick={() => setDate(tomorrow)}>
-                  Tomorrow
+                  Tomorrow{tomorrowCount > 0 ? ` (${tomorrowCount})` : ''}
                 </button>
                 <input
                   type="date"
@@ -515,6 +540,8 @@ export function SalonBookings() {
 
             {slotsQuery.isPending ? (
               <LoadingState label="Loading live chairs & slots..." />
+            ) : slotsQuery.isError ? (
+              <ErrorState error={slotsQuery.error} retry={() => void slotsQuery.refetch()} />
             ) : slotsQuery.data?.isOffDay ? (
               <EmptyState>This day is marked as a Weekly Off-Day in Salon Settings.</EmptyState>
             ) : (
@@ -686,12 +713,34 @@ export function SalonBookings() {
             )}
           </section>
 
-          {/* Bookings List for Selected Date */}
+          {/* Bookings List for Selected Date or All Upcoming */}
           <section className="panel" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
-              <h2 style={{ margin: 0, fontSize: 17, fontWeight: 800 }}>
-                Appointments on {date} ({filteredBookings.length})
-              </h2>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <h2 style={{ margin: 0, fontSize: 17, fontWeight: 800 }}>
+                  {bookingsScope === 'upcoming'
+                    ? `Upcoming Appointments (${filteredBookings.length})`
+                    : `Appointments on ${date} (${filteredBookings.length})`}
+                </h2>
+                <div style={{ display: 'inline-flex', gap: 6 }}>
+                  <button
+                    type="button"
+                    className={`button ${bookingsScope === 'upcoming' ? 'primary' : 'secondary'}`}
+                    style={{ padding: '4px 10px', fontSize: 12 }}
+                    onClick={() => setBookingsScope('upcoming')}
+                  >
+                    All Upcoming ({upcomingBookings.length})
+                  </button>
+                  <button
+                    type="button"
+                    className={`button ${bookingsScope === 'selected' ? 'primary' : 'secondary'}`}
+                    style={{ padding: '4px 10px', fontSize: 12 }}
+                    onClick={() => setBookingsScope('selected')}
+                  >
+                    {date === baseToday ? 'Today Only' : date === tomorrow ? 'Tomorrow Only' : date} ({dayBookings.length})
+                  </button>
+                </div>
+              </div>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <div style={{ position: 'relative' }}>
                   <Search size={14} style={{ position: 'absolute', left: 10, top: 11, color: '#94a3b8' }} />
@@ -758,8 +807,8 @@ export function SalonBookings() {
                             {b.status}
                           </span>
                         </div>
-                        <div style={{ fontSize: 13, fontWeight: 700, color: '#059669', display: 'flex', alignItems: 'center', gap: 10 }}>
-                          <span><Clock size={13} style={{ verticalAlign: 'middle' }} /> {formatTime12(b.startTime)} – {formatTime12(b.endTime)} ({b.totalDurationMins}m)</span>
+                        <div style={{ fontSize: 13, fontWeight: 700, color: '#059669', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                          <span><Clock size={13} style={{ verticalAlign: 'middle' }} /> {b.date} · {formatTime12(b.startTime)} – {formatTime12(b.endTime)} ({b.totalDurationMins}m)</span>
                           {b.customerPhone && (
                             <a href={`tel:${b.customerPhone}`} style={{ color: '#2563eb', textDecoration: 'none' }}>
                               📞 {b.customerPhone}

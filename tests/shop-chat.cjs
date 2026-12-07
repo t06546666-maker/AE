@@ -149,9 +149,15 @@ async function run() {
     const listBody = await listRes.json();
     assert.equal(listBody.threads.length, 1);
     assert.equal(listBody.threads[0].customerId, CUST_ID);
+    assert.equal(listBody.threads[0].customerPhone, undefined);
     assert.equal(listBody.customers.length, 2);
-    assert.equal(listBody.customers.find((c) => c.id === CUST2_ID)?.phone, '919745001122');
+    assert.equal(listBody.customers.find((c) => c.id === CUST2_ID)?.phone, undefined);
     assert.equal(listBody.customers.find((c) => c.id === CUST2_ID)?.hasThread, false);
+
+    const merchThreadRes = await fetch(`${base}/api/merchant/shop-chats/${CUST_ID}`);
+    assert.equal(merchThreadRes.status, 200);
+    const merchThreadBody = await merchThreadRes.json();
+    assert.equal(merchThreadBody.thread?.customerPhone, undefined);
 
     const replyRes = await fetch(`${base}/api/merchant/shop-chats/${CUST_ID}`, {
       method: 'POST',

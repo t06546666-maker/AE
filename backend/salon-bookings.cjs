@@ -459,7 +459,7 @@ function registerSalonBookings(app, { auth, customerAuth, merchantRole, database
         shop.id,
         settings.autoConfirm ? 'New Salon Booking ✓' : 'New Salon Booking Request',
         `Someone booked your salon (${srvNames}) for ${date} at ${formatSlotLabel(startTime)}. Check your Slot Board.`,
-        { url: '/salon-bookings', type: 'salon_booking', bookingId: booking.id }
+        { url: `/salon-bookings?date=${encodeURIComponent(date)}`, type: 'salon_booking', bookingId: booking.id }
       );
     }
 
@@ -516,7 +516,7 @@ function registerSalonBookings(app, { auth, customerAuth, merchantRole, database
         cancelled.merchantId,
         `Booking Cancelled (${cancelled.bookingNo})`,
         `${cancelled.customerName} cancelled ${cancelled.date} at ${formatSlotLabel(cancelled.startTime)}. The slot is now open again.`,
-        { url: '/salon-bookings', type: 'salon_booking_cancelled', bookingId }
+        { url: `/salon-bookings?date=${encodeURIComponent(cancelled.date)}`, type: 'salon_booking_cancelled', bookingId }
       );
     }
 

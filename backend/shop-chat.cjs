@@ -45,14 +45,17 @@ function registerShopChat(app, { auth, customerAuth, merchantRole, database, sup
         .limit(100)
         .get();
       const threads = snap.docs
-        .map((d) => ({ id: d.id, ...d.data() }))
+        .map((d) => {
+          const { customerPhone: _hiddenPhone, ...rest } = d.data() || {};
+          return { id: d.id, ...rest };
+        })
         .sort((a, b) => Number(b.updatedAt || 0) - Number(a.updatedAt || 0));
       const byCustomer = new Map(threads.map((t) => [t.customerId, t]));
       let customers = [];
       try {
         const cmRes = await supabase
           .from('customer_merchants')
-          .select('customer_id,joined_at,customers(id,customer_code,name,phone)')
+          .select('customer_id,joined_at,customers(id,customer_code,name)')
           .eq('merchant_id', merchantId)
           .order('joined_at', { ascending: false })
           .limit(1000);
@@ -67,7 +70,6 @@ function registerShopChat(app, { auth, customerAuth, merchantRole, database, sup
               id: c.id,
               customerCode: c.customer_code || null,
               name: c.name || 'AE Customer',
-              phone: c.phone || '',
               hasThread: Boolean(t),
               lastMessage: t?.lastMessage || '',
               lastSenderRole: t?.lastSenderRole || null,
@@ -85,7 +87,6 @@ function registerShopChat(app, { auth, customerAuth, merchantRole, database, sup
             id: t.customerId,
             customerCode: t.customerCode || null,
             name: t.customerName || 'AE Customer',
-            phone: t.customerPhone || '',
             hasThread: true,
             lastMessage: t.lastMessage || '',
             lastSenderRole: t.lastSenderRole || null,
@@ -212,14 +213,17 @@ function registerShopChat(app, { auth, customerAuth, merchantRole, database, sup
         .limit(100)
         .get();
       const threads = snap.docs
-        .map((d) => ({ id: d.id, ...d.data() }))
+        .map((d) => {
+          const { customerPhone: _hiddenPhone, ...rest } = d.data() || {};
+          return { id: d.id, ...rest };
+        })
         .sort((a, b) => Number(b.updatedAt || 0) - Number(a.updatedAt || 0));
       const byCustomer = new Map(threads.map((t) => [t.customerId, t]));
       let customers = [];
       try {
         const cmRes = await supabase
           .from('customer_merchants')
-          .select('customer_id,joined_at,customers(id,customer_code,name,phone)')
+          .select('customer_id,joined_at,customers(id,customer_code,name)')
           .eq('merchant_id', merchantId)
           .order('joined_at', { ascending: false })
           .limit(1000);
@@ -234,7 +238,6 @@ function registerShopChat(app, { auth, customerAuth, merchantRole, database, sup
               id: c.id,
               customerCode: c.customer_code || null,
               name: c.name || 'AE Customer',
-              phone: c.phone || '',
               hasThread: Boolean(t),
               lastMessage: t?.lastMessage || '',
               lastSenderRole: t?.lastSenderRole || null,
@@ -252,7 +255,6 @@ function registerShopChat(app, { auth, customerAuth, merchantRole, database, sup
             id: t.customerId,
             customerCode: t.customerCode || null,
             name: t.customerName || 'AE Customer',
-            phone: t.customerPhone || '',
             hasThread: true,
             lastMessage: t.lastMessage || '',
             lastSenderRole: t.lastSenderRole || null,
@@ -285,12 +287,17 @@ function registerShopChat(app, { auth, customerAuth, merchantRole, database, sup
       if (threadSnap.exists && Number(threadSnap.data()?.unreadForMerchant || 0) > 0) {
         void threadRef.set({ unreadForMerchant: 0 }, { merge: true }).catch(() => {});
       }
-      let thread = threadSnap.exists ? { id: threadSnap.id, ...threadSnap.data() } : null;
+      let thread = threadSnap.exists
+        ? (() => {
+            const { customerPhone: _hiddenPhone, ...rest } = threadSnap.data() || {};
+            return { id: threadSnap.id, ...rest };
+          })()
+        : null;
       if (!thread) {
         try {
           const { data: cust } = await supabase
             .from('customers')
-            .select('id, customer_code, name, phone')
+            .select('id, customer_code, name')
             .eq('id', customerId)
             .maybeSingle();
           if (cust) {
@@ -300,7 +307,6 @@ function registerShopChat(app, { auth, customerAuth, merchantRole, database, sup
               customerId: cust.id,
               customerCode: cust.customer_code || null,
               customerName: cust.name || 'AE Customer',
-              customerPhone: cust.phone || '',
             };
           }
         } catch {
