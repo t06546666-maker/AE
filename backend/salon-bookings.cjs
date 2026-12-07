@@ -20,7 +20,7 @@ const DEFAULT_SETTINGS = {
   breakEnd: '14:00',
   offDays: [],
   advanceDays: 14,
-  autoConfirm: true,
+  autoConfirm: false,
   stylists: [],
 };
 

@@ -62,7 +62,7 @@ export function SalonBookings() {
   const [tab, setTab] = useState<'board' | 'settings'>('board');
   const [date, setDateState] = useState(initialDate);
   const [bookingsScope, setBookingsScope] = useState<'selected' | 'upcoming'>('upcoming');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'confirmed' | 'pending' | 'completed' | 'cancelled'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'confirmed' | 'pending' | 'cancelled'>('all');
 
   const setDate = (nextDate: string) => {
     setDateState(nextDate);
@@ -92,13 +92,6 @@ export function SalonBookings() {
   const [callSource, setCallSource] = useState<'call' | 'walk_in'>('call');
   const [callFormError, setCallFormError] = useState<string | null>(null);
 
-  // Complete & Bill Points Modal
-  const [completingBooking, setCompletingBooking] = useState<SalonBooking | null>(null);
-  const [awardPoints, setAwardPoints] = useState(true);
-  const [billAmount, setBillAmount] = useState('');
-  const [billPhone, setBillPhone] = useState('');
-  const [billRate, setBillRate] = useState('10');
-
   // Reschedule Modal
   const [reschedulingBooking, setReschedulingBooking] = useState<SalonBooking | null>(null);
   const [newDate, setNewDate] = useState(baseToday);
@@ -120,7 +113,7 @@ export function SalonBookings() {
   const [breakEnd, setBreakEnd] = useState('14:00');
   const [offDays, setOffDays] = useState<number[]>([]);
   const [advanceDays, setAdvanceDays] = useState('14');
-  const [autoConfirm, setAutoConfirm] = useState(true);
+  const [autoConfirm, setAutoConfirm] = useState(false);
   const [stylistsText, setStylistsText] = useState('');
 
   const configQuery = useQuery({
@@ -153,12 +146,9 @@ export function SalonBookings() {
     setBreakEnd(s.breakEnd || '');
     setOffDays(s.offDays || []);
     setAdvanceDays(String(s.advanceDays || 14));
-    setAutoConfirm(s.autoConfirm !== false);
+    setAutoConfirm(Boolean(s.autoConfirm));
     setStylistsText((s.stylists || []).join(', '));
     setModalDuration(String(s.slotStepMins || 30));
-    if (configQuery.data?.fixedEarnPoints) {
-      setBillRate(String(configQuery.data.fixedEarnPoints));
-    }
   }, [configQuery.data]);
 
   const invalidateAll = () => {
@@ -243,20 +233,10 @@ export function SalonBookings() {
       ),
     onSuccess: (res, vars) => {
       let msg = 'Appointment updated.';
-      if (vars.body.action === 'cancel') msg = 'Appointment cancelled and time slot opened again.';
-      else if (vars.body.action === 'confirm') msg = 'Appointment confirmed and customer notified.';
+      if (vars.body.action === 'cancel') msg = 'Appointment rejected and time slot opened again.';
+      else if (vars.body.action === 'confirm') msg = 'Appointment accepted and customer notified.';
       else if (vars.body.action === 'reschedule') msg = 'Appointment rescheduled cleanly.';
-      else if (vars.body.action === 'complete') {
-        if (res.billingResult?.pointsAwarded != null) {
-          msg = `Completed! +${res.billingResult.pointsAwarded} AE points added (${res.billingResult.orderNo || ''}).`;
-        } else if (res.billingError) {
-          msg = `Appointment completed, but points note: ${res.billingError}`;
-        } else {
-          msg = 'Appointment marked completed.';
-        }
-      }
       setNotice({ text: msg, ok: !res.billingError });
-      setCompletingBooking(null);
       setReschedulingBooking(null);
       invalidateAll();
     },
@@ -322,7 +302,7 @@ export function SalonBookings() {
   const sourceBookings = bookingsScope === 'upcoming' ? upcomingBookings : dayBookings;
   const openChairSlotsCount = slots.filter((s) => s.isAvailable).reduce((n, s) => n + s.remaining, 0);
   const pendingCount = allBookings.filter((b) => b.status === 'pending').length;
-  const completedToday = dayBookings.filter((b) => b.status === 'completed').length;
+  const acceptedCount = allBookings.filter((b) => b.status === 'confirmed').length;
 
   const filteredBookings = sourceBookings.filter((b) => {
     if (statusFilter !== 'all' && b.status !== statusFilter) return false;
@@ -377,14 +357,6 @@ export function SalonBookings() {
       customService: quickLabel.trim() || undefined,
       source: callSource,
     });
-  }
-
-  function openCompleteModal(b: SalonBooking) {
-    setCompletingBooking(b);
-    const hasPhone = /^[6-9]\d{9}$/.test(String(b.customerPhone || '').replace(/\D/g, '').slice(-10));
-    setAwardPoints(hasPhone || Boolean(b.estimatedPrice));
-    setBillAmount(String(b.estimatedPrice || '150'));
-    setBillPhone(String(b.customerPhone || '').replace(/\D/g, '').slice(-10));
   }
 
   function openRescheduleModal(b: SalonBooking) {
@@ -502,8 +474,8 @@ export function SalonBookings() {
           <strong className="ae-salon-kpi-value" style={{ color: 'var(--amber, #b45309)' }}>{pendingCount}</strong>
         </div>
         <div className="ae-salon-kpi-card">
-          <span className="ae-salon-kpi-label" style={{ color: 'var(--blue, #2563eb)' }}>Completed</span>
-          <strong className="ae-salon-kpi-value" style={{ color: 'var(--blue, #2563eb)' }}>{completedToday}</strong>
+          <span className="ae-salon-kpi-label" style={{ color: 'var(--blue, #2563eb)' }}>Accepted</span>
+          <strong className="ae-salon-kpi-value" style={{ color: 'var(--blue, #2563eb)' }}>{acceptedCount}</strong>
         </div>
       </section>
 
@@ -753,10 +725,9 @@ export function SalonBookings() {
                 </div>
                 <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}>
                   <option value="all">All Statuses</option>
-                  <option value="confirmed">Confirmed</option>
                   <option value="pending">Pending</option>
-                  <option value="completed">Completed</option>
-                  <option value="cancelled">Cancelled / No-Show</option>
+                  <option value="confirmed">Accepted</option>
+                  <option value="cancelled">Rejected</option>
                 </select>
               </div>
             </div>
@@ -799,12 +770,14 @@ export function SalonBookings() {
                                 ? 'success'
                                 : b.status === 'pending'
                                   ? 'warning'
-                                  : b.status === 'completed'
-                                    ? 'info'
-                                    : 'danger'
+                                  : 'danger'
                             }`}
                           >
-                            {b.status}
+                            {b.status === 'confirmed'
+                              ? 'Accepted'
+                              : b.status === 'pending'
+                                ? 'Pending'
+                                : 'Rejected'}
                           </span>
                         </div>
                         <div style={{ fontSize: 13, fontWeight: 700, color: '#059669', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
@@ -819,11 +792,6 @@ export function SalonBookings() {
                           <strong>Services:</strong> {(b.services || []).map((s) => s.name).join(', ')}
                           {b.notes && ` · Note: ${b.notes}`}
                         </div>
-                        {b.pointsAwarded != null && (
-                          <div style={{ fontSize: 12, color: '#047857', fontWeight: 700 }}>
-                            ✓ Billed ₹{b.billAmount} · +{b.pointsAwarded} AE Points credited ({b.orderNo})
-                          </div>
-                        )}
                       </div>
 
                       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -831,22 +799,15 @@ export function SalonBookings() {
                           <button
                             type="button"
                             className="button primary"
+                            style={{ background: '#059669', borderColor: '#059669' }}
                             disabled={statusMutation.isPending}
                             onClick={() => statusMutation.mutate({ id: b.id, body: { action: 'confirm' } })}
                           >
-                            <CheckCircle2 size={14} /> Confirm
+                            <CheckCircle2 size={14} /> Approve
                           </button>
                         )}
                         {['pending', 'confirmed'].includes(b.status) && (
                           <>
-                            <button
-                              type="button"
-                              className="button primary"
-                              style={{ background: '#059669', borderColor: '#059669' }}
-                              onClick={() => openCompleteModal(b)}
-                            >
-                              <CheckCircle2 size={14} /> Complete &amp; Bill
-                            </button>
                             <button
                               type="button"
                               className="button secondary"
@@ -857,14 +818,15 @@ export function SalonBookings() {
                             <button
                               type="button"
                               className="button secondary"
+                              style={{ color: '#dc2626', borderColor: '#fecaca', background: '#fef2f2' }}
                               disabled={statusMutation.isPending}
                               onClick={() => {
-                                if (window.confirm(`Cancel ${b.bookingNo} and re-open this slot for other customers?`)) {
+                                if (window.confirm(`Reject ${b.bookingNo} and re-open this slot for other customers?`)) {
                                   statusMutation.mutate({ id: b.id, body: { action: 'cancel' } });
                                 }
                               }}
                             >
-                              <XCircle size={14} /> Free Slot
+                              <XCircle size={14} /> Reject
                             </button>
                           </>
                         )}
@@ -1270,74 +1232,7 @@ export function SalonBookings() {
         );
       })()}
 
-      {/* Modal 2: Complete & Award Points */}
-      {completingBooking && (
-        <div className="ae-salon-sheet-backdrop" onClick={() => setCompletingBooking(null)}>
-          <section className="ae-salon-sheet" style={{ maxWidth: 420 }} onClick={(e) => e.stopPropagation()}>
-            <div className="ae-salon-sheet-handle" />
-            <h3 style={{ margin: '0 0 6px', fontSize: 17, fontWeight: 800 }}>
-              Complete {completingBooking.bookingNo}
-            </h3>
-            <p style={{ fontSize: 12.5, color: '#64748b', marginBottom: 12 }}>
-              {completingBooking.customerName} · {(completingBooking.services || []).map((s) => s.name).join(', ')}
-            </p>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 700 }}>
-                <input type="checkbox" checked={awardPoints} onChange={(e) => setAwardPoints(e.target.checked)} />
-                Bill &amp; Award AE Loyalty Points now
-              </label>
-              {awardPoints && (
-                <>
-                  <label style={{ fontSize: 12, fontWeight: 700 }}>
-                    Service Bill Amount (₹)
-                    <input type="number" min="1" step="0.01" value={billAmount} onChange={(e) => setBillAmount(e.target.value)} />
-                  </label>
-                  <label style={{ fontSize: 12, fontWeight: 700 }}>
-                    Customer 10-Digit Mobile
-                    <input
-                      maxLength={10}
-                      placeholder="10-digit Indian mobile"
-                      value={billPhone}
-                      onChange={(e) => setBillPhone(e.target.value.replace(/\D/g, ''))}
-                    />
-                  </label>
-                  <label style={{ fontSize: 12, fontWeight: 700 }}>
-                    Reward Rate (pts per ₹100)
-                    <input type="number" min="1" max="100" value={billRate} onChange={(e) => setBillRate(e.target.value)} />
-                  </label>
-                </>
-              )}
-              <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
-                <button type="button" className="button secondary" style={{ flex: 1 }} onClick={() => setCompletingBooking(null)}>
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  className="button primary"
-                  style={{ flex: 1.5, background: '#059669', borderColor: '#059669' }}
-                  disabled={statusMutation.isPending}
-                  onClick={() =>
-                    statusMutation.mutate({
-                      id: completingBooking.id,
-                      body: {
-                        action: 'complete',
-                        awardPoints,
-                        billAmount: Number(billAmount),
-                        customerPhone: billPhone,
-                        rate: Number(billRate),
-                      },
-                    })
-                  }
-                >
-                  {statusMutation.isPending ? 'Saving...' : awardPoints ? 'Complete & Award Points' : 'Mark Completed'}
-                </button>
-              </div>
-            </div>
-          </section>
-        </div>
-      )}
-
-      {/* Modal 3: Reschedule */}
+      {/* Modal 2: Reschedule */}
       {reschedulingBooking && (
         <div className="ae-salon-sheet-backdrop" onClick={() => setReschedulingBooking(null)}>
           <section className="ae-salon-sheet" style={{ maxWidth: 400 }} onClick={(e) => e.stopPropagation()}>

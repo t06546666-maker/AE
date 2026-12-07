@@ -119,12 +119,10 @@ export function CustomerBookings() {
                     }`}
                   >
                     {b.status === 'confirmed'
-                      ? uiText('Confirmed')
+                      ? uiText('Accepted')
                       : b.status === 'pending'
                         ? uiText('Pending')
-                        : b.status === 'completed'
-                          ? uiText('Completed')
-                          : uiText(b.status)}
+                        : uiText('Rejected')}
                   </span>
                 </div>
 
