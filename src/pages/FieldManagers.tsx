@@ -36,7 +36,8 @@ function AddFieldManager() {
 
 export function FieldManagers() {
   const [adding,setAdding]=useState(false);
-  return <div className="admin-directory-page"><PageHeader title={uiText('Field Managers')} subtitle={uiText('Field operations, attendance and merchant onboarding')} actions={<button className="button primary" aria-expanded={adding} onClick={()=>setAdding(!adding)}><Plus size={16}/>{uiText(adding?'Close form':'Add Field Manager')}</button>}/>{adding&&<AddFieldManager/>}<AdminRouteCatalog/><FieldManagerReport/></div>;
+  const [tab,setTab]=useState<'managers'|'routes'>('managers');
+  return <div className="admin-directory-page"><PageHeader title={uiText('Field Managers')} subtitle={uiText('Field operations, attendance and merchant onboarding')} actions={tab==='managers'?<button className="button primary" aria-expanded={adding} onClick={()=>setAdding(!adding)}><Plus size={16}/>{uiText(adding?'Close form':'Add Field Manager')}</button>:undefined}/><div className="admin-field-tabs" aria-label="Field manager sections"><button className={`button ${tab==='managers'?'primary':'secondary'}`} aria-pressed={tab==='managers'} onClick={()=>setTab('managers')}>Managers</button><button className={`button ${tab==='routes'?'primary':'secondary'}`} aria-pressed={tab==='routes'} onClick={()=>setTab('routes')}>Locations &amp; Routes</button></div>{tab==='managers'?<>{adding&&<AddFieldManager/>}<FieldManagerReport/></>:<AdminRouteCatalog/>}</div>;
 }
 
 function FieldManagerReport() {
