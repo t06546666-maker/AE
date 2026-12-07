@@ -29,6 +29,7 @@ function request(role='field_manager',id='m1'){return{auth:{profile:{role,id,ful
 (async()=>{
  const list=routes['GET /api/shop-visit-tracking'].at(-1);
  let req=request(),res=response();req.query.managerId='m2';await list(req,res);assert.equal(res.body.visits.length,1);assert.equal(res.body.visits[0].manager_id,'m1');
+ req=request('admin');req.query.managerId='m2';res=response();await list(req,res);assert.deepEqual(res.body.visits.map(row=>row.id),['b'],'Admin manager scope must exclude other managers');
  req=request('admin');req.query.from='2026-11-13';req.query.to='2026-11-13';res=response();await list(req,res);assert.equal(res.body.visits.length,1);assert.equal(res.body.visits[0].id,'a','Date filter must use IST midnight');
  req=request();req.params.id='b';res=response();await routes['GET /api/shop-visit-tracking/:id/history'].at(-1)(req,res);assert.equal(res.code,403);
  req=request('admin');res=response();await routes['POST /api/shop-visit-tracking'].at(-1)(req,res);assert.equal(res.code,403);

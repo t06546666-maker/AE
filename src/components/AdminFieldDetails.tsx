@@ -28,6 +28,7 @@ export function AdminFieldDetails({ id, data }: { id: string; data: Record<strin
       </div>
       <p className="admin-directory-note">{uiText('Profile snapshot counts cover up to 200 records. Use the history tabs below to browse all records.')}</p>
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 16 }}>
+        <Link className="button primary" to={`/field-managers/${encodeURIComponent(id)}/shop-tracking`}>{uiText('Shop Tracking')}</Link>
         <AdminResetFieldManagerPassword id={id} name={profile.full_name || 'Field Manager'} email={profile.email} />
         <AdminDeleteFieldManager id={id} name={profile.full_name || 'Field Manager'} />
       </div>
