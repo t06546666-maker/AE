@@ -17,7 +17,7 @@ export default function MerchantWallet({ merchant, onUpdate }: MerchantWalletPro
   const [error, setError] = useState<string>('');
 
   const currentPoints = merchant.point_balance || 0;
-  
+
   // Check if subscription is expired or missing
   const now = new Date();
   const expiryDate = merchant.subscription_expires_at ? new Date(merchant.subscription_expires_at) : null;
@@ -38,8 +38,9 @@ export default function MerchantWallet({ merchant, onUpdate }: MerchantWalletPro
     try {
       setLoading(true);
       setError('');
-      
+
       // 1. Load Razorpay script
+      if (!import.meta.env.VITE_RAZORPAY_KEY_ID) throw new Error('Razorpay checkout key is not configured.');
       const res = await loadRazorpay();
       if (!res) {
         throw new Error('Razorpay SDK failed to load. Are you online?');
@@ -53,7 +54,7 @@ export default function MerchantWallet({ merchant, onUpdate }: MerchantWalletPro
 
       // 3. Open Razorpay Checkout
       const options = {
-        key: import.meta.env.VITE_RAZORPAY_KEY_ID || 'rzp_test_YOUR_KEY_HERE', // Replace with your key
+        key: import.meta.env.VITE_RAZORPAY_KEY_ID || '',
         subscription_id: subscription.id,
         name: 'Sharon Rewards',
         description: 'Monthly Dashboard Access & Points',
@@ -82,7 +83,7 @@ export default function MerchantWallet({ merchant, onUpdate }: MerchantWalletPro
           color: '#3399cc'
         }
       };
-      
+
       const rzp = new (window as any).Razorpay(options);
       rzp.on('payment.failed', function (response: any) {
         setError(response.error.description || 'Payment failed');
@@ -101,7 +102,7 @@ export default function MerchantWallet({ merchant, onUpdate }: MerchantWalletPro
       setError('Minimum top-up is 50 points (₹50)');
       return;
     }
-    
+
     try {
       setLoading(true);
       setError('');
@@ -132,10 +133,10 @@ export default function MerchantWallet({ merchant, onUpdate }: MerchantWalletPro
         </div>
       </div>
 
-      <div style={{ 
-        background: 'var(--bg-inset)', 
-        padding: '20px', 
-        borderRadius: '8px', 
+      <div style={{
+        background: 'var(--bg-inset)',
+        padding: '20px',
+        borderRadius: '8px',
         marginBottom: '24px',
         display: 'flex',
         alignItems: 'center',
@@ -149,20 +150,20 @@ export default function MerchantWallet({ merchant, onUpdate }: MerchantWalletPro
             {currentPoints} <span style={{ fontSize: '1rem', fontWeight: 'normal', color: 'var(--text-muted)' }}>{uiText("Points")}</span>
           </div>
         </div>
-        
+
         <div style={{ textAlign: 'right' }}>
           <span style={{ fontSize: '0.9rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '1px' }}>{uiText("Subscription Status")}</span>
           {isExpired ? (
-             <div style={{ color: 'var(--error)', display: 'flex', alignItems: 'center', gap: '6px', marginTop: '4px' }}>
-               <Activity size={16} />
-               <span style={{ fontSize: '1rem', fontWeight: 'bold' }}>{uiText("Expired / Inactive")}</span>
-             </div>
+            <div style={{ color: 'var(--error)', display: 'flex', alignItems: 'center', gap: '6px', marginTop: '4px' }}>
+              <Activity size={16} />
+              <span style={{ fontSize: '1rem', fontWeight: 'bold' }}>{uiText("Expired / Inactive")}</span>
+            </div>
           ) : (
-             <div style={{ color: 'var(--success)', display: 'flex', alignItems: 'center', gap: '6px', marginTop: '4px' }}>
-               <CheckCircle2 size={16} />
-               <span style={{ fontSize: '1rem', fontWeight: 'bold' }}>{uiText(" Active until ")}{expiryDate?.toLocaleDateString()}
-               </span>
-             </div>
+            <div style={{ color: 'var(--success)', display: 'flex', alignItems: 'center', gap: '6px', marginTop: '4px' }}>
+              <CheckCircle2 size={16} />
+              <span style={{ fontSize: '1rem', fontWeight: 'bold' }}>{uiText(" Active until ")}{expiryDate?.toLocaleDateString()}
+              </span>
+            </div>
           )}
         </div>
       </div>
@@ -177,8 +178,8 @@ export default function MerchantWallet({ merchant, onUpdate }: MerchantWalletPro
         <div style={{ background: 'var(--bg-panel)', border: '1px solid var(--error)', padding: '20px', borderRadius: '8px' }}>
           <h4 style={{ margin: '0 0 8px 0', color: 'var(--error)' }}>{uiText("Dashboard Access Locked")}</h4>
           <p style={{ margin: '0 0 16px 0', fontSize: '0.95rem', color: 'var(--text-muted)' }}>{uiText(" Your monthly subscription is inactive. Set up AutoPay for ₹200/month to restore dashboard access. Each renewal grants you 100 reward points! ")}</p>
-          <button 
-            className="btn btn-primary" 
+          <button
+            className="btn btn-primary"
             onClick={handlePurchaseSubscription}
             disabled={loading}
             style={{ width: '100%', display: 'flex', justifyContent: 'center', gap: '8px', padding: '12px' }}
@@ -198,13 +199,13 @@ export default function MerchantWallet({ merchant, onUpdate }: MerchantWalletPro
               <span style={{ background: 'var(--success-light)', color: 'var(--success)', padding: '4px 8px', borderRadius: '4px', fontSize: '0.8rem', fontWeight: 'bold' }}>{uiText(" AutoPay Active ")}</span>
             )}
           </div>
-          
+
           <div style={{ display: 'flex', gap: '12px', alignItems: 'stretch' }}>
             <div style={{ position: 'relative', flex: 1 }}>
               <div style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }}>
                 <IndianRupee size={16} />
               </div>
-              <input 
+              <input
                 type="number"
                 value={topUpAmount}
                 onChange={(e) => setTopUpAmount(parseInt(e.target.value) || 0)}
@@ -214,7 +215,7 @@ export default function MerchantWallet({ merchant, onUpdate }: MerchantWalletPro
                 style={{ width: '100%', padding: '10px 10px 10px 36px', height: '100%', borderRadius: '6px', border: '1px solid var(--border)' }}
               />
             </div>
-            <button 
+            <button
               className="btn btn-secondary"
               onClick={handleTopUp}
               disabled={loading || topUpAmount < 50}

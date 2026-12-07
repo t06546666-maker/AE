@@ -47,6 +47,7 @@ const ResetPassword = lazy(() => import('./pages/ResetPassword').then(m => ({ de
 const Locations = lazy(() => import('./pages/Locations').then(m => ({ default: m.Locations })));
 const LocationProfile = lazy(() => import('./pages/LocationProfile').then(m => ({ default: m.LocationProfile })));
 const MerchantProfile = lazy(() => import('./pages/MerchantProfile').then(m => ({ default: m.MerchantProfile })));
+const RazorpayCheckoutPage = lazy(() => import('./pages/RazorpayCheckoutPage').then(m => ({ default: m.RazorpayCheckoutPage })));
 const AdminMerchantDetails = lazy(() => import('./pages/AdminMerchantDetails').then(m => ({ default: m.AdminMerchantDetails })));
 const MerchantQrPoster = lazy(() => import('./pages/MerchantQrPoster').then(m => ({ default: m.MerchantQrPoster })));
 const QrCommon = lazy(() => import('./pages/QrCommon').then(m => ({ default: m.QrCommon })));
@@ -57,6 +58,7 @@ const CustomerShopScan = lazy(() => import('./components/ShopCheckout').then(m =
 const MerchantShopCheckout = lazy(() => import('./components/ShopCheckout').then(m => ({ default: m.MerchantShopCheckout })));
 const MerchantExpiryManager = lazy(() => import('./pages/PucRegister').then(m => ({ default: m.PucRegister })));
 const SalonBookings = lazy(() => import('./pages/SalonBookings').then(m => ({ default: m.SalonBookings })));
+const MerchantShopChats = lazy(() => import('./pages/MerchantShopChats').then(m => ({ default: m.MerchantShopChats })));
 const PucCustomerEntry = lazy(() => import('./pages/PucRegister').then(m => ({default:m.PucCustomerEntry})));
 const PucCustomerDirectory = lazy(() => import('./pages/PucRegister').then(m => ({default:m.PucCustomerDirectory})));
 const ShopRequestAlert = lazy(() => import('./components/ShopCheckout').then(m => ({ default: m.ShopRequestAlert })));
@@ -83,6 +85,7 @@ const CustomerTransactions = lazy(() => import('./pages/customer/Transactions').
 const CustomerOffers = lazy(() => import('./pages/customer/Offers').then(m => ({ default: m.CustomerOffers })));
 const CustomerNotifications = lazy(() => import('./pages/customer/Notifications').then(m => ({ default: m.CustomerNotifications })));
 const CustomerBookings = lazy(() => import('./pages/customer/Bookings').then(m => ({ default: m.CustomerBookings })));
+const CustomerChats = lazy(() => import('./pages/customer/Chats').then(m => ({ default: m.CustomerChats })));
 const CustomerReferral = lazy(() => import('./pages/customer/Referral').then(m => ({ default: m.CustomerReferral })));
 const CustomerFavorites = lazy(() => import('./pages/customer/Favorites').then(m => ({ default: m.CustomerFavorites })));
 const FieldManager = lazy(() => import('./pages/FieldManager').then(m => ({ default: m.FieldManager })));
@@ -415,6 +418,9 @@ export function App() {
   if (import.meta.env.DEV && location.pathname === '/admin/customer-ui') {
     return <Suspense fallback={<StartupFallback />}><AdminCustomerUi /></Suspense>;
   }
+  if (location.pathname === '/checkout') {
+    return <Suspense fallback={<StartupFallback />}><RazorpayCheckoutPage /></Suspense>;
+  }
   if (location.pathname === '/legal' || location.pathname === '/terms' || location.pathname === '/privacy') return <Suspense fallback={<StartupFallback />}><LegalNavigation backTo={user?.role === 'customer' ? '/customer/profile' : user?.role === 'merchant' ? '/more' : user?.role === 'field_manager' ? '/field' : user?.role === 'admin' ? '/dashboard' : '/customer/login'}><Legal /></LegalNavigation></Suspense>;
   if (restoring) return <div className="boot-screen"><div className="boot-brand"><img src="/logo.png" alt="AE" /></div></div>;
   if (restoreError && !user) return <div className="state-panel error-state"><strong>{uiText("Your saved session has been kept.")}</strong><span>{restoreError}</span><button className="button primary" onClick={() => { setRestoreError(''); setRestoring(true); setRestoreAttempt(value => value + 1); }}>{uiText("Retry connection")}</button><button className="button" onClick={() => { setRestoreError(''); logout(); }}>{uiText("Sign out")}</button></div>;
@@ -468,6 +474,7 @@ export function App() {
             <Route path="/customer/offers" element={<CustomerOffers userId={user.id} />} />
             <Route path="/customer/notifications" element={<CustomerNotifications />} />
             <Route path="/customer/bookings" element={<CustomerBookings />} />
+            <Route path="/customer/chats" element={<CustomerChats />} />
             <Route path="/customer/referral" element={<CustomerReferral user={user} />} />
             <Route path="*" element={<Navigate to="/customer/home" replace />} />
           </Routes></Suspense>
@@ -496,6 +503,7 @@ export function App() {
           <Route path="/customer-orders" element={<CustomerOrders user={user} />} />
           <Route path="/expiry-reminders" element={<RoleRoute user={user} role="merchant"><MerchantExpiryManager /></RoleRoute>} />
           <Route path="/salon-bookings" element={<RoleRoute user={user} role="merchant"><SalonBookings /></RoleRoute>} />
+          <Route path="/shop-chats" element={<RoleRoute user={user} role="merchant"><MerchantShopChats /></RoleRoute>} />
           <Route path="/customer-product-lists" element={<RoleRoute user={user} role="admin"><ProductLists /></RoleRoute>} />
           <Route path="/customers" element={user.role === 'admin' ? <AdminCustomers /> : user.role === 'merchant' && new URLSearchParams(location.search).get('view') !== 'qr' ? <MerchantOverview user={user} /> : <Customers user={user} />} />
           <Route path="/customers/:id" element={<RoleRoute user={user} role="admin"><AdminCustomerDetails /></RoleRoute>} />

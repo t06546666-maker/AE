@@ -319,6 +319,7 @@ export function CustomerHome({ user, preview = false, layoutOverride, offersOver
                   onKeyDown={event=>{if(event.target===event.currentTarget&&(event.key==='Enter'||event.key===' ')){event.preventDefault();event.currentTarget.click();}}}
                   onClick={() => setSelectedOffer({
                     id: offer.id,
+                    merchantId: offer.merchant_id,
                     title: offer.title,
                     description: offer.description,
                     imageUrl: photo,
@@ -383,6 +384,7 @@ export function CustomerHome({ user, preview = false, layoutOverride, offersOver
                   onKeyDown={event=>{if(event.target===event.currentTarget&&(event.key==='Enter'||event.key===' ')){event.preventDefault();event.currentTarget.click();}}}
                   onClick={() => setSelectedOffer({
                     id: offer.id,
+                    merchantId: offer.merchant_id,
                     title: offer.title,
                     description: offer.description,
                     imageUrl: photo,
@@ -446,6 +448,7 @@ export function CustomerHome({ user, preview = false, layoutOverride, offersOver
                   onKeyDown={event=>{if(event.target===event.currentTarget&&(event.key==='Enter'||event.key===' ')){event.preventDefault();event.currentTarget.click();}}}
                   onClick={() => setSelectedOffer({
                     id: offer.id,
+                    merchantId: offer.merchant_id,
                     title: offer.title,
                     description: offer.description,
                     imageUrl: photo,
@@ -530,6 +533,7 @@ export function CustomerHome({ user, preview = false, layoutOverride, offersOver
                     tabIndex={0}
                     onClick={() => {setSelectedOffer({
                       id: offer.id,
+                      merchantId: offer.merchant_id,
                       title: offer.title,
                       description: offer.description,
                       imageUrl: photo,
@@ -545,6 +549,7 @@ export function CustomerHome({ user, preview = false, layoutOverride, offersOver
 
                         setSelectedOffer({
                           id: offer.id,
+                          merchantId: offer.merchant_id,
                           title: offer.title,
                           description: offer.description,
                           imageUrl: photo,
@@ -629,6 +634,7 @@ export function CustomerHome({ user, preview = false, layoutOverride, offersOver
                   onKeyDown={event=>{if(event.target===event.currentTarget&&(event.key==='Enter'||event.key===' ')){event.preventDefault();event.currentTarget.click();}}}
                   onClick={() => setSelectedOffer({
                     id: offer.id,
+                    merchantId: offer.merchant_id,
                     title: offer.title,
                     description: offer.description,
                     imageUrl: photo,

@@ -94,9 +94,15 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
     : await response.text();
 
   if (!response.ok) {
-    const message = typeof payload === 'object' && payload && 'error' in payload
+    const rawMessage = typeof payload === 'object' && payload && 'error' in payload
       ? String(payload.error)
       : String(payload || 'Request failed');
+    const isHtmlResponse = /^\s*<!doctype\b|^\s*<html\b/i.test(rawMessage) || contentType.includes('text/html');
+    const message = isHtmlResponse
+      ? (response.status === 404
+          ? 'This feature is not available on the server yet (404). Please update or deploy the backend.'
+          : `Server returned an unexpected error (HTTP ${response.status}). Please try again.`)
+      : rawMessage;
     const code = typeof payload === 'object' && payload && 'code' in payload
       ? String(payload.code)
       : '';
@@ -108,6 +114,9 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
       window.dispatchEvent(new Event('ae:password-change-required'));
     }
     throw new ApiError(message, response.status, code);
+  }
+  if (path.startsWith('/api/') && (contentType.includes('text/html') || (typeof payload === 'string' && /^\s*<!doctype\b|^\s*<html\b/i.test(payload)))) {
+    throw new ApiError('This feature endpoint returned HTML instead of JSON. Please deploy the updated backend.', 502);
   }
   return payload as T;
 }

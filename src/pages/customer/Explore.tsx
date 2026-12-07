@@ -2,7 +2,9 @@ import {useMerchantFavorites} from '../../customerFavorites';
 import { uiText } from '../../uiText';
 import { CustomerShopCard, checkMerchantOpen } from '../../components/CustomerShopCard';
 import { Link, useLocation } from 'react-router-dom';
-import { ArrowLeft, Search, X, Map, Calendar } from 'lucide-react';
+import { ArrowLeft, Search, X, Map, Calendar, MessageCircle, PhoneCall } from 'lucide-react';
+import { ShopChatModal } from '../../components/ShopChatModal';
+import { formatClockTime } from '../../utils';
 import { useCustomerMerchants, useCustomerCategories } from '../../hooks/useCustomerData';
 import { useEffect, useLayoutEffect, useState } from 'react';
 import { CustomerNearbyMap } from '../../components/CustomerNearbyMap';
@@ -40,7 +42,10 @@ export function CustomerExplore({userId}:{userId:string}) {
   const currentLocation = useCustomerLocation(true, true);
   const userLocation = currentLocation.data?.routeGroup ? currentLocation.data : { ...currentLocation.data, area: 'All', routeGroup: 'all' as const };
   const [detailMerchant, setDetailMerchant] = useState<typeof merchants[number] | null>(null);
+  const [showAllPhotos, setShowAllPhotos] = useState(false);
+  const [callNotice, setCallNotice] = useState('');
   const [bookingMerchant, setBookingMerchant] = useState<{ id: string; name: string } | null>(null);
+  const [chatMerchant, setChatMerchant] = useState<{ id: string; name: string; category?: string; phone?: string } | null>(null);
   const [reviewRating, setReviewRating] = useState(5);
   const [reviewMessage, setReviewMessage] = useState('');
   const [reviews, setReviews] = useState<any[]>([]);
@@ -83,6 +88,8 @@ export function CustomerExplore({userId}:{userId:string}) {
     setReviewMessage('');
     setReviewRating(5);
     setReviews([]);
+    setShowAllPhotos(false);
+    setCallNotice('');
     setDetailMerchant(merchant);
     setSelectedMerchantId(merchant.id);
     if (showMap) {
@@ -297,16 +304,52 @@ export function CustomerExplore({userId}:{userId:string}) {
       {detailMerchant ? (
         <div className="fixed inset-0 z-[100] grid place-items-end bg-black/40 p-0 sm:place-items-center sm:p-5" onClick={() => setDetailMerchant(null)}>
           <section className="max-h-[90vh] w-full max-w-[430px] overflow-y-auto rounded-t-3xl bg-white p-5 pb-28 sm:rounded-3xl sm:pb-5" onClick={event => event.stopPropagation()}>
-            <div className="mb-4 flex items-start justify-between">
+            <div className="mb-3 flex items-start justify-between">
               <div>
                 <h2 className="text-xl font-bold">{detailMerchant.merchant_name}</h2>
                 <p className="text-sm text-gray-500">{detailMerchant.category || uiText("AE Merchant")}</p>
-                <p className="mt-1 text-sm font-bold text-[#3158f5]">
-                  {distanceKm(detailMerchant.latitude, detailMerchant.longitude)?.toFixed(1) || '—'}{uiText(" km away")}
-                </p>
+                <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs font-bold">
+                  <span className={checkMerchantOpen(detailMerchant.opening_time, detailMerchant.closing_time) ? 'text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full' : 'text-rose-700 bg-rose-50 px-2.5 py-0.5 rounded-full'}>
+                    ● {uiText(checkMerchantOpen(detailMerchant.opening_time, detailMerchant.closing_time) ? 'Open' : 'Closed')}
+                    {detailMerchant.opening_time && detailMerchant.closing_time ? ` · ${formatClockTime(detailMerchant.opening_time)} - ${formatClockTime(detailMerchant.closing_time)}` : ''}
+                  </span>
+                  <span className="text-[#3158f5]">
+                    {distanceKm(detailMerchant.latitude, detailMerchant.longitude)?.toFixed(1) || '—'}{uiText(" km away")}
+                  </span>
+                </div>
               </div>
               <button onClick={() => setDetailMerchant(null)} className="text-2xl text-gray-400">×</button>
             </div>
+            {(() => {
+              const detailPhotos = Array.from(
+                new Set([detailMerchant.image_url, ...(detailMerchant.images || [])].filter((image): image is string => !!image))
+              );
+              if (detailPhotos.length === 0) return null;
+              const visiblePhotos = showAllPhotos ? detailPhotos : detailPhotos.slice(0, 2);
+              return (
+                <div className="mb-3">
+                  <div className="ae-shop-gallery" style={{ marginBottom: detailPhotos.length > 2 ? '8px' : undefined }}>
+                    {visiblePhotos.map(image => (
+                      <a key={image} href={image} target="_blank" rel="noopener noreferrer">
+                        <img src={image} alt={`${detailMerchant.merchant_name} shop photo`} loading="lazy" />
+                      </a>
+                    ))}
+                  </div>
+                  {detailPhotos.length > 2 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAllPhotos(prev => !prev)}
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 px-3 py-2 text-xs font-bold text-slate-700 transition-colors cursor-pointer"
+                    >
+                      {showAllPhotos
+                        ? uiText('Show less photos')
+                        : `${uiText('More')} (+${detailPhotos.length - 2})`}
+                    </button>
+                  )}
+                </div>
+              );
+            })()}
+            <p className="mb-3 text-sm text-gray-600">{detailMerchant.address}</p>
             {isSalonCategory(detailMerchant.category) && (
               <button
                 type="button"
@@ -315,25 +358,59 @@ export function CustomerExplore({userId}:{userId:string}) {
                   setDetailMerchant(null);
                   setBookingMerchant(target);
                 }}
-                className="mb-3 w-full flex items-center justify-center gap-2 rounded-xl bg-[#087a4b] hover:bg-[#065f46] px-4 py-3 text-center font-extrabold text-white shadow-sm transition-colors cursor-pointer"
+                className="mb-2.5 flex w-full items-center justify-center gap-2 rounded-xl bg-[#e11d48] hover:bg-[#be123c] px-4 py-3 text-center text-sm font-extrabold text-white shadow-sm transition-colors cursor-pointer"
               >
-                <Calendar size={17} />
-                <span>{uiText("Book Salon Appointment")}</span>
+                <Calendar size={18} />
+                <span>{uiText("Book Slot")}</span>
               </button>
             )}
+            <div className="mb-3 grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  const target = {
+                    id: detailMerchant.id,
+                    name: detailMerchant.merchant_name,
+                    category: detailMerchant.category,
+                    phone: detailMerchant.phone,
+                  };
+                  setDetailMerchant(null);
+                  setChatMerchant(target);
+                }}
+                className="flex items-center justify-center gap-2 rounded-xl bg-[#3158f5] hover:bg-[#2345d8] px-3 py-3 text-center text-xs font-extrabold text-white shadow-sm transition-colors cursor-pointer"
+              >
+                <MessageCircle size={17} />
+                <span>{uiText("Chat with Shop")}</span>
+              </button>
+              {detailMerchant.phone ? (
+                <a
+                  href={`tel:${detailMerchant.phone}`}
+                  className="flex items-center justify-center gap-2 rounded-xl bg-[#087a4b] hover:bg-[#065f46] px-3 py-3 text-center text-xs font-extrabold text-white shadow-sm transition-colors no-underline"
+                >
+                  <PhoneCall size={17} />
+                  <span>{uiText("Call the Shop")}</span>
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setCallNotice(uiText('Shop phone number is not available yet.'))}
+                  className="flex items-center justify-center gap-2 rounded-xl bg-[#087a4b] hover:bg-[#065f46] px-3 py-3 text-center text-xs font-extrabold text-white shadow-sm transition-colors cursor-pointer"
+                >
+                  <PhoneCall size={17} />
+                  <span>{uiText("Call the Shop")}</span>
+                </button>
+              )}
+            </div>
+            {callNotice ? (
+              <p role="status" className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
+                {callNotice}
+              </p>
+            ) : null}
             {detailMerchant.latitude != null && detailMerchant.longitude != null ? (
-              <a className="mb-5 block rounded-xl bg-[#0066f4] hover:bg-[#0052cc] px-4 py-3 text-center font-bold text-white shadow-sm transition-colors" target="_blank" rel="noreferrer" href={`https://www.google.com/maps/dir/?api=1&destination=${detailMerchant.latitude},${detailMerchant.longitude}`}>
+              <a className="mb-5 block rounded-xl bg-[#0066f4]/10 hover:bg-[#0066f4]/15 px-4 py-2.5 text-center text-sm font-bold text-[#0066f4] transition-colors" target="_blank" rel="noreferrer" href={`https://www.google.com/maps/dir/?api=1&destination=${detailMerchant.latitude},${detailMerchant.longitude}`}>
                 {uiText("Get directions")}
               </a>
             ) : null}
-            <p className="text-sm text-gray-600">{detailMerchant.address}</p>
-            <div className="ae-shop-gallery">
-              {Array.from(new Set([detailMerchant.image_url, ...(detailMerchant.images || [])].filter((image): image is string => !!image))).map(image => (
-                <a key={image} href={image} target="_blank" rel="noopener noreferrer">
-                  <img src={image} alt={`${detailMerchant.merchant_name} shop photo`} loading="lazy" />
-                </a>
-              ))}
-            </div>
             <h3 className="mb-2 font-bold">{uiText("Write a review")}</h3>
             <div className="flex gap-1">
               {[1, 2, 3, 4, 5].map(star => (
@@ -379,6 +456,15 @@ export function CustomerExplore({userId}:{userId:string}) {
           merchantId={bookingMerchant.id}
           merchantName={bookingMerchant.name}
           onClose={() => setBookingMerchant(null)}
+        />
+      )}
+      {chatMerchant && (
+        <ShopChatModal
+          merchantId={chatMerchant.id}
+          merchantName={chatMerchant.name}
+          merchantCategory={chatMerchant.category}
+          merchantPhone={chatMerchant.phone}
+          onClose={() => setChatMerchant(null)}
         />
       )}
 

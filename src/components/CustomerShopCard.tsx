@@ -2,6 +2,7 @@ import { uiText } from '../uiText';
 import { Store, Heart, MapPin, Navigation } from 'lucide-react';
 import { useState } from 'react';
 import type { CustomerMerchant } from '../hooks/useCustomerData';
+import { isSalonCategory } from '../salonUtils';
 import { formatClockTime } from '../utils';
 import './customer-shop-grid.css';
 
@@ -87,7 +88,11 @@ export function CustomerShopCard({
             {hoursText && <span className="ae-hours-label"> · {hoursText}</span>}
           </div>
 
-          <span className="ae-view-shop">{uiText("View shop")}</span>
+          {isSalonCategory(merchant.category) ? (
+            <span className="ae-book-now-pill">{uiText("Book Right Now")}</span>
+          ) : (
+            <span className="ae-view-shop">{uiText("View shop")}</span>
+          )}
         </div>
       </button>
 

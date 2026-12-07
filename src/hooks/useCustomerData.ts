@@ -29,6 +29,7 @@ export type CustomerMerchant = {
   images?: string[];
   id: string;
   merchant_name: string;
+  phone?: string;
   category?: string;
   address?: string;
   latitude?: number | null;

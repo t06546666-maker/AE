@@ -46,6 +46,7 @@ const merchantNav = [
   ['/add-customer', 'nav.addBuyer', Plus],
   ['/orders', 'nav.orders', ReceiptText],
   ['/customer-orders', 'Customer orders', ShoppingBag],
+  ['/shop-chats', 'Customer Chat', MessageSquare],
   ['/shop-coupons', 'Redeem Coupon', Ticket],
   ['/customers', 'nav.customers', Users],
   ['/rewards', 'nav.rewards', Gift],
@@ -123,6 +124,7 @@ export function Layout({ user, onLogout, children }: { user: UserProfile; onLogo
         } else if (alertType === 'product_list') {
           void queryClient.invalidateQueries({ queryKey: ['merchant-product-lists'] });
         }
+        void queryClient.invalidateQueries({ queryKey: ['merchant-shop-chats'] });
         showToast(`🔔 ${notice.title}: ${notice.body}`);
         void triggerMerchantAlertAudio({
           type: alertType,

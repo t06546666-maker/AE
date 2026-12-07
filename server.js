@@ -3086,7 +3086,7 @@ app.get('/api/customer/merchants', requireCustomerAuth, async (req, res) => {
   const latitude = req.query.latitude == null ? NaN : Number(req.query.latitude);
   const longitude = req.query.longitude == null ? NaN : Number(req.query.longitude);
   const nearby = Number.isFinite(latitude) && Math.abs(latitude) <= 90 && Number.isFinite(longitude) && Math.abs(longitude) <= 180;
-  let query = supabaseAdmin.from('active_merchants').select('id, name, address, latitude, longitude, image_url, images, created_at, route_name, opening_time, closing_time, merchant_categories(name)', { count: 'exact' });
+  let query = supabaseAdmin.from('active_merchants').select('id, name, phone, address, latitude, longitude, image_url, images, created_at, route_name, opening_time, closing_time, merchant_categories(name)', { count: 'exact' });
   query=excludeHiddenLiveMerchant(query);
   if (routeGroup && routeGroup !== 'all') query = query.in('route_name', customerRouteGroups[routeGroup]);
   if (req.query.categoryId && req.query.categoryId !== 'all') {
@@ -3124,6 +3124,7 @@ app.get('/api/customer/merchants', requireCustomerAuth, async (req, res) => {
     merchants: (merchants || []).map((merchant) => ({
       id: merchant.id,
       merchant_name: merchant.name,
+      phone: merchant.phone || '',
       image_url: merchant.image_url || merchant.images?.[0] || null,
       images: Array.isArray(merchant.images) ? merchant.images.filter(image => typeof image === 'string') : [],
       category: merchant.merchant_categories?.name || '',
@@ -6044,6 +6045,7 @@ require('./backend/puc-reminders.cjs').registerPucReminders(app,{db:supabaseAdmi
 require('./backend/puc-subscription.cjs').registerPucSubscription(app,{db:supabaseAdmin,auth:requireAuth,merchantRole:requireRole('merchant'),razorpay,publicKey:process.env.RAZORPAY_KEY_ID||''});
 require('./backend/puc-register.cjs').registerPuc(app,{db:supabaseAdmin,database:checkoutBillDatabase,auth:requireAuth,merchantRole:requireRole('merchant'),rewards:getAdminRewardConfig,billingAvailable:Boolean(razorpay&&process.env.RAZORPAY_KEY_ID&&process.env.RAZORPAY_KEY_SECRET&&process.env.RAZORPAY_PUC_MONTHLY_PLAN_ID&&process.env.RAZORPAY_PUC_WEBHOOK_SECRET),onboard:async(req,value,key)=>{let status=200,body;await onboardShopCustomer({...req,body:{name:value.name,phone:value.phone,amount:value.amount,rewardPercentage:value.rate,location:'PUC vehicle test'},get:header=>header.toLowerCase()==='idempotency-key'?key:req.get(header)},{status(code){status=code;return this;},json(data){body=data;return this;}});return {status,body};}});
 require('./backend/salon-bookings.cjs').registerSalonBookings(app,{auth:requireAuth,customerAuth:requireCustomerAuth,merchantRole:requireRole('merchant'),database:checkoutBillDatabase,supabase:supabaseAdmin,pushCustomer:pushToCustomer,pushMerchant:pushToMerchant,onboard:async(req,value,key)=>{let status=200,body;await onboardShopCustomer({...req,body:{name:value.name,phone:value.phone,amount:value.amount,rewardPercentage:value.rate,location:value.location||'Salon Appointment'},get:header=>header.toLowerCase()==='idempotency-key'?key:req.get(header)},{status(code){status=code;return this;},json(data){body=data;return this;}});return {status,body};}});
+require('./backend/shop-chat.cjs').registerShopChat(app,{auth:requireAuth,customerAuth:requireCustomerAuth,merchantRole:requireRole('merchant'),database:checkoutBillDatabase,supabase:supabaseAdmin,pushCustomer:pushToCustomer,pushMerchant:pushToMerchant,cleanText});
 
 app.get('/api/customers/scan/:code', requireAuth, requireRole('merchant'), async (req, res) => {
   const identifier = cleanText(req.params.code, 100);
@@ -7442,6 +7444,11 @@ app.get('/api/status', (_req, res) => {
     offerQueue: Boolean(OFFER_QUEUE_SECRET),
     waTemplateLanguage: WA_TEMPLATE_LANGUAGE,
   });
+});
+
+require('./backend/razorpay-checkout.cjs').registerRazorpayCheckout(app, {
+  getRazorpay: () => razorpay,
+  getKeySecret: () => process.env.RAZORPAY_KEY_SECRET,
 });
 
 app.post('/api/payments/create-subscription', requireAuth, async (req, res) => {

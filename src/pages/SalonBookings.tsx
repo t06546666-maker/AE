@@ -7,6 +7,7 @@ import {
   Clock,
   Coffee,
   Lock,
+  Pencil,
   PhoneCall,
   Plus,
   Scissors,
@@ -83,6 +84,14 @@ export function SalonBookings() {
   const [reschedulingBooking, setReschedulingBooking] = useState<SalonBooking | null>(null);
   const [newDate, setNewDate] = useState(baseToday);
   const [newStartTime, setNewStartTime] = useState('');
+
+  // Add / Edit Salon Service Modal
+  const [serviceModalOpen, setServiceModalOpen] = useState(false);
+  const [editingServiceId, setEditingServiceId] = useState<string | null>(null);
+  const [serviceName, setServiceName] = useState('');
+  const [serviceDuration, setServiceDuration] = useState('30');
+  const [serviceActive, setServiceActive] = useState(true);
+  const [serviceFormError, setServiceFormError] = useState<string | null>(null);
 
   // Settings State
   const [services, setServices] = useState<SalonService[]>([]);
@@ -238,11 +247,11 @@ export function SalonBookings() {
   });
 
   const saveSettingsMutation = useMutation({
-    mutationFn: () =>
+    mutationFn: (overrideServices?: SalonService[]) =>
       apiFetch<{ success: boolean }>('/api/merchant/salon/settings', {
         method: 'PUT',
         body: JSON.stringify({
-          services,
+          services: overrideServices ?? services,
           slotStepMins: Number(slotStepMins),
           capacity: Number(capacity),
           breakStart,
@@ -258,10 +267,12 @@ export function SalonBookings() {
       }),
     onSuccess: () => {
       setNotice({ text: 'Salon services & chair slot settings saved.', ok: true });
+      setServiceModalOpen(false);
       invalidateAll();
     },
     onError: (err: Error) => {
       setNotice({ text: err.message, ok: false });
+      setServiceFormError(err.message);
     },
   });
 
@@ -357,11 +368,55 @@ export function SalonBookings() {
     setNewStartTime(b.startTime);
   }
 
-  function addServiceRow() {
-    setServices((prev) => [
-      ...prev,
-      { id: `srv-${Date.now().toString(36)}`, name: 'New Service', durationMins: 30, price: 0, active: true },
-    ]);
+  function openAddServiceModal() {
+    setEditingServiceId(null);
+    setServiceName('');
+    setServiceDuration(slotStepMins || '30');
+    setServiceActive(true);
+    setServiceFormError(null);
+    setServiceModalOpen(true);
+  }
+
+  function openEditServiceModal(srv: SalonService) {
+    setEditingServiceId(srv.id);
+    setServiceName(srv.name);
+    setServiceDuration(String(srv.durationMins || 30));
+    setServiceActive(srv.active !== false);
+    setServiceFormError(null);
+    setServiceModalOpen(true);
+  }
+
+  function submitServiceModal(e: FormEvent) {
+    e.preventDefault();
+    const cleanName = serviceName.trim();
+    const duration = Math.round(Number(serviceDuration));
+    if (cleanName.length < 2 || cleanName.length > 80) {
+      setServiceFormError('Enter a service name (at least 2 characters).');
+      return;
+    }
+    if (!Number.isFinite(duration) || duration < 5 || duration > 360) {
+      setServiceFormError('Enter service duration between 5 and 360 minutes.');
+      return;
+    }
+    setServiceFormError(null);
+    const nextServices: SalonService[] = editingServiceId
+      ? services.map((s) =>
+          s.id === editingServiceId
+            ? { ...s, name: cleanName, durationMins: duration, price: 0, active: serviceActive }
+            : s
+        )
+      : [
+          ...services,
+          {
+            id: `srv-${Date.now().toString(36)}`,
+            name: cleanName,
+            durationMins: duration,
+            price: 0,
+            active: serviceActive,
+          },
+        ];
+    setServices(nextServices);
+    saveSettingsMutation.mutate(nextServices);
   }
 
   return (
@@ -784,7 +839,7 @@ export function SalonBookings() {
                 Shop hours ({configQuery.data.hours?.open} – {configQuery.data.hours?.close}) sync automatically from Merchant Profile.
               </p>
             </div>
-            <button type="button" className="button secondary" onClick={addServiceRow}>
+            <button type="button" className="button secondary" onClick={openAddServiceModal}>
               <Plus size={15} /> Add Service
             </button>
           </div>
@@ -794,57 +849,59 @@ export function SalonBookings() {
               <div
                 key={srv.id}
                 style={{
-                  display: 'grid',
-                  gridTemplateColumns: '2fr 1fr auto auto',
+                  display: 'flex',
+                  justifyContent: 'space-between',
                   gap: 10,
                   alignItems: 'center',
-                  padding: 10,
-                  borderRadius: 10,
+                  flexWrap: 'wrap',
+                  padding: '10px 12px',
+                  borderRadius: 12,
                   background: '#f8fafc',
                   border: '1px solid #e2e8f0',
                 }}
               >
-                <input
-                  value={srv.name}
-                  placeholder="Service name"
-                  onChange={(e) => setServices((old) => old.map((x, i) => (i === idx ? { ...x, name: e.target.value } : x)))}
-                />
-                <label style={{ fontSize: 11, fontWeight: 700 }}>
-                  Mins
-                  <input
-                    type="number"
-                    min="5"
-                    max="360"
-                    step="1"
-                    value={srv.durationMins}
-                    onChange={(e) => setServices((old) => old.map((x, i) => (i === idx ? { ...x, durationMins: Number(e.target.value) } : x)))}
-                  />
-                </label>
-                <button
-                  type="button"
-                  onClick={() => setServices((old) => old.map((x, i) => (i === idx ? { ...x, active: !x.active } : x)))}
-                  style={{
-                    padding: '6px 10px',
-                    borderRadius: 999,
-                    fontSize: 11.5,
-                    fontWeight: 800,
-                    border: `1px solid ${srv.active ? '#34d399' : '#f59e0b'}`,
-                    background: srv.active ? '#d1fae5' : '#fef3c7',
-                    color: srv.active ? '#065f46' : '#92400e',
-                    cursor: 'pointer',
-                  }}
-                >
-                  {srv.active ? 'Active' : 'Paused'}
-                </button>
-                <button
-                  type="button"
-                  className="icon-button danger-icon"
-                  disabled={services.length <= 1}
-                  onClick={() => setServices((old) => old.filter((_, i) => i !== idx))}
-                  title="Delete service"
-                >
-                  <Trash2 size={16} />
-                </button>
+                <div style={{ flex: '1 1 180px', minWidth: 0 }}>
+                  <strong style={{ display: 'block', fontSize: 14, color: '#0f172a' }}>{srv.name}</strong>
+                  <small style={{ color: '#64748b', fontSize: 12 }}>
+                    {srv.durationMins} mins
+                  </small>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <button
+                    type="button"
+                    onClick={() => setServices((old) => old.map((x, i) => (i === idx ? { ...x, active: !x.active } : x)))}
+                    style={{
+                      padding: '6px 10px',
+                      borderRadius: 999,
+                      fontSize: 11.5,
+                      fontWeight: 800,
+                      border: `1px solid ${srv.active ? '#34d399' : '#f59e0b'}`,
+                      background: srv.active ? '#d1fae5' : '#fef3c7',
+                      color: srv.active ? '#065f46' : '#92400e',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {srv.active ? 'Active' : 'Paused'}
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-button"
+                    onClick={() => openEditServiceModal(srv)}
+                    title="Edit service"
+                    aria-label={`Edit ${srv.name}`}
+                  >
+                    <Pencil size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-button danger-icon"
+                    disabled={services.length <= 1}
+                    onClick={() => setServices((old) => old.filter((_, i) => i !== idx))}
+                    title="Delete service"
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                </div>
               </div>
             ))}
           </div>
@@ -957,7 +1014,7 @@ export function SalonBookings() {
               type="button"
               className="button primary"
               disabled={saveSettingsMutation.isPending}
-              onClick={() => saveSettingsMutation.mutate()}
+              onClick={() => saveSettingsMutation.mutate(undefined)}
             >
               {saveSettingsMutation.isPending ? 'Saving...' : 'Save Salon Configuration'}
             </button>
@@ -1266,6 +1323,106 @@ export function SalonBookings() {
                 </button>
               </div>
             </div>
+          </section>
+        </div>
+      )}
+
+      {/* Modal 4: Add / Edit Salon Service */}
+      {serviceModalOpen && (
+        <div className="ae-salon-sheet-backdrop" onClick={() => setServiceModalOpen(false)}>
+          <section className="ae-salon-sheet" style={{ maxWidth: 420 }} onClick={(e) => e.stopPropagation()}>
+            <div className="ae-salon-sheet-handle" />
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <h3 style={{ margin: 0, fontSize: 16.5, fontWeight: 850, display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Scissors size={17} style={{ color: '#059669' }} />
+                {editingServiceId ? 'Edit Salon Service' : 'Add Salon Service'}
+              </h3>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label="Close service dialog"
+                onClick={() => setServiceModalOpen(false)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <form onSubmit={submitServiceModal} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <label style={{ fontSize: 12.5, fontWeight: 700, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                Service Name
+                <input
+                  required
+                  minLength={2}
+                  maxLength={80}
+                  placeholder="e.g. Haircut & Beard Styling"
+                  value={serviceName}
+                  onChange={(e) => setServiceName(e.target.value)}
+                />
+              </label>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <span style={{ fontSize: 12.5, fontWeight: 700 }}>Duration (Minutes)</span>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  {[15, 20, 30, 45, 60, 90].map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setServiceDuration(String(m))}
+                      style={{
+                        padding: '5px 9px',
+                        borderRadius: 8,
+                        fontSize: 11.5,
+                        fontWeight: 700,
+                        border: `1px solid ${Number(serviceDuration) === m ? '#059669' : '#cbd5e1'}`,
+                        background: Number(serviceDuration) === m ? '#d1fae5' : '#fff',
+                        color: Number(serviceDuration) === m ? '#065f46' : '#334155',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {m}m
+                    </button>
+                  ))}
+                </div>
+                <input
+                  type="number"
+                  min={5}
+                  max={360}
+                  step={1}
+                  value={serviceDuration}
+                  onChange={(e) => setServiceDuration(e.target.value)}
+                  placeholder="Minutes (e.g. 30)"
+                />
+              </div>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, fontWeight: 700, cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={serviceActive}
+                  onChange={(e) => setServiceActive(e.target.checked)}
+                />
+                Active (visible to customers when booking)
+              </label>
+              {serviceFormError && (
+                <div role="alert" className="tag danger" style={{ padding: '8px 10px', borderRadius: 10 }}>
+                  {serviceFormError}
+                </div>
+              )}
+              <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
+                <button
+                  type="button"
+                  className="button secondary"
+                  style={{ flex: 1 }}
+                  onClick={() => setServiceModalOpen(false)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="button primary"
+                  style={{ flex: 1.5 }}
+                  disabled={saveSettingsMutation.isPending}
+                >
+                  {saveSettingsMutation.isPending ? 'Saving...' : editingServiceId ? 'Save Changes' : 'Add Service'}
+                </button>
+              </div>
+            </form>
           </section>
         </div>
       )}

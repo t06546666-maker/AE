@@ -2,9 +2,11 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { X, ExternalLink, Phone, MessageCircle, Store, ZoomIn, ZoomOut, Calendar, Tag } from 'lucide-react';
 import { uiText } from '../uiText';
+import { ShopChatModal } from './ShopChatModal';
 
 export interface PreviewOfferData {
   id: string;
+  merchantId?: string;
   title: string;
   description: string;
   imageUrl?: string;
@@ -25,6 +27,7 @@ interface CustomerOfferPreviewModalProps {
 export function CustomerOfferPreviewModal({ offer, onClose }: CustomerOfferPreviewModalProps) {
   const [isZoomed, setIsZoomed] = useState(false);
   const [viewMode, setViewMode] = useState<'poster' | 'banner'>('poster');
+  const [chatOpen, setChatOpen] = useState(false);
 
   if (!offer) return null;
 
@@ -363,7 +366,33 @@ export function CustomerOfferPreviewModal({ offer, onClose }: CustomerOfferPrevi
             </div>
           )}
 
-          {/* Action Buttons: Call, WhatsApp, Open in Chrome */}
+          {/* Action Buttons: Chat in App, Call, WhatsApp */}
+          {offer.merchantId && (
+            <button
+              type="button"
+              onClick={() => setChatOpen(true)}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '8px',
+                width: '100%',
+                background: '#3158f5',
+                color: '#ffffff',
+                fontWeight: 800,
+                fontSize: '13.5px',
+                padding: '12px 14px',
+                borderRadius: '14px',
+                border: 'none',
+                marginTop: '8px',
+                cursor: 'pointer',
+                boxShadow: '0 4px 12px rgba(49, 88, 245, 0.22)',
+              }}
+            >
+              <MessageCircle size={16} />
+              <span>{uiText('Chat with Shop')}</span>
+            </button>
+          )}
           <div
             style={{
               display: 'grid',
@@ -478,6 +507,15 @@ export function CustomerOfferPreviewModal({ offer, onClose }: CustomerOfferPrevi
           </div>
         </div>
       </div>
+      {chatOpen && offer.merchantId && (
+        <ShopChatModal
+          merchantId={offer.merchantId}
+          merchantName={offer.merchantName || uiText('Shop')}
+          merchantCategory={offer.category}
+          merchantPhone={offer.merchantPhone}
+          onClose={() => setChatOpen(false)}
+        />
+      )}
     </div>
   );
 }

@@ -55,7 +55,7 @@ function registerPucReminders(app,{db,database,auth,merchantRole,send,resolveTem
  async function deliver(ctx,id){
   const {shop,channel,template,store}=ctx;
   const ref=store.collection('ae_puc_shops').doc(shop.id).collection('registrations').doc(id),doc=await ref.get();
-  if(!doc.exists)throw Object.assign(Error('Vehicle record not found.'),{status:404});
+  if(!doc.exists||doc.data()?.testAccount===true)throw Object.assign(Error('Vehicle record not found.'),{status:404});
   const record=doc.data();let value;try{value=parameters(record,shop);expiryMessage(record,shop,now());}catch(e){throw Object.assign(e,{status:400});}
   const result={whatsappAccepted:0,pushAccepted:0,skipped:0,failed:0};
   for(const route of (channel==='all'?['whatsapp','push']:[channel])){
