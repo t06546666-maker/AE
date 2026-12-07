@@ -62,6 +62,7 @@ const MerchantShopChats = lazy(() => import('./pages/MerchantShopChats').then(m 
 const PucCustomerEntry = lazy(() => import('./pages/PucRegister').then(m => ({default:m.PucCustomerEntry})));
 const PucCustomerDirectory = lazy(() => import('./pages/PucRegister').then(m => ({default:m.PucCustomerDirectory})));
 const ShopRequestAlert = lazy(() => import('./components/ShopCheckout').then(m => ({ default: m.ShopRequestAlert })));
+const MerchantFloatingChat = lazy(() => import('./components/MerchantFloatingChat').then(m => ({ default: m.MerchantFloatingChat })));
 const Merchants = lazy(() => import('./pages/Merchants').then(m => ({ default: m.Merchants })));
 const MerchantCategories = lazy(() => import('./pages/MerchantCategories').then(m => ({ default: m.MerchantCategories })));
 const Offers = lazy(() => import('./pages/Offers').then(m => ({ default: m.Offers })));
@@ -489,7 +490,7 @@ export function App() {
 
   return (
     <LegalGate user={user} onLogout={logout}><Layout user={user} onLogout={logout}>
-      {user.role === 'merchant' && <Suspense fallback={null}><ShopRequestAlert /></Suspense>}
+      {user.role === 'merchant' && <Suspense fallback={null}><ShopRequestAlert /><MerchantFloatingChat /></Suspense>}
       <PageErrorBoundary key={location.pathname}>
         <Suspense fallback={<RouteFallback />}><Routes>
           <Route path="/dashboard" element={user.role === 'merchant' ? <MerchantOverview user={user} /> : user.role === 'admin' ? <AdminDashboard user={user} /> : <Dashboard user={user} />} />
