@@ -766,12 +766,14 @@ function registerSalonBookings(app, { auth, customerAuth, merchantRole, database
         }
         const nextStatus = action === 'cancel' ? 'cancelled' : 'no_show';
         tx.set(usageRef, { slots: usage, updatedAt: nowIso }, { merge: true });
-        tx.update(bookingRef, {
+        const bookingUpdate = {
           status: nextStatus,
-          cancelledBy: action === 'cancel' ? 'merchant' : undefined,
-          cancelReason: String(body.reason || '').trim().slice(0, 150) || undefined,
           updatedAt: nowIso,
-        });
+        };
+        if (action === 'cancel') bookingUpdate.cancelledBy = 'merchant';
+        const reason = String(body.reason || '').trim().slice(0, 150);
+        if (reason) bookingUpdate.cancelReason = reason;
+        tx.update(bookingRef, bookingUpdate);
         return { ...b, status: nextStatus, updatedAt: nowIso };
       }
 
@@ -858,8 +860,8 @@ function registerSalonBookings(app, { auth, customerAuth, merchantRole, database
           );
           if (onboardRes.status < 400 && onboardRes.body?.success) {
             billingResult = {
-              orderId: onboardRes.body.order?.order_id,
-              orderNo: onboardRes.body.order?.order_no,
+              orderId: onboardRes.body.order?.order_id || null,
+              orderNo: onboardRes.body.order?.order_no || null,
               pointsAwarded: Number(onboardRes.body.order?.points_earned || 0),
               billAmount: amount,
             };

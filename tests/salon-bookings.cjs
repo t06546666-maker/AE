@@ -71,7 +71,12 @@ function createMemoryFirestore() {
       const tx = {
         async get(ref) { return ref.get(); },
         set(ref, val, opts) { ops.push({ op: 'set', path: ref.path, val: structuredClone(val), opts }); },
-        update(ref, val) { ops.push({ op: 'update', path: ref.path, val: structuredClone(val) }); },
+        update(ref, val) {
+          for (const [k, v] of Object.entries(val || {})) {
+            if (v === undefined) throw new Error(`Update() requires either a single JavaScript object or an alternating list of field/value pairs (undefined "${k}")`);
+          }
+          ops.push({ op: 'update', path: ref.path, val: structuredClone(val) });
+        },
       };
       const res = await fn(tx);
       for (const item of ops) {
@@ -381,6 +386,14 @@ function createMemorySupabase() {
     },
   });
   assert.equal(rejectCustom.statusCode, 400);
+
+  // 16. Merchant rejects (cancels) an active booking without a reason -> no Firestore undefined update error & slot reopens
+  const merchantReject = await invoke('PATCH /api/merchant/salon/bookings/:id/status', {
+    params: { id: lateBook.payload.booking.id },
+    body: { action: 'cancel' },
+  });
+  assert.equal(merchantReject.statusCode, 200);
+  assert.equal(merchantReject.payload.booking.status, 'cancelled');
 
   console.log('PASS: Salon category booking, required phone on direct calls, break tap-to-block/unblock, 25m custom intervals, merchant-controlled menu, reschedule, points billing & cancel cutoff');
 })().catch((e) => {
