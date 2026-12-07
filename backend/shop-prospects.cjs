@@ -28,7 +28,12 @@ function registerShopProspects(app,{auth,database}){
    if(req.query.from){const start=new Date(String(req.query.from)+'T00:00:00+05:30');if(!Number.isFinite(start.getTime()))return res.status(400).json({error:'Invalid date filter.'});rows=rows.filter(row=>new Date(row.created_at)>=start);}
    if(req.query.to){const end=new Date(String(req.query.to)+'T23:59:59.999+05:30');if(!Number.isFinite(end.getTime()))return res.status(400).json({error:'Invalid date filter.'});rows=rows.filter(row=>new Date(row.created_at)<=end);}
    rows.sort((a,b)=>b.updated_at.localeCompare(a.updated_at));
-   const total=rows.length;return res.json({visits:rows.slice(0,500),total,managers});
+   const total=rows.length;
+   const daily=new Map();
+   for(const row of rows){const date=new Date(new Date(row.created_at).getTime()+19800000).toISOString().slice(0,10);const day=daily.get(date)||{date,visits:0,onboarded:0,interested:0,follow_up:0};day.visits++;if(['onboarded','interested','follow_up'].includes(row.status))day[row.status]++;daily.set(date,day);}
+   const dailyCounts=[...daily.values()].sort((a,b)=>b.date.localeCompare(a.date));
+   const summary={visits:total,onboarded:rows.filter(r=>r.status==='onboarded').length,interested:rows.filter(r=>r.status==='interested').length,follow_up:rows.filter(r=>r.status==='follow_up').length};
+   return res.json({visits:rows.slice(0,500),total,managers,dailyCounts,summary});
   }catch{return res.status(503).json({error:'Shop visit tracking could not load. Please retry.'});}
  });
  app.get('/api/shop-visit-tracking/:id/history',auth,permitted,async(req,res)=>{
