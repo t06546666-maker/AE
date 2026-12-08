@@ -13,10 +13,12 @@ function registerDigitalMarketing(app, { auth, database, bcrypt }) {
   // 1. List Digital Marketing & Sales staff
   app.get('/api/digital-marketing/staff', auth, async (req, res) => {
     try {
+      const empty = { docs: [] };
+      const uCol = await usersCol();
       const [dmSnap, salesSnap, linkedSnap] = await Promise.all([
-        (await usersCol()).where('role', '==', 'digital_marketing').get(),
-        (await usersCol()).where('role', '==', 'sales').get(),
-        (await usersCol()).where('digitalMarketingCategory', 'in', ['digital_marketing', 'sales']).get(),
+        uCol.where('role', '==', 'digital_marketing').get().catch(() => empty),
+        uCol.where('role', '==', 'sales').get().catch(() => empty),
+        uCol.where('digitalMarketingCategory', 'in', ['digital_marketing', 'sales']).get().catch(() => empty),
       ]);
       const byId = new Map();
       [...dmSnap.docs, ...salesSnap.docs, ...linkedSnap.docs].forEach((d) => {
