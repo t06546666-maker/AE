@@ -94,6 +94,9 @@ const FieldManager = lazy(() => import('./pages/FieldManager').then(m => ({ defa
 const FieldManagers = lazy(() => import('./pages/FieldManagers').then(m => ({ default: m.FieldManagers })));
 const ManagerShopTracking = lazy(() => import('./pages/ManagerShopTracking').then(m=>({default:m.ManagerShopTracking})));
 const FieldMerchantVisit = lazy(() => import('./pages/FieldMerchantVisit').then(m => ({ default: m.FieldMerchantVisit })));
+const DigitalMarketingWorkspace = lazy(() => import('./pages/DigitalMarketingWorkspace').then(m => ({ default: m.DigitalMarketingWorkspace })));
+const AdminDigitalMarketing = lazy(() => import('./pages/AdminDigitalMarketing').then(m => ({ default: m.AdminDigitalMarketing })));
+const SalesPosterRequests = lazy(() => import('./pages/SalesPosterRequests').then(m => ({ default: m.SalesPosterRequests })));
 
 class PageErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
   state = { error: null as Error | null };
@@ -536,6 +539,9 @@ export function App() {
           <Route path="/field-managers" element={<RoleRoute user={user} role="admin"><FieldManagers /></RoleRoute>} />
           <Route path="/admin/shop-visit-tracking" element={<RoleRoute user={user} role="admin"><Navigate to="/field-managers" replace /></RoleRoute>} />
           <Route path="/field-managers/:id/shop-tracking" element={<RoleRoute user={user} role="admin"><ManagerShopTracking /></RoleRoute>} />
+          <Route path="/digital-marketing" element={<DigitalMarketingWorkspace user={user} />} />
+          <Route path="/admin/digital-marketing" element={<RoleRoute user={user} role="admin"><AdminDigitalMarketing /></RoleRoute>} />
+          <Route path="/sales/posters" element={<SalesPosterRequests />} />
           <Route path="*" element={<Navigate to="/dashboard" replace />} />
         </Routes></Suspense>
       </PageErrorBoundary>

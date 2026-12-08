@@ -1,0 +1,205 @@
+/**
+ * Digital Marketing & Poster Workflow API (Server-Only)
+ * Connects Sales / Field Managers, Digital Marketers, Merchants, and Super Admin.
+ */
+
+const crypto = require('crypto');
+
+function registerDigitalMarketing(app, { auth, db, bcrypt }) {
+  const col = () => db.collection('poster_requests');
+  const usersCol = () => db.collection('users');
+
+  // 1. List Digital Marketing staff
+  app.get('/api/digital-marketing/staff', auth, async (req, res) => {
+    try {
+      const snap = await usersCol().where('role', '==', 'digital_marketing').get();
+      const staff = snap.docs.map((d) => {
+        const u = d.data() || {};
+        return {
+          id: d.id,
+          name: u.name || u.displayName || 'Digital Marketer',
+          email: u.email || '',
+          phone: u.phone || '',
+          role: u.role,
+          active: u.active !== false,
+          createdAt: u.createdAt || null,
+        };
+      });
+      res.json({ ok: true, staff });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  // 2. Admin adds a Digital Marketing staff member
+  app.post('/api/digital-marketing/staff', auth, async (req, res) => {
+    try {
+      if (req.user?.role !== 'admin') {
+        return res.status(403).json({ ok: false, error: 'Admin access required' });
+      }
+      const { name, email, phone, password } = req.body || {};
+      if (!name || !email || !password) {
+        return res.status(400).json({ ok: false, error: 'Name, email, and password are required' });
+      }
+      const normalizedEmail = String(email).trim().toLowerCase();
+      const existing = await usersCol().where('email', '==', normalizedEmail).limit(1).get();
+      if (!existing.empty) {
+        return res.status(409).json({ ok: false, error: 'A user with this email already exists' });
+      }
+      const passwordHash = bcrypt ? await bcrypt.hash(String(password), 10) : String(password);
+      const docRef = usersCol().doc();
+      const now = new Date().toISOString();
+      const userDoc = {
+        name: String(name).trim(),
+        email: normalizedEmail,
+        phone: phone ? String(phone).trim() : '',
+        password: passwordHash,
+        role: 'digital_marketing',
+        active: true,
+        createdAt: now,
+        updatedAt: now,
+      };
+      await docRef.set(userDoc);
+      res.status(201).json({
+        ok: true,
+        staff: { id: docRef.id, name: userDoc.name, email: userDoc.email, phone: userDoc.phone, role: userDoc.role, active: true, createdAt: now },
+      });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  // 3. List poster requests (role-aware)
+  app.get('/api/digital-marketing/requests', auth, async (req, res) => {
+    try {
+      const snap = await col().orderBy('createdAt', 'desc').limit(200).get();
+      let items = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      const role = req.user?.role;
+      const uid = req.user?.id || req.user?.uid;
+
+      if (role === 'digital_marketing') {
+        items = items.filter((r) => !r.assignedToUid || r.assignedToUid === uid || r.source === 'merchant');
+      } else if (role === 'merchant') {
+        items = items.filter((r) => r.createdByUid === uid || r.status === 'approved');
+      } else if (role !== 'admin') {
+        items = items.filter((r) => r.createdByUid === uid);
+      }
+
+      res.json({ ok: true, requests: items });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  // 4. Create a poster request (Sales / Admin / Merchant)
+  app.post('/api/digital-marketing/requests', auth, async (req, res) => {
+    try {
+      const { title, category, platforms, details, deadline, referenceImageUrl, assignedToUid, assignedToName } = req.body || {};
+      if (!title) {
+        return res.status(400).json({ ok: false, error: 'Campaign title is required' });
+      }
+      const now = new Date().toISOString();
+      const id = `PR-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+      const role = req.user?.role || 'sales';
+      const source = role === 'admin' ? 'admin' : role === 'merchant' ? 'merchant' : 'sales';
+      const doc = {
+        id,
+        title: String(title).trim(),
+        category: category || 'Offer',
+        platforms: Array.isArray(platforms) && platforms.length ? platforms : ['Instagram', 'WhatsApp'],
+        details: details ? String(details).trim() : '',
+        deadline: deadline || '',
+        referenceImageUrl: referenceImageUrl || '',
+        source,
+        createdByUid: req.user?.id || req.user?.uid || '',
+        createdByName: req.user?.name || req.user?.email || 'Team Member',
+        createdByRole: role,
+        assignedToUid: assignedToUid || '',
+        assignedToName: assignedToName || '',
+        finalPosterUrl: '',
+        caption: '',
+        marketerNotes: '',
+        status: assignedToUid ? 'assigned' : 'pending',
+        adminFeedback: '',
+        reviewedBy: '',
+        reviewedAt: null,
+        createdAt: now,
+        updatedAt: now,
+      };
+      await col().doc(id).set(doc);
+      res.status(201).json({ ok: true, request: doc });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  // 5. Admin assigns project to Digital Marketer
+  app.patch('/api/digital-marketing/requests/:id/assign', auth, async (req, res) => {
+    try {
+      if (req.user?.role !== 'admin') {
+        return res.status(403).json({ ok: false, error: 'Admin access required' });
+      }
+      const { assignedToUid, assignedToName } = req.body || {};
+      if (!assignedToUid) {
+        return res.status(400).json({ ok: false, error: 'assignedToUid is required' });
+      }
+      const now = new Date().toISOString();
+      await col().doc(req.params.id).update({
+        assignedToUid,
+        assignedToName: assignedToName || 'Digital Marketer',
+        status: 'assigned',
+        updatedAt: now,
+      });
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  // 6. Digital Marketer delivers final poster for Admin review
+  app.patch('/api/digital-marketing/requests/:id/deliver', auth, async (req, res) => {
+    try {
+      const { finalPosterUrl, caption, marketerNotes } = req.body || {};
+      if (!finalPosterUrl) {
+        return res.status(400).json({ ok: false, error: 'Final poster image is required' });
+      }
+      const now = new Date().toISOString();
+      await col().doc(req.params.id).update({
+        finalPosterUrl,
+        caption: caption ? String(caption).trim() : '',
+        marketerNotes: marketerNotes ? String(marketerNotes).trim() : '',
+        status: 'admin_review',
+        updatedAt: now,
+      });
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  // 7. Admin reviews poster (Approve or Request Revision)
+  app.patch('/api/digital-marketing/requests/:id/review', auth, async (req, res) => {
+    try {
+      if (req.user?.role !== 'admin') {
+        return res.status(403).json({ ok: false, error: 'Admin access required' });
+      }
+      const { decision, adminFeedback } = req.body || {};
+      if (!['approved', 'revision_needed'].includes(decision)) {
+        return res.status(400).json({ ok: false, error: 'decision must be approved or revision_needed' });
+      }
+      const now = new Date().toISOString();
+      await col().doc(req.params.id).update({
+        status: decision,
+        adminFeedback: adminFeedback ? String(adminFeedback).trim() : '',
+        reviewedBy: req.user?.name || req.user?.email || 'Admin',
+        reviewedAt: now,
+        updatedAt: now,
+      });
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+}
+
+module.exports = { registerDigitalMarketing };

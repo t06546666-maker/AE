@@ -1,0 +1,197 @@
+import React, { useEffect, useState } from 'react';
+import { Send, Image as ImageIcon } from 'lucide-react';
+import { apiFetch } from '../api';
+
+interface PosterRequest {
+  id: string;
+  title: string;
+  category: string;
+  platforms: string[];
+  details: string;
+  deadline: string;
+  referenceImageUrl?: string;
+  finalPosterUrl?: string;
+  status: string;
+  createdAt: string;
+}
+
+export const SalesPosterRequests: React.FC = () => {
+  const [requests, setRequests] = useState<PosterRequest[]>([]);
+  const [title, setTitle] = useState('');
+  const [category, setCategory] = useState('Offer');
+  const [platforms, setPlatforms] = useState<string[]>(['Instagram', 'WhatsApp']);
+  const [details, setDetails] = useState('');
+  const [deadline, setDeadline] = useState('');
+  const [referenceImageUrl, setReferenceImageUrl] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  const load = async () => {
+    try {
+      const res = await apiFetch<{ requests: PosterRequest[] }>('/digital-marketing/requests');
+      setRequests(res.requests || []);
+    } catch {
+      setRequests([]);
+    }
+  };
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  const togglePlatform = (p: string) => {
+    setPlatforms((prev) => (prev.includes(p) ? prev.filter((x) => x !== p) : [...prev, p]));
+  };
+
+  const handleFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => setReferenceImageUrl(String(reader.result || ''));
+    reader.readAsDataURL(file);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!title) return;
+    setSubmitting(true);
+    try {
+      await apiFetch('/digital-marketing/requests', {
+        method: 'POST',
+        body: JSON.stringify({
+          title,
+          category,
+          platforms,
+          details,
+          deadline,
+          referenceImageUrl,
+        }),
+      });
+      setTitle('');
+      setDetails('');
+      setDeadline('');
+      setReferenceImageUrl('');
+      await load();
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="p-6 max-w-6xl mx-auto space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold text-slate-900">Sales Poster Requests & Asset Upload</h1>
+        <p className="text-sm text-slate-500">Upload reference images and poster details for Digital Marketing & Admin review.</p>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <form onSubmit={handleSubmit} className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+          <h2 className="font-bold text-slate-900">Upload Poster Brief</h2>
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">Campaign Title *</label>
+            <input
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              required
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+              placeholder="e.g. Diwali Mega Offer"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">Category</label>
+            <select
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+            >
+              <option>Offer</option>
+              <option>Festival</option>
+              <option>Merchant Promo</option>
+              <option>Event</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">Platforms</label>
+            <div className="flex gap-2 flex-wrap">
+              {['Instagram', 'WhatsApp', 'Facebook'].map((p) => (
+                <button
+                  type="button"
+                  key={p}
+                  onClick={() => togglePlatform(p)}
+                  className={`px-3 py-1 rounded-full text-xs font-semibold border ${
+                    platforms.includes(p) ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-600 border-slate-200'
+                  }`}
+                >
+                  {p}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">Reference Image</label>
+            <input type="file" accept="image/*" onChange={handleFile} className="text-xs" />
+            {referenceImageUrl && <img src={referenceImageUrl} alt="Ref" className="mt-2 max-h-28 rounded-xl border" />}
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">Poster Copy & Details</label>
+            <textarea
+              value={details}
+              onChange={(e) => setDetails(e.target.value)}
+              rows={3}
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+              placeholder="Text to include, offer %, shop name..."
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">Deadline</label>
+            <input
+              type="date"
+              value={deadline}
+              onChange={(e) => setDeadline(e.target.value)}
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={submitting}
+            className="w-full py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700 flex items-center justify-center gap-2"
+          >
+            <Send className="w-4 h-4" />
+            {submitting ? 'Submitting...' : 'Submit to Digital Marketing'}
+          </button>
+        </form>
+
+        <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-100 font-bold text-slate-900">Submitted Requests</div>
+          <div className="divide-y divide-slate-100">
+            {requests.length === 0 ? (
+              <div className="p-8 text-center text-sm text-slate-400">No poster requests submitted yet.</div>
+            ) : (
+              requests.map((r) => (
+                <div key={r.id} className="p-4 flex items-center justify-between gap-4">
+                  <div className="flex items-center gap-3">
+                    {r.finalPosterUrl || r.referenceImageUrl ? (
+                      <img src={r.finalPosterUrl || r.referenceImageUrl} alt={r.title} className="w-12 h-12 rounded-xl object-cover border" />
+                    ) : (
+                      <div className="w-12 h-12 rounded-xl bg-slate-100 flex items-center justify-center text-slate-400">
+                        <ImageIcon className="w-5 h-5" />
+                      </div>
+                    )}
+                    <div>
+                      <div className="font-semibold text-sm text-slate-900">{r.title}</div>
+                      <div className="text-xs text-slate-500">{r.category} • {r.platforms?.join(', ')}</div>
+                    </div>
+                  </div>
+                  <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-slate-100 text-slate-700">
+                    {r.status.replace('_', ' ')}
+                  </span>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default SalesPosterRequests;

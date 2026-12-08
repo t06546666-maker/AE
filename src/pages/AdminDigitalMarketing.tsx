@@ -1,0 +1,490 @@
+import React, { useEffect, useState } from 'react';
+import { UserPlus, Send, CheckCircle2, RotateCcw, Eye, Users, FolderKanban, Image as ImageIcon } from 'lucide-react';
+import { apiFetch } from '../api';
+
+interface StaffMember {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  active: boolean;
+}
+
+interface PosterRequest {
+  id: string;
+  title: string;
+  category: string;
+  platforms: string[];
+  details: string;
+  deadline: string;
+  referenceImageUrl?: string;
+  source: string;
+  createdByName: string;
+  assignedToUid?: string;
+  assignedToName?: string;
+  finalPosterUrl?: string;
+  caption?: string;
+  marketerNotes?: string;
+  status: string;
+  adminFeedback?: string;
+  createdAt: string;
+}
+
+export const AdminDigitalMarketing: React.FC = () => {
+  const [tab, setTab] = useState<'assign' | 'review' | 'staff'>('assign');
+  const [staff, setStaff] = useState<StaffMember[]>([]);
+  const [requests, setRequests] = useState<PosterRequest[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  // Assign Project Form
+  const [title, setTitle] = useState('');
+  const [assignedToUid, setAssignedToUid] = useState('');
+  const [category, setCategory] = useState('Offer');
+  const [details, setDetails] = useState('');
+  const [deadline, setDeadline] = useState('');
+  const [referenceImageUrl, setReferenceImageUrl] = useState('');
+  const [savingProject, setSavingProject] = useState(false);
+
+  // Add Staff Modal
+  const [showAddStaff, setShowAddStaff] = useState(false);
+  const [staffName, setStaffName] = useState('');
+  const [staffEmail, setStaffEmail] = useState('');
+  const [staffPhone, setStaffPhone] = useState('');
+  const [staffPassword, setStaffPassword] = useState('');
+  const [savingStaff, setSavingStaff] = useState(false);
+
+  // Review Modal
+  const [reviewItem, setReviewItem] = useState<PosterRequest | null>(null);
+  const [feedback, setFeedback] = useState('');
+  const [reviewing, setReviewing] = useState(false);
+
+  const load = async () => {
+    setLoading(true);
+    try {
+      const [sRes, rRes] = await Promise.all([
+        apiFetch<{ staff: StaffMember[] }>('/digital-marketing/staff'),
+        apiFetch<{ requests: PosterRequest[] }>('/digital-marketing/requests'),
+      ]);
+      setStaff(sRes.staff || []);
+      setRequests(rRes.requests || []);
+    } catch {
+      // ignore
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  const handleRefFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => setReferenceImageUrl(String(reader.result || ''));
+    reader.readAsDataURL(file);
+  };
+
+  const handleCreateProject = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!title) return;
+    setSavingProject(true);
+    try {
+      const chosen = staff.find((s) => s.id === assignedToUid);
+      await apiFetch('/digital-marketing/requests', {
+        method: 'POST',
+        body: JSON.stringify({
+          title,
+          category,
+          details,
+          deadline,
+          referenceImageUrl,
+          assignedToUid: assignedToUid || '',
+          assignedToName: chosen?.name || '',
+        }),
+      });
+      setTitle('');
+      setDetails('');
+      setDeadline('');
+      setReferenceImageUrl('');
+      await load();
+    } finally {
+      setSavingProject(false);
+    }
+  };
+
+  const handleAddStaff = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!staffName || !staffEmail || !staffPassword) return;
+    setSavingStaff(true);
+    try {
+      await apiFetch('/digital-marketing/staff', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: staffName,
+          email: staffEmail,
+          phone: staffPhone,
+          password: staffPassword,
+        }),
+      });
+      setShowAddStaff(false);
+      setStaffName('');
+      setStaffEmail('');
+      setStaffPhone('');
+      setStaffPassword('');
+      await load();
+    } finally {
+      setSavingStaff(false);
+    }
+  };
+
+  const handleReview = async (decision: 'approved' | 'revision_needed') => {
+    if (!reviewItem) return;
+    setReviewing(true);
+    try {
+      await apiFetch(`/digital-marketing/requests/${reviewItem.id}/review`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          decision,
+          adminFeedback: feedback,
+        }),
+      });
+      setReviewItem(null);
+      setFeedback('');
+      await load();
+    } finally {
+      setReviewing(false);
+    }
+  };
+
+  const reviewQueue = requests.filter((r) => r.status === 'admin_review');
+
+  return (
+    <div className="p-6 max-w-7xl mx-auto space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900">Admin — Digital Marketing Management</h1>
+          <p className="text-sm text-slate-500">Add Digital Marketing staff, assign poster projects, and review final creatives.</p>
+        </div>
+        <button
+          onClick={() => setShowAddStaff(true)}
+          className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700 flex items-center gap-2"
+        >
+          <UserPlus className="w-4 h-4" />
+          Add Digital Marketing Staff
+        </button>
+      </div>
+
+      {/* Tabs */}
+      <div className="flex gap-2 border-b border-slate-200 pb-2">
+        <button
+          onClick={() => setTab('assign')}
+          className={`px-4 py-2 rounded-xl text-sm font-semibold flex items-center gap-2 ${
+            tab === 'assign' ? 'bg-indigo-50 text-indigo-700' : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <FolderKanban className="w-4 h-4" />
+          Assign Projects ({requests.length})
+        </button>
+        <button
+          onClick={() => setTab('review')}
+          className={`px-4 py-2 rounded-xl text-sm font-semibold flex items-center gap-2 ${
+            tab === 'review' ? 'bg-indigo-50 text-indigo-700' : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <Eye className="w-4 h-4" />
+          Poster Review Queue ({reviewQueue.length})
+        </button>
+        <button
+          onClick={() => setTab('staff')}
+          className={`px-4 py-2 rounded-xl text-sm font-semibold flex items-center gap-2 ${
+            tab === 'staff' ? 'bg-indigo-50 text-indigo-700' : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <Users className="w-4 h-4" />
+          Digital Marketing Staff ({staff.length})
+        </button>
+      </div>
+
+      {tab === 'assign' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <form onSubmit={handleCreateProject} className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+            <h2 className="font-bold text-slate-900">Assign Project / Poster Task</h2>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Project Title *</label>
+              <input
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                required
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                placeholder="e.g. Weekend Salon 30% Off Poster"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Assign to Marketer</label>
+                <select
+                  value={assignedToUid}
+                  onChange={(e) => setAssignedToUid(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                >
+                  <option value="">Unassigned (Open)</option>
+                  {staff.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Category</label>
+                <select
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                >
+                  <option>Offer</option>
+                  <option>Festival</option>
+                  <option>Merchant Promo</option>
+                  <option>Event</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Deadline</label>
+              <input
+                type="date"
+                value={deadline}
+                onChange={(e) => setDeadline(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Reference Image</label>
+              <input type="file" accept="image/*" onChange={handleRefFile} className="text-xs" />
+              {referenceImageUrl && <img src={referenceImageUrl} alt="Ref" className="mt-2 max-h-28 rounded-xl border" />}
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Instructions & Poster Details</label>
+              <textarea
+                value={details}
+                onChange={(e) => setDetails(e.target.value)}
+                rows={3}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                placeholder="Offer text, merchant name, colors, CTA..."
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={savingProject}
+              className="w-full py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700 flex items-center justify-center gap-2"
+            >
+              <Send className="w-4 h-4" />
+              {savingProject ? 'Assigning...' : 'Assign Project'}
+            </button>
+          </form>
+
+          <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-100 font-bold text-slate-900">Active & Submitted Projects</div>
+            {loading ? (
+              <div className="p-8 text-center text-sm text-slate-400">Loading...</div>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {requests.map((r) => (
+                  <div key={r.id} className="p-4 flex items-center justify-between gap-4">
+                    <div className="flex items-center gap-3">
+                      {r.finalPosterUrl || r.referenceImageUrl ? (
+                        <img src={r.finalPosterUrl || r.referenceImageUrl} alt={r.title} className="w-12 h-12 rounded-xl object-cover border" />
+                      ) : (
+                        <div className="w-12 h-12 rounded-xl bg-slate-100 flex items-center justify-center text-slate-400">
+                          <ImageIcon className="w-5 h-5" />
+                        </div>
+                      )}
+                      <div>
+                        <div className="font-semibold text-sm text-slate-900">{r.title}</div>
+                        <div className="text-xs text-slate-500">
+                          Assigned: {r.assignedToName || 'Open'} • Source: {r.source}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-slate-100 text-slate-700">
+                        {r.status.replace('_', ' ')}
+                      </span>
+                      <button
+                        onClick={() => {
+                          setReviewItem(r);
+                          setFeedback(r.adminFeedback || '');
+                        }}
+                        className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold hover:bg-slate-50"
+                      >
+                        View
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {tab === 'review' && (
+        <div className="bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100">
+          {reviewQueue.length === 0 ? (
+            <div className="p-8 text-center text-sm text-slate-400">No posters waiting for Admin review.</div>
+          ) : (
+            reviewQueue.map((r) => (
+              <div key={r.id} className="p-5 flex items-center justify-between gap-4">
+                <div className="flex items-center gap-4">
+                  {r.finalPosterUrl && <img src={r.finalPosterUrl} alt={r.title} className="w-16 h-16 rounded-xl object-cover border" />}
+                  <div>
+                    <div className="font-bold text-slate-900">{r.title}</div>
+                    <div className="text-xs text-slate-500">Submitted by {r.assignedToName || 'Digital Marketer'}</div>
+                  </div>
+                </div>
+                <button
+                  onClick={() => {
+                    setReviewItem(r);
+                    setFeedback('');
+                  }}
+                  className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700"
+                >
+                  Review Side-by-Side
+                </button>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
+      {tab === 'staff' && (
+        <div className="bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100">
+          {staff.length === 0 ? (
+            <div className="p-8 text-center text-sm text-slate-400">No Digital Marketing staff added yet.</div>
+          ) : (
+            staff.map((s) => (
+              <div key={s.id} className="p-4 flex items-center justify-between">
+                <div>
+                  <div className="font-semibold text-slate-900">{s.name}</div>
+                  <div className="text-xs text-slate-500">{s.email} {s.phone ? `• ${s.phone}` : ''}</div>
+                </div>
+                <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700">
+                  Digital Marketing
+                </span>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
+      {/* Add Staff Modal */}
+      {showAddStaff && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+          <form onSubmit={handleAddStaff} className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4">
+            <h2 className="text-lg font-bold text-slate-900">Add Digital Marketing Staff</h2>
+            <input
+              value={staffName}
+              onChange={(e) => setStaffName(e.target.value)}
+              required
+              placeholder="Full Name"
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+            />
+            <input
+              type="email"
+              value={staffEmail}
+              onChange={(e) => setStaffEmail(e.target.value)}
+              required
+              placeholder="Email Address"
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+            />
+            <input
+              value={staffPhone}
+              onChange={(e) => setStaffPhone(e.target.value)}
+              placeholder="Phone Number"
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+            />
+            <input
+              type="password"
+              value={staffPassword}
+              onChange={(e) => setStaffPassword(e.target.value)}
+              required
+              placeholder="Login Password"
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+            />
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setShowAddStaff(false)} className="px-4 py-2 rounded-xl border text-sm">
+                Cancel
+              </button>
+              <button type="submit" disabled={savingStaff} className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-sm font-semibold">
+                {savingStaff ? 'Creating...' : 'Create Staff'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Side-by-Side Review Modal */}
+      {reviewItem && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-3xl w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-bold text-slate-900">{reviewItem.title}</h2>
+              <button onClick={() => setReviewItem(null)} className="text-sm text-slate-400 hover:text-slate-600">
+                Close
+              </button>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="border rounded-xl p-3 space-y-2">
+                <div className="text-xs font-semibold text-slate-500 uppercase">Sales / Admin Brief</div>
+                <p className="text-sm text-slate-700">{reviewItem.details || 'No details'}</p>
+                {reviewItem.referenceImageUrl && (
+                  <img src={reviewItem.referenceImageUrl} alt="Reference" className="rounded-xl max-h-60 object-contain border" />
+                )}
+              </div>
+              <div className="border rounded-xl p-3 space-y-2">
+                <div className="text-xs font-semibold text-slate-500 uppercase">Digital Marketer Final Poster</div>
+                {reviewItem.finalPosterUrl ? (
+                  <img src={reviewItem.finalPosterUrl} alt="Final Poster" className="rounded-xl max-h-60 object-contain border" />
+                ) : (
+                  <div className="text-xs text-slate-400 py-8 text-center">Not uploaded yet</div>
+                )}
+                {reviewItem.caption && <p className="text-xs text-slate-600">Caption: {reviewItem.caption}</p>}
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Admin Feedback (for revision)</label>
+              <input
+                value={feedback}
+                onChange={(e) => setFeedback(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                placeholder="Optional feedback..."
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                onClick={() => handleReview('revision_needed')}
+                disabled={reviewing}
+                className="px-4 py-2 rounded-xl bg-amber-100 text-amber-800 text-sm font-semibold flex items-center gap-1.5"
+              >
+                <RotateCcw className="w-4 h-4" />
+                Request Revision
+              </button>
+              <button
+                onClick={() => handleReview('approved')}
+                disabled={reviewing}
+                className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-sm font-semibold flex items-center gap-1.5"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                Approve Poster
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default AdminDigitalMarketing;
