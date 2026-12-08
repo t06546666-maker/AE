@@ -154,7 +154,7 @@ export function CustomerBookings() {
                 {['pending', 'confirmed'].includes(b.status) && b.date >= today && (
                   <p className="text-[11px] font-semibold text-[#087a4b] flex items-center gap-1 bg-emerald-50 rounded-xl px-2.5 py-1.5">
                     <Bell size={12} className="shrink-0" />
-                    <span>{uiText('Alerts set: 1 hr, 30m, 15m & 5m before slot')}</span>
+                    <span>{uiText('Alerts set: 1 hr, 30m & 15m before slot')}</span>
                   </p>
                 )}
 

@@ -6,10 +6,10 @@ const eligibleSalonCategory = (name) =>
   /\b(saloo?n|beauty|parlou?r|barber|spa|grooming)\b/i.test(String(name || ''));
 
 const DEFAULT_SERVICES = [
-  { id: 'srv-haircut', name: 'Haircut & Styling', durationMins: 30, price: 150, active: true },
-  { id: 'srv-beard', name: 'Beard Trim & Shave', durationMins: 15, price: 80, active: true },
-  { id: 'srv-facial', name: 'Facial / Clean-up', durationMins: 45, price: 450, active: true },
-  { id: 'srv-spa', name: 'Hair Spa & Massage', durationMins: 60, price: 600, active: true },
+  { id: 'srv-haircut', name: 'Haircut & Styling', durationMins: 30, chairs: 2, price: 0, active: true },
+  { id: 'srv-beard', name: 'Beard Trim & Shave', durationMins: 15, chairs: 2, price: 0, active: true },
+  { id: 'srv-facial', name: 'Facial / Clean-up', durationMins: 45, chairs: 1, price: 0, active: true },
+  { id: 'srv-spa', name: 'Hair Spa & Massage', durationMins: 60, chairs: 1, price: 0, active: true },
 ];
 
 const DEFAULT_SETTINGS = {
@@ -117,11 +117,13 @@ function sanitizeSettings(raw) {
     .map((s, idx) => {
       const name = String(s?.name || '').trim().slice(0, 80);
       const duration = Number(s?.durationMins);
+      const chairsNum = Number(s?.chairs);
       const price = Number(s?.price);
       return {
         id: String(s?.id || `srv-${idx + 1}`).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40) || `srv-${idx + 1}`,
         name: name || `Service ${idx + 1}`,
         durationMins: Number.isInteger(duration) && duration >= 5 && duration <= 360 ? duration : 30,
+        chairs: Number.isInteger(chairsNum) && chairsNum >= 1 && chairsNum <= 20 ? chairsNum : capacity,
         price: Number.isFinite(price) && price >= 0 && price <= 100000 ? Math.round(price) : 0,
         active: s?.active !== false,
       };
@@ -174,7 +176,55 @@ function isBreakRangeOverlap(startMin, endMin, settings) {
   return startMin < bEnd && endMin > bStart;
 }
 
-function buildDaySlots({ date, settings, hours, usageMap = {}, blockedBreaks = {}, durationMins = settings.slotStepMins, now = new Date() }) {
+function serviceChairCapacity(service, settings) {
+  const c = Number(service?.chairs);
+  return Number.isInteger(c) && c >= 1 && c <= 20 ? c : Number(settings?.capacity || 2);
+}
+
+function bookingEntriesFromDocs(docs = []) {
+  const map = {};
+  for (const b of docs) {
+    if (!b || !['pending', 'confirmed'].includes(b.status)) continue;
+    const startMin = toMinutes(b.startTime);
+    const endMin = toMinutes(b.endTime) ?? (startMin !== null ? startMin + Number(b.totalDurationMins || 30) : null);
+    if (startMin === null || endMin === null) continue;
+    map[b.id] = {
+      startMin,
+      endMin,
+      serviceIds: Array.isArray(b.services) ? b.services.map((s) => String(s.id || '')) : [],
+    };
+  }
+  return map;
+}
+
+function countOverlappingForService({ activeBookings, startMin, endMin, serviceId }) {
+  let count = 0;
+  for (const entry of Object.values(activeBookings || {})) {
+    if (!entry) continue;
+    const bStart = Number(entry.startMin);
+    const bEnd = Number(entry.endMin);
+    if (!Number.isFinite(bStart) || !Number.isFinite(bEnd)) continue;
+    if (!(bStart < endMin && bEnd > startMin)) continue;
+    const sids = Array.isArray(entry.serviceIds) ? entry.serviceIds : [];
+    if (!serviceId || sids.length === 0 || sids.includes('custom') || sids.includes(serviceId)) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+function buildDaySlots({
+  date,
+  settings,
+  hours,
+  usageMap = {},
+  blockedBreaks = {},
+  activeBookings = null,
+  selectedServices = [],
+  durationMins = settings.slotStepMins,
+  alignToDuration = false,
+  now = new Date(),
+}) {
   const today = todayIST(now);
   const nowMin = nowMinutesIST(now);
   const isToday = date === today;
@@ -185,33 +235,79 @@ function buildDaySlots({ date, settings, hours, usageMap = {}, blockedBreaks = {
     return { isOffDay: true, slots };
   }
 
-  for (let t = hours.openMin; t + settings.slotStepMins <= hours.closeMin; t += settings.slotStepMins) {
+  const effectiveStep = alignToDuration ? Math.max(10, Math.min(360, Number(durationMins) || settings.slotStepMins)) : settings.slotStepMins;
+  const checkSpan = Math.max(alignToDuration ? effectiveStep : settings.slotStepMins, Number(durationMins) || settings.slotStepMins);
+  const serviceCap = selectedServices.length
+    ? Math.min(...selectedServices.map((s) => serviceChairCapacity(s, settings)))
+    : settings.capacity;
+
+  const schedBreakStart = settings.breakStart ? toMinutes(settings.breakStart) : null;
+  const schedBreakEnd = settings.breakEnd ? toMinutes(settings.breakEnd) : null;
+
+  let t = hours.openMin;
+  while (t + (alignToDuration ? checkSpan : settings.slotStepMins) <= hours.closeMin) {
     const time = fromMinutes(t);
-    const endCheckMin = t + Math.max(settings.slotStepMins, durationMins);
+    const endCheckMin = t + checkSpan;
     const customBreakLabel = blockedBreaks[time] || '';
-    const isBreak = Boolean(customBreakLabel) || isBreakRangeOverlap(t, t + settings.slotStepMins, settings);
+    const isBreak = Boolean(customBreakLabel) || isBreakRangeOverlap(t, t + (alignToDuration ? checkSpan : settings.slotStepMins), settings);
     const covered = coveredSlotKeys(t, durationMins, settings.slotStepMins);
-    const spansCustomBreak = covered.some(k => Boolean(blockedBreaks[k]));
+    const spansCustomBreak = covered.some((k) => {
+      if (blockedBreaks[k]) return true;
+      const km = toMinutes(k);
+      return km !== null && km >= t && km < endCheckMin && Boolean(blockedBreaks[k]);
+    }) || Object.keys(blockedBreaks).some((bk) => {
+      const bm = toMinutes(bk);
+      return bm !== null && bm >= t && bm < endCheckMin;
+    });
     const spansBreak = spansCustomBreak || isBreakRangeOverlap(t, endCheckMin, settings);
+
+    if (alignToDuration && schedBreakStart !== null && schedBreakEnd !== null && t < schedBreakEnd && endCheckMin > schedBreakStart && !spansCustomBreak) {
+      t = Math.max(t + effectiveStep, schedBreakEnd);
+      continue;
+    }
+
     const exceedsClose = endCheckMin > hours.closeMin;
     const isPast = (date < today) || (isToday && t <= nowMin);
 
-    let maxBookedInSpan = 0;
-    for (const k of covered) {
-      const cnt = Number(usageMap[k] || 0);
-      if (cnt > maxBookedInSpan) maxBookedInSpan = cnt;
+    let bookedAtStart = Number(usageMap[time] || 0);
+    let remainingForDuration = 0;
+
+    if (activeBookings && selectedServices.length > 0) {
+      let minRemaining = Infinity;
+      let maxBooked = 0;
+      for (const srv of selectedServices) {
+        const cap = serviceChairCapacity(srv, settings);
+        const used = countOverlappingForService({
+          activeBookings,
+          startMin: t,
+          endMin: endCheckMin,
+          serviceId: srv.id,
+        });
+        if (used > maxBooked) maxBooked = used;
+        minRemaining = Math.min(minRemaining, Math.max(0, cap - used));
+      }
+      bookedAtStart = maxBooked;
+      remainingForDuration = Number.isFinite(minRemaining) ? minRemaining : 0;
+    } else {
+      let maxBookedInSpan = 0;
+      for (const k of covered) {
+        const cnt = Number(usageMap[k] || 0);
+        if (cnt > maxBookedInSpan) maxBookedInSpan = cnt;
+      }
+      remainingForDuration = Math.max(0, settings.capacity - maxBookedInSpan);
     }
 
-    const bookedAtStart = Number(usageMap[time] || 0);
-    const remainingAtStart = Math.max(0, settings.capacity - bookedAtStart);
-    const remainingForDuration = Math.max(0, settings.capacity - maxBookedInSpan);
+    const remainingAtStart = Math.max(0, serviceCap - bookedAtStart);
+    const endTimeStr = fromMinutes(endCheckMin);
     const isAvailable = !isBreak && !spansBreak && !exceedsClose && !isPast && remainingForDuration > 0;
 
     slots.push({
       time,
+      endTime: endTimeStr,
       label: formatSlotLabel(time),
+      endLabel: formatSlotLabel(endTimeStr),
       bookedCount: bookedAtStart,
-      capacity: settings.capacity,
+      capacity: serviceCap,
       remaining: remainingAtStart,
       remainingForDuration,
       isBreak,
@@ -221,6 +317,8 @@ function buildDaySlots({ date, settings, hours, usageMap = {}, blockedBreaks = {
       exceedsClose,
       isAvailable,
     });
+
+    t += effectiveStep;
   }
   return { isOffDay: false, slots };
 }
@@ -242,10 +340,10 @@ function validateBookingWindow({ date, startTime, durationMins, settings, hours,
   const endMin = startMin + durationMins;
 
   if (startMin < hours.openMin || endMin > hours.closeMin) {
-    throw Object.assign(Error(`Slot must finish within salon hours (${hours.open} - ${hours.close}).`), { status: 400 });
+    throw Object.assign(Error(`Slot must finish within salon hours (${formatSlotLabel(hours.open)} - ${formatSlotLabel(hours.close)}).`), { status: 400 });
   }
   if (isBreakRangeOverlap(startMin, endMin, settings)) {
-    throw Object.assign(Error(`Selected time overlaps with salon break (${settings.breakStart} - ${settings.breakEnd}).`), { status: 400 });
+    throw Object.assign(Error(`Selected time overlaps with salon break (${formatSlotLabel(settings.breakStart)} - ${formatSlotLabel(settings.breakEnd)}).`), { status: 400 });
   }
   if (!allowPast && date === today && startMin <= nowMinutesIST(now)) {
     throw Object.assign(Error('Please choose an upcoming time slot.'), { status: 400 });
@@ -320,7 +418,7 @@ function registerSalonBookings(app, { auth, customerAuth, merchantRole, database
   }
 
   async function createLockedBooking({ db, shop, settings, hours, bookingPayload, allowPast = false }) {
-    const { date, startTime, durationMins, covered, endTime } = validateBookingWindow({
+    const { startMin, endMin, endTime, covered } = validateBookingWindow({
       date: bookingPayload.date,
       startTime: bookingPayload.startTime,
       durationMins: bookingPayload.totalDurationMins,
@@ -329,6 +427,8 @@ function registerSalonBookings(app, { auth, customerAuth, merchantRole, database
       allowPast,
       now: nowFn(),
     });
+    const date = bookingPayload.date;
+    const startTime = bookingPayload.startTime;
 
     const usageRef = db.collection('ae_salon_slot_usage').doc(`${shop.id}_${bookingPayload.date}`);
     const bookingId = crypto.randomUUID();
@@ -362,10 +462,13 @@ function registerSalonBookings(app, { auth, customerAuth, merchantRole, database
     };
 
     const bookingRef = db.collection('ae_salon_bookings').doc(bookingId);
+    const chosenServiceIds = (bookingPayload.services || []).map((s) => String(s.id || '')).filter(Boolean);
+
     await db.runTransaction(async tx => {
       const usageSnap = await tx.get(usageRef);
       const usageData = usageSnap.exists ? usageSnap.data() : {};
       const usage = { ...(usageData.slots || {}) };
+      const activeBookings = { ...(usageData.bookings || {}) };
       const blockedBreaks = usageData.blockedBreaks || {};
       for (const slotKey of covered) {
         if (blockedBreaks[slotKey]) {
@@ -374,16 +477,53 @@ function registerSalonBookings(app, { auth, customerAuth, merchantRole, database
             { status: 400 }
           );
         }
-        const current = Number(usage[slotKey] || 0);
-        if (current + 1 > settings.capacity) {
+      }
+      for (const bk of Object.keys(blockedBreaks)) {
+        const bm = toMinutes(bk);
+        if (bm !== null && bm >= startMin && bm < endMin) {
           throw Object.assign(
-            Error(`Slot ${formatSlotLabel(slotKey)} is already full (${current}/${settings.capacity}). Choose another open slot.`),
-            { status: 409 }
+            Error(`Slot ${formatSlotLabel(bk)} is blocked for a break (${blockedBreaks[bk]}).`),
+            { status: 400 }
           );
         }
-        usage[slotKey] = current + 1;
       }
-      tx.set(usageRef, { merchantId: shop.id, date: bookingPayload.date, slots: usage, updatedAt: nowIso }, { merge: true });
+
+      const catalogServices = (bookingPayload.services || []).filter((s) => s.id && s.id !== 'custom');
+      if (Object.keys(activeBookings).length > 0 && catalogServices.length > 0) {
+        for (const srv of catalogServices) {
+          const cap = serviceChairCapacity(srv, settings);
+          const cur = countOverlappingForService({ activeBookings, startMin, endMin, serviceId: srv.id });
+          if (cur + 1 > cap) {
+            throw Object.assign(
+              Error(`${srv.name} is full from ${formatSlotLabel(startTime)} to ${formatSlotLabel(endTime)} (${cur}/${cap} chairs). Choose another time.`),
+              { status: 409 }
+            );
+          }
+        }
+      } else {
+        for (const slotKey of covered) {
+          const maxCap = catalogServices.length
+            ? Math.min(...catalogServices.map((s) => serviceChairCapacity(s, settings)))
+            : settings.capacity;
+          const current = Number(usage[slotKey] || 0);
+          if (current + 1 > maxCap) {
+            throw Object.assign(
+              Error(`Slot ${formatSlotLabel(slotKey)} is already full (${current}/${maxCap}). Choose another open slot.`),
+              { status: 409 }
+            );
+          }
+        }
+      }
+
+      for (const slotKey of covered) {
+        usage[slotKey] = Number(usage[slotKey] || 0) + 1;
+      }
+      activeBookings[bookingId] = {
+        startMin,
+        endMin,
+        serviceIds: chosenServiceIds,
+      };
+      tx.set(usageRef, { merchantId: shop.id, date: bookingPayload.date, slots: usage, bookings: activeBookings, updatedAt: nowIso }, { merge: true });
       tx.set(bookingRef, record);
     });
 
@@ -402,16 +542,42 @@ function registerSalonBookings(app, { auth, customerAuth, merchantRole, database
     const hours = getMerchantHours(shop);
     const currentNow = nowFn();
     const date = isValidDateStr(req.query.date) ? String(req.query.date) : todayIST(currentNow);
-    const durationMins = Math.max(
-      settings.slotStepMins,
-      Math.min(360, Number(req.query.durationMins) || settings.slotStepMins)
-    );
+    const reqServiceIds = String(req.query.serviceIds || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const activeServices = settings.services.filter((s) => s.active);
+    const selectedServices = reqServiceIds.length
+      ? activeServices.filter((s) => reqServiceIds.includes(s.id))
+      : [];
+    const durationMins = selectedServices.length
+      ? selectedServices.reduce((sum, s) => sum + Number(s.durationMins || 30), 0)
+      : Math.max(
+          5,
+          Math.min(360, Number(req.query.durationMins) || settings.slotStepMins)
+        );
 
-    const usageSnap = await db.collection('ae_salon_slot_usage').doc(`${shop.id}_${date}`).get();
+    const [usageSnap, bookingsSnap] = await Promise.all([
+      db.collection('ae_salon_slot_usage').doc(`${shop.id}_${date}`).get(),
+      db.collection('ae_salon_bookings').where('merchantId', '==', shop.id).where('date', '==', date).limit(200).get(),
+    ]);
     const usageData = usageSnap.exists ? usageSnap.data() : {};
     const usageMap = usageData.slots || {};
     const blockedBreaks = usageData.blockedBreaks || {};
-    const day = buildDaySlots({ date, settings, hours, usageMap, blockedBreaks, durationMins, now: currentNow });
+    const dayBookingDocs = bookingsSnap.docs.map((d) => d.data());
+    const activeBookings = dayBookingDocs.length ? bookingEntriesFromDocs(dayBookingDocs) : (usageData.bookings || null);
+    const day = buildDaySlots({
+      date,
+      settings,
+      hours,
+      usageMap,
+      blockedBreaks,
+      activeBookings,
+      selectedServices,
+      durationMins,
+      alignToDuration: selectedServices.length > 0,
+      now: currentNow,
+    });
 
     res.json({
       merchant: {
@@ -472,7 +638,7 @@ function registerSalonBookings(app, { auth, customerAuth, merchantRole, database
         customerName: req.customer.name || 'AE Customer',
         customerPhone: req.customer.phone || '',
         source: 'app',
-        services: chosenServices.map(s => ({ id: s.id, name: s.name, durationMins: s.durationMins, price: s.price })),
+        services: chosenServices.map(s => ({ id: s.id, name: s.name, durationMins: s.durationMins, chairs: serviceChairCapacity(s, settings), price: s.price })),
         totalDurationMins,
         estimatedPrice,
         date,
@@ -535,12 +701,15 @@ function registerSalonBookings(app, { auth, customerAuth, merchantRole, database
 
       const usageRef = db.collection('ae_salon_slot_usage').doc(`${b.merchantId}_${b.date}`);
       const usageSnap = await tx.get(usageRef);
-      const usage = usageSnap.exists ? { ...(usageSnap.data().slots || {}) } : {};
+      const usageData = usageSnap.exists ? usageSnap.data() : {};
+      const usage = { ...(usageData.slots || {}) };
+      const activeBookings = { ...(usageData.bookings || {}) };
+      delete activeBookings[b.id];
       for (const slotKey of (b.coveredSlots || [b.startTime])) {
         usage[slotKey] = Math.max(0, Number(usage[slotKey] || 0) - 1);
       }
       const nowIso = currentNow.toISOString();
-      tx.set(usageRef, { slots: usage, updatedAt: nowIso }, { merge: true });
+      tx.set(usageRef, { slots: usage, bookings: activeBookings, updatedAt: nowIso }, { merge: true });
       tx.update(bookingRef, { status: 'cancelled', cancelledBy: 'customer', updatedAt: nowIso });
       return { ...b, status: 'cancelled' };
     });
@@ -723,12 +892,13 @@ function registerSalonBookings(app, { auth, customerAuth, merchantRole, database
       ? chosenServices.reduce((sum, s) => sum + Number(s.price || 0), 0)
       : Number(body.estimatedPrice || 0) || 0;
 
-    const servicesList = chosenServices.length
-      ? chosenServices.map(s => ({ id: s.id, name: s.name, durationMins: s.durationMins, price: s.price }))
+      const servicesList = chosenServices.length
+      ? chosenServices.map(s => ({ id: s.id, name: s.name, durationMins: s.durationMins, chairs: serviceChairCapacity(s, settings), price: s.price }))
       : [{
           id: 'custom',
           name: String(body.customService || 'Salon Appointment').trim().slice(0, 80),
           durationMins,
+          chairs: settings.capacity,
           price: estimatedPrice,
         }];
 
@@ -798,12 +968,15 @@ function registerSalonBookings(app, { auth, customerAuth, merchantRole, database
         if (!holdsSlots) throw Object.assign(Error('Only active bookings can be updated.'), { status: 400 });
         const usageRef = db.collection('ae_salon_slot_usage').doc(`${shop.id}_${b.date}`);
         const usageSnap = await tx.get(usageRef);
-        const usage = usageSnap.exists ? { ...(usageSnap.data().slots || {}) } : {};
+        const usageData = usageSnap.exists ? usageSnap.data() : {};
+        const usage = { ...(usageData.slots || {}) };
+        const activeBookings = { ...(usageData.bookings || {}) };
+        delete activeBookings[b.id];
         for (const k of (b.coveredSlots || [b.startTime])) {
           usage[k] = Math.max(0, Number(usage[k] || 0) - 1);
         }
         const nextStatus = action === 'cancel' ? 'cancelled' : 'no_show';
-        tx.set(usageRef, { slots: usage, updatedAt: nowIso }, { merge: true });
+        tx.set(usageRef, { slots: usage, bookings: activeBookings, updatedAt: nowIso }, { merge: true });
         const bookingUpdate = {
           status: nextStatus,
           updatedAt: nowIso,
@@ -832,14 +1005,18 @@ function registerSalonBookings(app, { auth, customerAuth, merchantRole, database
         const oldUsageRef = db.collection('ae_salon_slot_usage').doc(`${shop.id}_${b.date}`);
         const newUsageRef = newDate === b.date ? oldUsageRef : db.collection('ae_salon_slot_usage').doc(`${shop.id}_${newDate}`);
         const oldSnap = await tx.get(oldUsageRef);
-        const oldUsage = oldSnap.exists ? { ...(oldSnap.data().slots || {}) } : {};
+        const oldData = oldSnap.exists ? oldSnap.data() : {};
+        const oldUsage = { ...(oldData.slots || {}) };
+        const oldBookings = { ...(oldData.bookings || {}) };
+        delete oldBookings[b.id];
         for (const k of (b.coveredSlots || [b.startTime])) {
           oldUsage[k] = Math.max(0, Number(oldUsage[k] || 0) - 1);
         }
 
         const newSnap = newDate === b.date ? oldSnap : await tx.get(newUsageRef);
-        const newUsageData = newDate === b.date ? (oldSnap.exists ? oldSnap.data() : {}) : (newSnap.exists ? newSnap.data() : {});
+        const newUsageData = newDate === b.date ? oldData : (newSnap.exists ? newSnap.data() : {});
         const newUsage = newDate === b.date ? oldUsage : { ...(newUsageData.slots || {}) };
+        const newBookings = newDate === b.date ? oldBookings : { ...(newUsageData.bookings || {}) };
         const newBreaks = newUsageData.blockedBreaks || {};
         for (const k of win.covered) {
           if (newBreaks[k]) {
@@ -851,12 +1028,17 @@ function registerSalonBookings(app, { auth, customerAuth, merchantRole, database
           }
           newUsage[k] = cur + 1;
         }
+        newBookings[b.id] = {
+          startMin: win.startMin,
+          endMin: win.endMin,
+          serviceIds: Array.isArray(b.services) ? b.services.map((s) => String(s.id || '')) : [],
+        };
 
         if (newDate === b.date) {
-          tx.set(oldUsageRef, { slots: newUsage, updatedAt: nowIso }, { merge: true });
+          tx.set(oldUsageRef, { slots: newUsage, bookings: newBookings, updatedAt: nowIso }, { merge: true });
         } else {
-          tx.set(oldUsageRef, { slots: oldUsage, updatedAt: nowIso }, { merge: true });
-          tx.set(newUsageRef, { merchantId: shop.id, date: newDate, slots: newUsage, updatedAt: nowIso }, { merge: true });
+          tx.set(oldUsageRef, { slots: oldUsage, bookings: oldBookings, updatedAt: nowIso }, { merge: true });
+          tx.set(newUsageRef, { merchantId: shop.id, date: newDate, slots: newUsage, bookings: newBookings, updatedAt: nowIso }, { merge: true });
         }
 
         tx.update(bookingRef, {

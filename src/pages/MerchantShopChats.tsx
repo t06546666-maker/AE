@@ -355,7 +355,7 @@ export function MerchantShopChats() {
                       >
                         <div style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{m.message}</div>
                         <small style={{ display: 'block', marginTop: 4, fontSize: 10, opacity: 0.78, textAlign: mine ? 'right' : 'left' }}>
-                          {new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                          {new Date(m.createdAt).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' }).replace(/\b(am|pm)\b/gi, p => p.toUpperCase())}
                         </small>
                       </div>
                     </div>

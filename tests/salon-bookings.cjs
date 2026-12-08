@@ -402,6 +402,63 @@ function createMemorySupabase() {
   assert.equal(waSent[0].recipient, '919800000001');
   assert.equal(waSent[0].components[0].parameters.length, 6);
 
+  // 18. Per-service chair capacity + aligned slot grid (45m service with 1 chair vs 30m service with 2 chairs) + 12h break message
+  currentEpoch = Date.parse('2026-12-03T08:30:00+05:30');
+  const putServiceChairs = await invoke('PUT /api/merchant/salon/settings', {
+    body: {
+      capacity: 2,
+      slotStepMins: 30,
+      breakStart: '13:00',
+      breakEnd: '14:00',
+      offDays: [],
+      advanceDays: 14,
+      autoConfirm: true,
+      services: [
+        { id: 'haircut-2', name: 'Haircut', durationMins: 30, chairs: 2, active: true },
+        { id: 'facial-1', name: 'Bridal Facial', durationMins: 45, chairs: 1, active: true },
+      ],
+    },
+  });
+  assert.equal(putServiceChairs.statusCode, 200);
+
+  const facialAvail = await invoke('GET /api/customer/salons/:merchantId/availability', {
+    customer: cust1,
+    params: { merchantId: SALON_ID },
+    query: { date: '2026-12-03', durationMins: '45', serviceIds: 'facial-1' },
+  });
+  assert.deepEqual(
+    facialAvail.payload.slots.slice(0, 4).map((s) => `${s.label}-${s.endLabel}`),
+    ['9:00 AM-9:45 AM', '9:45 AM-10:30 AM', '10:30 AM-11:15 AM', '11:15 AM-12:00 PM']
+  );
+  // Resumes cleanly at 2:00 PM after 1:00 PM - 2:00 PM break
+  assert.ok(facialAvail.payload.slots.some((s) => s.label === '2:00 PM' && s.endLabel === '2:45 PM'));
+
+  const bookFacial = await invoke('POST /api/customer/salon-bookings', {
+    customer: cust1,
+    body: { merchantId: SALON_ID, serviceIds: ['facial-1'], date: '2026-12-03', startTime: '09:00' },
+  });
+  assert.equal(bookFacial.statusCode, 201);
+
+  // Second customer cannot book Facial at 9:00 AM (1/1 chair full), BUT can book Haircut (2/2 chairs free!)
+  const secondFacial = await invoke('POST /api/customer/salon-bookings', {
+    customer: cust2,
+    body: { merchantId: SALON_ID, serviceIds: ['facial-1'], date: '2026-12-03', startTime: '09:00' },
+  });
+  assert.equal(secondFacial.statusCode, 409);
+
+  const hairAt9 = await invoke('POST /api/customer/salon-bookings', {
+    customer: cust2,
+    body: { merchantId: SALON_ID, serviceIds: ['haircut-2'], date: '2026-12-03', startTime: '09:00' },
+  });
+  assert.equal(hairAt9.statusCode, 201);
+
+  const breakErr12h = await invoke('POST /api/customer/salon-bookings', {
+    customer: cust1,
+    body: { merchantId: SALON_ID, serviceIds: ['haircut-2'], date: '2026-12-03', startTime: '13:00' },
+  });
+  assert.equal(breakErr12h.statusCode, 400);
+  assert.ok(breakErr12h.payload.error.includes('1:00 PM - 2:00 PM'));
+
   console.log('PASS: Salon category booking, required phone on direct calls, break tap-to-block/unblock, 25m custom intervals, merchant-controlled menu, reschedule, points billing & cancel cutoff');
 })().catch((e) => {
   console.error(e);

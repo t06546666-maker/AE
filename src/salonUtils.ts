@@ -6,13 +6,16 @@ export type SalonService = {
   id: string;
   name: string;
   durationMins: number;
+  chairs?: number;
   price: number;
   active: boolean;
 };
 
 export type SalonSlot = {
   time: string;
+  endTime?: string;
   label: string;
+  endLabel?: string;
   bookedCount: number;
   capacity: number;
   remaining: number;

@@ -1,19 +1,19 @@
 require('dotenv').config();
-const express  = require('express');
-const cors     = require('cors');
-const axios    = require('axios');
-const QRCode   = require('qrcode');
-const fs       = require('fs');
-const path     = require('path');
-const os       = require('os');
-const crypto   = require('crypto');
-const ExcelJS  = require('exceljs');
+const express = require('express');
+const cors = require('cors');
+const axios = require('axios');
+const QRCode = require('qrcode');
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const crypto = require('crypto');
+const ExcelJS = require('exceljs');
 const PDFDocument = require('pdfkit');
-const multer   = require('multer');
+const multer = require('multer');
 const { Resend } = require('resend');
 const Razorpay = require('razorpay');
 const { createClient } = require('@supabase/supabase-js');
-const jwt      = require('jsonwebtoken');
+const jwt = require('jsonwebtoken');
 const dailyGreetings = require('./backend/daily-messages.json');
 const customerAds = require('./backend/customer-ads.json');
 const { registerAdBanners, getActiveBannersForAds, calculateDistance } = require('./backend/ad-banners.cjs');
@@ -30,7 +30,7 @@ const profileNotificationInbox = createProfileNotificationInbox(async () => {
   const { getFirestore } = await import('firebase-admin/firestore');
   return getFirestore();
 });
-const profilePushRegistry = require('./backend/profile-push-registry.cjs').createProfilePushRegistry(async()=>{await firebaseInitializationPromise;if(!firebaseInitialized)throw new Error('Firebase Admin is not configured');const {getFirestore}=await import('firebase-admin/firestore');return getFirestore();});
+const profilePushRegistry = require('./backend/profile-push-registry.cjs').createProfilePushRegistry(async () => { await firebaseInitializationPromise; if (!firebaseInitialized) throw new Error('Firebase Admin is not configured'); const { getFirestore } = await import('firebase-admin/firestore'); return getFirestore(); });
 const languagePacks = { en: require('./backend/locales/en.json'), ml: require('./backend/locales/ml.json') };
 let initializeApp;
 let cert;
@@ -41,22 +41,22 @@ let firebaseInitialized = false;
 let firebaseInitializationPromise;
 async function initializeFirebaseAdmin() {
   try {
-  ({ initializeApp, cert } = await import('firebase-admin/app'));
-  ({ getAuth } = await import('firebase-admin/auth'));
-  const serviceAccountPath = path.join(__dirname, 'firebase-service-account.json');
-  const serviceAccount = fs.existsSync(serviceAccountPath)
-    ? require(serviceAccountPath)
-    : process.env.FIREBASE_SERVICE_ACCOUNT_JSON
-      ? JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_JSON)
-      : null;
-  if (!serviceAccount) throw new Error('Firebase service account is not configured');
-  initializeApp({
-    credential: cert(serviceAccount)
-  });
-  firebaseInitialized = true;
-  console.log('Firebase Admin initialized successfully.');
+    ({ initializeApp, cert } = await import('firebase-admin/app'));
+    ({ getAuth } = await import('firebase-admin/auth'));
+    const serviceAccountPath = path.join(__dirname, 'firebase-service-account.json');
+    const serviceAccount = fs.existsSync(serviceAccountPath)
+      ? require(serviceAccountPath)
+      : process.env.FIREBASE_SERVICE_ACCOUNT_JSON
+        ? JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_JSON)
+        : null;
+    if (!serviceAccount) throw new Error('Firebase service account is not configured');
+    initializeApp({
+      credential: cert(serviceAccount)
+    });
+    firebaseInitialized = true;
+    console.log('Firebase Admin initialized successfully.');
   } catch (e) {
-  console.warn('Firebase Admin could not be initialized:', e.message);
+    console.warn('Firebase Admin could not be initialized:', e.message);
   }
 }
 firebaseInitializationPromise = initializeFirebaseAdmin();
@@ -117,7 +117,7 @@ async function sendPushNotification(token, title, body, data = {}, imageUrl = nu
         } catch (cleanErr) {
           console.warn('Could not auto-prune dead token:', cleanErr.message);
         }
-      })().catch(() => {});
+      })().catch(() => { });
     }
     return false;
   }
@@ -154,7 +154,7 @@ function verifyPassword(password, hash) {
 function generateCustomerPassword() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let pwd = '';
-  for(let i=0; i<6; i++) pwd += chars.charAt(crypto.randomInt(chars.length));
+  for (let i = 0; i < 6; i++) pwd += chars.charAt(crypto.randomInt(chars.length));
   return pwd;
 }
 // --------------------------------------
@@ -162,7 +162,7 @@ function generateCustomerPassword() {
 let vercelWaitUntil = null;
 try {
   ({ waitUntil: vercelWaitUntil } = require('@vercel/functions'));
-} catch {}
+} catch { }
 
 const app = express();
 // Capacitor Android WebViews use localhost/capacitor origins, not only the
@@ -220,27 +220,27 @@ app.use(express.static(webRoot, {
 }));
 
 // ── Clients ──
-const resend      = process.env.RESEND_API_KEY    ? new Resend(process.env.RESEND_API_KEY) : null;
-const razorpay    = (process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET)
+const resend = process.env.RESEND_API_KEY ? new Resend(process.env.RESEND_API_KEY) : null;
+const razorpay = (process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET)
   ? new Razorpay({ key_id: process.env.RAZORPAY_KEY_ID, key_secret: process.env.RAZORPAY_KEY_SECRET })
   : null;
-const WA_TOKEN    = process.env.WA_TOKEN;
+const WA_TOKEN = process.env.WA_TOKEN;
 const WA_PHONE_ID = process.env.WA_PHONE_ID;
 const WA_API_VERSION = process.env.WA_API_VERSION || 'v23.0';
-const WA_URL      = `https://graph.facebook.com/${WA_API_VERSION}/${WA_PHONE_ID}/messages`;
+const WA_URL = `https://graph.facebook.com/${WA_API_VERSION}/${WA_PHONE_ID}/messages`;
 const WA_VERIFY_TOKEN = process.env.WA_VERIFY_TOKEN;
 const WA_APP_SECRET = process.env.WA_APP_SECRET;
 const customerOnboardingTemplates = require('./backend/customer-onboarding-templates.cjs');
-const WA_REGISTRATION_TEMPLATE = customerOnboardingTemplates.welcomeTemplate(cleanText(process.env.WA_REGISTRATION_TEMPLATE || '',512));
-const WA_CUSTOMER_UPDATE_TEMPLATE = cleanText(process.env.WA_CUSTOMER_UPDATE_TEMPLATE || 'ae_customer_update',512);
-const WA_CUSTOMER_UPDATE_TEMPLATE_ID = cleanText(process.env.WA_CUSTOMER_UPDATE_TEMPLATE_ID || '',100);
-const WA_CUSTOMER_USAGE_TEMPLATE = cleanText(process.env.WA_CUSTOMER_USAGE_TEMPLATE ?? 'ae_use',512);
-const WA_CUSTOMER_INSTAGRAM_LINK = cleanText(process.env.WA_CUSTOMER_INSTAGRAM_LINK || customerOnboardingTemplates.INSTAGRAM_LINK,1000);
+const WA_REGISTRATION_TEMPLATE = customerOnboardingTemplates.welcomeTemplate(cleanText(process.env.WA_REGISTRATION_TEMPLATE || '', 512));
+const WA_CUSTOMER_UPDATE_TEMPLATE = cleanText(process.env.WA_CUSTOMER_UPDATE_TEMPLATE || 'ae_customer_update', 512);
+const WA_CUSTOMER_UPDATE_TEMPLATE_ID = cleanText(process.env.WA_CUSTOMER_UPDATE_TEMPLATE_ID || '', 100);
+const WA_CUSTOMER_USAGE_TEMPLATE = cleanText(process.env.WA_CUSTOMER_USAGE_TEMPLATE ?? 'ae_use', 512);
+const WA_CUSTOMER_INSTAGRAM_LINK = cleanText(process.env.WA_CUSTOMER_INSTAGRAM_LINK || customerOnboardingTemplates.INSTAGRAM_LINK, 1000);
 const WA_CUSTOMER_APP_LINK = cleanText(
   process.env.WA_CUSTOMER_APP_LINK || 'https://play.google.com/store/apps/details?id=com.affiliateae.app',
   1000,
 );
-const WA_TEMPORARY_TEMPLATE = customerOnboardingTemplates.temporaryTemplate(cleanText(process.env.WA_TEMPORARY_TEMPLATE || '',512));
+const WA_TEMPORARY_TEMPLATE = customerOnboardingTemplates.temporaryTemplate(cleanText(process.env.WA_TEMPORARY_TEMPLATE || '', 512));
 const WA_REWARD_TEMPLATE = process.env.WA_REWARD_TEMPLATE || 'reward_receipt';
 const WA_REDEEM_TEMPLATE = process.env.WA_REDEEM_TEMPLATE || 'redeem_receipt';
 const WA_MERCHANT_CREDENTIALS_TEMPLATE = cleanText(
@@ -285,11 +285,11 @@ const supabaseAuth = SUPABASE_URL && SUPABASE_ANON_KEY
   : null;
 const supabaseAdmin = SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY
   ? createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
-      auth: { persistSession: false, autoRefreshToken: false },
-    })
+    auth: { persistSession: false, autoRefreshToken: false },
+  })
   : null;
 
-const {LIVE_PUC_TEST_ID,isHiddenLiveMerchant,excludeHiddenLiveMerchant}=require('./backend/live-puc-test.cjs');
+const { LIVE_PUC_TEST_ID, isHiddenLiveMerchant, excludeHiddenLiveMerchant } = require('./backend/live-puc-test.cjs');
 const privatePucTests = require('./backend/private-puc-test.cjs').privatePucTest({
   database: checkoutBillDatabase, signingKey: SUPABASE_SERVICE_ROLE_KEY,
   rewards: getAdminRewardConfig, adminAuth: requireAuth, adminRole: requireRole('admin'),
@@ -372,17 +372,17 @@ async function requireAuth(req, res, next) {
 
   if (profile.role === 'merchant') {
     const shop = await supabaseAdmin.from('active_merchants').select('id').eq('id', profile.merchant_id).maybeSingle();
-    if (shop.error) return res.status(503).json({error:'Unable to check shop access. Please retry.'});
-    if (!shop.data) return res.status(403).json({error:'This merchant account has been removed.'});
+    if (shop.error) return res.status(503).json({ error: 'Unable to check shop access. Please retry.' });
+    if (!shop.data) return res.status(403).json({ error: 'This merchant account has been removed.' });
   }
 
   req.auth = { user, profile, token };
-  if (['staff','account_head'].includes(profile.role) && !/^\/api\/(expenses|accounts|auth|notifications|push)(\/|$)/.test(req.path) && req.path !== '/api/profile/preferences') {
-    return res.status(403).json({error:'Use your assigned staff portal.'});
+  if (['staff', 'account_head'].includes(profile.role) && !/^\/api\/(expenses|accounts|auth|notifications|push)(\/|$)/.test(req.path) && req.path !== '/api/profile/preferences') {
+    return res.status(403).json({ error: 'Use your assigned staff portal.' });
   }
   const passwordRoute = req.path === '/api/auth/change-password'
     || req.path === '/api/auth/me';
-  if (['merchant','staff','account_head','field_manager'].includes(profile.role) && profile.must_change_password && !passwordRoute) {
+  if (['merchant', 'staff', 'account_head', 'field_manager'].includes(profile.role) && profile.must_change_password && !passwordRoute) {
     return res.status(403).json({
       success: false,
       code: 'PASSWORD_CHANGE_REQUIRED',
@@ -436,13 +436,13 @@ async function requireCustomerAuth(req, res, next) {
   try {
     const payload = jwt.verify(token, CUSTOMER_JWT_SECRET);
     if (!payload.customerId || payload.purpose === 'refresh') return res.status(401).json({ success: false, error: 'Invalid token' });
-    
+
     const { data: customer, error } = await supabaseAdmin
       .from('customers')
       .select('*')
       .eq('id', payload.customerId)
       .single();
-      
+
     if (error || !customer) return res.status(401).json({ success: false, error: 'Customer not found' });
     req.customer = { ...customer, role: 'customer' };
     next();
@@ -503,7 +503,7 @@ async function getAdminRewardConfig() {
     { id: 'premium', name: 'Premium', monthly: 999, yearly: 9990, points: 75000, days: 30 },
   ];
   const plansStr = data?.find(r => r.key === 'subscription_plans')?.value;
-  if (plansStr) { try { const parsed = JSON.parse(plansStr); if (Array.isArray(parsed) && parsed.length) plans = parsed; } catch (_) {} }
+  if (plansStr) { try { const parsed = JSON.parse(plansStr); if (Array.isArray(parsed) && parsed.length) plans = parsed; } catch (_) { } }
   return {
     earnOptions: earn,
     redeemOptions: redeem,
@@ -521,7 +521,7 @@ async function pushToProfile(profileId, title, body, data = {}) {
   const { data: profile } = await supabaseAdmin.from('profiles').select('push_token,push_enabled').eq('id', profileId).maybeSingle();
   await saveAppNotification(profileId, title, body, data);
   let target;
-  try { target=await profilePushRegistry.get(profileId,profile||{}); }
+  try { target = await profilePushRegistry.get(profileId, profile || {}); }
   catch { console.warn('Firebase profile push lookup unavailable'); return false; }
   return target.push_enabled !== false && target.push_token
     ? sendPushNotification(target.push_token, title, body, data) : false;
@@ -542,7 +542,7 @@ async function pushToRole(role, title, body, data = {}) {
   await Promise.all((profiles || []).map(async (profile) => {
     await saveAppNotification(profile.id, title, body, data);
     let target;
-    try { target=await profilePushRegistry.get(profile.id,profile); }
+    try { target = await profilePushRegistry.get(profile.id, profile); }
     catch { console.warn('Firebase role push lookup unavailable'); return; }
     if (target.push_enabled !== false && target.push_token) await sendPushNotification(target.push_token, title, body, data);
   }));
@@ -556,16 +556,16 @@ async function pushToMerchant(merchantId, title, body, data = {}) {
     const inbox = saveAppNotification(profile.id, title, body, data).catch(() => console.warn('Merchant inbox save unavailable'));
     const delivery = (async () => {
       let target;
-      try { target=await profilePushRegistry.get(profile.id,profile); }
+      try { target = await profilePushRegistry.get(profile.id, profile); }
       catch { console.warn('Merchant Firebase push registration lookup unavailable'); return 'failed'; }
       if (target.push_enabled === false) return 'disabled';
       if (!target.push_token) return 'no_token';
       return await sendPushNotification(target.push_token, title, body, data) ? 'accepted' : 'failed';
     })();
-    const [outcome] = await Promise.all([delivery,inbox]);
+    const [outcome] = await Promise.all([delivery, inbox]);
     return outcome;
   }));
-  return { recipients: outcomes.length, accepted: outcomes.filter(value=>value==='accepted').length, disabled: outcomes.filter(value=>value==='disabled').length, missingToken: outcomes.filter(value=>value==='no_token').length, failed: outcomes.filter(value=>value==='failed').length };
+  return { recipients: outcomes.length, accepted: outcomes.filter(value => value === 'accepted').length, disabled: outcomes.filter(value => value === 'disabled').length, missingToken: outcomes.filter(value => value === 'no_token').length, failed: outcomes.filter(value => value === 'failed').length };
 }
 
 async function pushToCustomer(customerId, title, body, data = {}) {
@@ -618,17 +618,17 @@ async function saveCustomerPushTarget(customerId, updates) {
 async function getMerchantEarnRateWithCap(merchantId) {
   const settings = await getMerchantRewardSettings(merchantId);
   const earnRate = settings.earn_points_per_100;
-  
+
   // Calculate points issued this month
   const startOfMonth = new Date();
   startOfMonth.setDate(1);
-  startOfMonth.setHours(0,0,0,0);
-  
+  startOfMonth.setHours(0, 0, 0, 0);
+
   const { data, error } = await supabaseAdmin.from('orders')
     .select('reward_points')
     .eq('merchant_id', merchantId)
     .gte('created_at', startOfMonth.toISOString());
-    
+
   if (!error && data) {
     const totalIssued = data.reduce((sum, order) => sum + (order.reward_points || 0), 0);
     if (totalIssued >= 5000) {
@@ -674,7 +674,7 @@ async function processPurchase(params, idempotencyKey, redemption = null, forceA
       p_discount_value: redemption?.discountValue || 0, p_issue: true,
     });
     if (result.error) return result; // No non-atomic fallback once enabled.
-    await awardPurchaseCoupon(result.data.purchase,params.p_merchant_id);
+    await awardPurchaseCoupon(result.data.purchase, params.p_merchant_id);
     scheduleBackground(() => checkSalesTarget(params.p_merchant_id).catch(error => console.warn('Sales target check failed:', error.message)));
     return { data: [result.data.purchase], error: null, redemption: result.data.redemption };
   }
@@ -689,7 +689,7 @@ async function processPurchase(params, idempotencyKey, redemption = null, forceA
   )) {
     result = await supabaseAdmin.rpc('process_purchase', params);
   }
-  
+
   // -- AE Reward Engine Hook --
   if (!result.error && result.data && result.data.length > 0) {
     try {
@@ -698,7 +698,7 @@ async function processPurchase(params, idempotencyKey, redemption = null, forceA
       // Actually, reward points in existing system is a float (e.g., 1.50). 
       // 1 point = 1 INR = 100 paise.
       const rewardPaise = toPaise(orderData.points_earned);
-      
+
       const tx = {
         id: orderData.order_id,
         order_no: orderData.order_no,
@@ -715,14 +715,14 @@ async function processPurchase(params, idempotencyKey, redemption = null, forceA
     }
   }
   // -------------------------------------
-  if (!result.error && result.data?.length) await awardPurchaseCoupon(result.data[0],params.p_merchant_id);
-  if (!result.error && result.data?.length) scheduleBackground(() => checkSalesTarget(params.p_merchant_id).catch(error => console.warn('Sales target check failed:',error.message)));
+  if (!result.error && result.data?.length) await awardPurchaseCoupon(result.data[0], params.p_merchant_id);
+  if (!result.error && result.data?.length) scheduleBackground(() => checkSalesTarget(params.p_merchant_id).catch(error => console.warn('Sales target check failed:', error.message)));
   return result;
 }
 
-async function awardPurchaseCoupon(purchase,purchaseMerchantId) {
-  try { await require('./backend/shop-coupons.cjs').issueCoupon({database:checkoutBillDatabase,customerId:purchase.customer_id,orderId:purchase.order_id||purchase.id,purchaseMerchantId,push:pushToCustomer}); }
-  catch(error) { console.warn('Coupon issue failed; purchase remains completed:',error.message); }
+async function awardPurchaseCoupon(purchase, purchaseMerchantId) {
+  try { await require('./backend/shop-coupons.cjs').issueCoupon({ database: checkoutBillDatabase, customerId: purchase.customer_id, orderId: purchase.order_id || purchase.id, purchaseMerchantId, push: pushToCustomer }); }
+  catch (error) { console.warn('Coupon issue failed; purchase remains completed:', error.message); }
 }
 async function uploadQrMedia(payload) {
   const qrPath = path.join(os.tmpdir(), `ae-qr-${crypto.randomUUID()}.png`);
@@ -755,7 +755,7 @@ async function uploadQrMedia(payload) {
     const apiError = error.response?.data?.error;
     throw new Error(apiError?.error_data?.details || apiError?.message || error.message);
   } finally {
-    try { fs.unlinkSync(qrPath); } catch {}
+    try { fs.unlinkSync(qrPath); } catch { }
   }
 }
 
@@ -796,7 +796,7 @@ function getLocalBannerPath(offerId) {
       const data = JSON.parse(fs.readFileSync(OFFER_BANNERS_FILE, 'utf8') || '{}');
       return data[offerId] || null;
     }
-  } catch (_) {}
+  } catch (_) { }
   return null;
 }
 
@@ -812,7 +812,7 @@ function saveLocalBannerPath(offerId, bannerPath) {
       delete data[offerId];
     }
     fs.writeFileSync(OFFER_BANNERS_FILE, JSON.stringify(data, null, 2));
-  } catch (_) {}
+  } catch (_) { }
 }
 
 const { createReadCache } = require('./backend/read-cache.cjs');
@@ -842,7 +842,7 @@ async function readOfferBannerPath(offerId) {
         return bp;
       }
     }
-  } catch (_) {}
+  } catch (_) { }
   return null;
 }
 
@@ -863,7 +863,7 @@ async function setOfferBannerPath(offerId, bannerPath) {
         .delete()
         .eq('key', `offer_banner_${offerId}`);
     }
-  } catch (_) {}
+  } catch (_) { }
 }
 
 function offerImageMiddleware(req, res, next) {
@@ -950,7 +950,7 @@ async function deleteOfferStorageImage(pathOrUrl) {
   if (isCloudStorageUrl(pathOrUrl)) {
     await deleteFileFromCloudStorage(pathOrUrl);
   } else {
-    await supabaseAdmin.storage.from(OFFER_IMAGE_BUCKET).remove([pathOrUrl]).catch(() => {});
+    await supabaseAdmin.storage.from(OFFER_IMAGE_BUCKET).remove([pathOrUrl]).catch(() => { });
   }
 }
 
@@ -1096,15 +1096,15 @@ async function processOfferRecipient(recipientRow, mediaCache) {
       );
       mediaCache.set(recipientRow.campaign_id, mediaId);
     }
-    
+
     // Attempt to send a Push Notification
     try {
-        await pushToCustomer(
-          recipientRow.customer_id,
-          `New Offer from ${recipientRow.merchant_name || 'Store'}!`,
-          recipientRow.title || 'Tap to claim your exclusive offer.',
-          { url: '/customer/offers' }
-        );
+      await pushToCustomer(
+        recipientRow.customer_id,
+        `New Offer from ${recipientRow.merchant_name || 'Store'}!`,
+        recipientRow.title || 'Tap to claim your exclusive offer.',
+        { url: '/customer/offers' }
+      );
     } catch (e) {
       console.warn('Failed to send push notification:', e.message);
     }
@@ -1277,11 +1277,11 @@ async function sendRegistrationWhatsApp(purchase, logId) {
   const usesCurrentWelcomeTemplate = templateName === 'welcome';
   const isMalayalamWelcome = customerOnboardingTemplates.isMalayalamWelcome(templateName);
   const bodyParameters = isMalayalamWelcome
-    ? customerOnboardingTemplates.welcomeComponents(templateName,purchase.customer_name,WA_CUSTOMER_APP_LINK,WA_CUSTOMER_INSTAGRAM_LINK)[0].parameters
+    ? customerOnboardingTemplates.welcomeComponents(templateName, purchase.customer_name, WA_CUSTOMER_APP_LINK, WA_CUSTOMER_INSTAGRAM_LINK)[0].parameters
     : usesCurrentWelcomeTemplate
-    // The current Meta `welcome` template expects the customer's name and app link.
-    ? [{ type: 'text', text: purchase.customer_name }, { type: 'text', text: WA_CUSTOMER_APP_LINK }]
-    : [{ type: 'text', text: purchase.customer_name }, { type: 'text', text: purchase.merchant_name }, { type: 'text', text: purchase.customer_code }, { type: 'text', text: `${Number(purchase.reward_percentage)}%` }, { type: 'text', text: formatPoints(purchase.points_earned) }, { type: 'text', text: formatPoints(purchase.total_points) }];
+      // The current Meta `welcome` template expects the customer's name and app link.
+      ? [{ type: 'text', text: purchase.customer_name }, { type: 'text', text: WA_CUSTOMER_APP_LINK }]
+      : [{ type: 'text', text: purchase.customer_name }, { type: 'text', text: purchase.merchant_name }, { type: 'text', text: purchase.customer_code }, { type: 'text', text: `${Number(purchase.reward_percentage)}%` }, { type: 'text', text: formatPoints(purchase.points_earned) }, { type: 'text', text: formatPoints(purchase.total_points) }];
   const bodyComponent = {
     type: 'body',
     parameters: bodyParameters,
@@ -1306,7 +1306,7 @@ async function sendRegistrationWhatsApp(purchase, logId) {
         messageType: 'registration',
         logId,
         components: welcomeComponents,
-        ...(isMalayalamWelcome ? {languageCode:'en'} : {}),
+        ...(isMalayalamWelcome ? { languageCode: 'en' } : {}),
       });
     } else if (logId) {
       await supabaseAdmin.from('whatsapp_messages').update({
@@ -1319,11 +1319,11 @@ async function sendRegistrationWhatsApp(purchase, logId) {
     let passwordResult = null;
     if (WA_TEMPORARY_TEMPLATE && require('./backend/customer-signup-whatsapp.cjs').shouldSendTemporaryPassword(purchase)) {
       try {
-        const components=customerOnboardingTemplates.temporaryComponents(WA_TEMPORARY_TEMPLATE,purchase);
-        passwordResult=await sendWhatsAppTemplate({customerId:purchase.customer_id,orderId:purchase.order_id,recipient:purchase.customer_phone,templateName:WA_TEMPORARY_TEMPLATE,messageType:'registration_password',...(WA_TEMPORARY_TEMPLATE==='temporary_2'?{languageCode:'en'}:{}),components});
-      } catch { passwordResult={sent:false,error:'Temporary-password message does not match the generated credentials.'}; }
+        const components = customerOnboardingTemplates.temporaryComponents(WA_TEMPORARY_TEMPLATE, purchase);
+        passwordResult = await sendWhatsAppTemplate({ customerId: purchase.customer_id, orderId: purchase.order_id, recipient: purchase.customer_phone, templateName: WA_TEMPORARY_TEMPLATE, messageType: 'registration_password', ...(WA_TEMPORARY_TEMPLATE === 'temporary_2' ? { languageCode: 'en' } : {}), components });
+      } catch { passwordResult = { sent: false, error: 'Temporary-password message does not match the generated credentials.' }; }
     }
-    const usageResult = purchase.skip_welcome_message ? {sent:false,skipped:true} : await customerOnboardingTemplates.sendCustomerUsage(purchase,{sendTemplate:sendWhatsAppTemplate,appLink:WA_CUSTOMER_APP_LINK,instagramLink:WA_CUSTOMER_INSTAGRAM_LINK,usageTemplate:WA_CUSTOMER_USAGE_TEMPLATE});
+    const usageResult = purchase.skip_welcome_message ? { sent: false, skipped: true } : await customerOnboardingTemplates.sendCustomerUsage(purchase, { sendTemplate: sendWhatsAppTemplate, appLink: WA_CUSTOMER_APP_LINK, instagramLink: WA_CUSTOMER_INSTAGRAM_LINK, usageTemplate: WA_CUSTOMER_USAGE_TEMPLATE });
     return { ...welcomeResult, sent: welcomeResult.sent || Boolean(passwordResult?.sent), password: passwordResult, usage: usageResult };
   } catch (error) {
     {
@@ -1421,10 +1421,12 @@ async function sendMerchantWelcomeWhatsApp(merchant) {
     messageType: 'merchant_credentials',
     recipient: merchant.phone,
     templateName: WA_MERCHANT_WELCOME_TEMPLATE,
-    components: [{ type: 'body', parameters: [
-      { type: 'text', text: merchant.name },
-      { type: 'text', text: merchant.name },
-    ] }],
+    components: [{
+      type: 'body', parameters: [
+        { type: 'text', text: merchant.name },
+        { type: 'text', text: merchant.name },
+      ]
+    }],
   });
 }
 
@@ -1527,11 +1529,13 @@ function sendCustomerOrderList(recipient, body, button, rows) {
     body: { text: body.slice(0, 1024) },
     action: {
       button: button.slice(0, 20),
-      sections: [{ title: 'AE', rows: rows.slice(0, 10).map((row) => ({
-        id: row.id.slice(0, 200),
-        title: row.title.slice(0, 24),
-        description: cleanText(row.description, 72) || undefined,
-      })) }],
+      sections: [{
+        title: 'AE', rows: rows.slice(0, 10).map((row) => ({
+          id: row.id.slice(0, 200),
+          title: row.title.slice(0, 24),
+          description: cleanText(row.description, 72) || undefined,
+        }))
+      }],
     },
   });
 }
@@ -1774,7 +1778,7 @@ async function sendWelcomeEmail(purchase) {
 // --- AE Settlement Engine Modules ---
 // Merchants may see names in their authorised customer/transaction responses.
 // Authentication, ownership checks and phone-number masking remain unchanged.
-app.use(['/api/customers','/api/orders','/api/customer-orders','/api/merchant/loyal-customers','/api/checkouts','/api/redemptions'], requireAuth);
+app.use(['/api/customers', '/api/orders', '/api/customer-orders', '/api/merchant/loyal-customers', '/api/checkouts', '/api/redemptions'], requireAuth);
 app.use('/api/networks', requireAuth, networksRouter);
 app.use('/api/customers', requireAuth, (req, res, next) => {
   if (!['admin', 'merchant'].includes(req.auth.profile.role)) return res.status(403).json({ error: 'Customer data is restricted to Admin and Merchant roles' });
@@ -1798,7 +1802,7 @@ app.post('/api/auth/customer/forgot-password/request-otp', async (req, res) => {
 
   const otp = crypto.randomInt(100000, 1000000).toString();
   customerOtps.set(cleanPhone, { otp, expiresAt: Date.now() + 5 * 60 * 1000 });
-  
+
   const templateResult = await sendWhatsAppTemplate({
     recipient: cleanPhone,
     templateName: WA_OTP_TEMPLATE,
@@ -1816,8 +1820,8 @@ const fieldManagerRole = (req, res, next) => {
 };
 
 const attendanceDate = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-require('./backend/admin-attendance.cjs').registerAdminAttendance(app,{auth:requireAuth,adminRole:requireRole('admin'),db:supabaseAdmin,workDate:attendanceDate});
-require('./backend/merchant-route-catalog.cjs').register(app,{db:supabaseAdmin,auth:requireAuth,admin:requireRole('admin')});
+require('./backend/admin-attendance.cjs').registerAdminAttendance(app, { auth: requireAuth, adminRole: requireRole('admin'), db: supabaseAdmin, workDate: attendanceDate });
+require('./backend/merchant-route-catalog.cjs').register(app, { db: supabaseAdmin, auth: requireAuth, admin: requireRole('admin') });
 app.get('/api/field/route-plan', requireAuth, requireRole('field_manager'), async (req, res) => {
   const workDate = attendanceDate();
   const { data, error } = await supabaseAdmin.from('field_route_plans').select('route_name,work_date').eq('manager_id', req.auth.profile.id).eq('work_date', workDate).maybeSingle();
@@ -1826,24 +1830,24 @@ app.get('/api/field/route-plan', requireAuth, requireRole('field_manager'), asyn
 });
 app.put('/api/field/route-plan', requireAuth, requireRole('field_manager'), async (req, res) => {
   const route_name = cleanText(req.body.route_name, 80);
-  if (!(await require('./backend/merchant-route-catalog.cjs').validRoute(supabaseAdmin,route_name))) return res.status(400).json({ error: 'Select a valid merchant route.' });
+  if (!(await require('./backend/merchant-route-catalog.cjs').validRoute(supabaseAdmin, route_name))) return res.status(400).json({ error: 'Select a valid merchant route.' });
   const { data, error } = await supabaseAdmin.from('field_route_plans').upsert({ manager_id: req.auth.profile.id, work_date: attendanceDate(), route_name, selected_at: new Date().toISOString() }, { onConflict: 'manager_id,work_date' }).select('route_name,work_date').single();
   if (error) return res.status(503).json({ error: 'Could not save the route. Check route-planning database setup.' });
   res.json({ plan: data });
 });
-app.get('/api/field/location/status',requireAuth,requireRole('field_manager'),async(req,res)=>{
- res.json({active:false,trackingEnabled:false});
+app.get('/api/field/location/status', requireAuth, requireRole('field_manager'), async (req, res) => {
+  res.json({ active: false, trackingEnabled: false });
 });
-app.post('/api/field/location',requireAuth,requireRole('field_manager'),async(req,res)=>{
- res.status(410).json({error:'Continuous location sharing has been removed. Update AE to use attendance and visit check-ins.'});
+app.post('/api/field/location', requireAuth, requireRole('field_manager'), async (req, res) => {
+  res.status(410).json({ error: 'Continuous location sharing has been removed. Update AE to use attendance and visit check-ins.' });
 });
-app.post('/api/field/location/pause',requireAuth,requireRole('field_manager'),async(req,res)=>{
- const result=await supabaseAdmin.from('field_manager_locations').update({sharing:false}).eq('manager_id',req.auth.profile.id);
- if(result.error)return res.status(503).json({error:'Location sharing status unavailable.'});
- res.json({success:true});
+app.post('/api/field/location/pause', requireAuth, requireRole('field_manager'), async (req, res) => {
+  const result = await supabaseAdmin.from('field_manager_locations').update({ sharing: false }).eq('manager_id', req.auth.profile.id);
+  if (result.error) return res.status(503).json({ error: 'Location sharing status unavailable.' });
+  res.json({ success: true });
 });
-app.get('/api/admin/field-manager-locations',requireAuth,requireRole('admin'),async(req,res)=>{
- res.status(410).json({error:'Continuous location sharing has been removed. Open a Field Manager profile to view recorded attendance and visit check-ins.'});
+app.get('/api/admin/field-manager-locations', requireAuth, requireRole('admin'), async (req, res) => {
+  res.status(410).json({ error: 'Continuous location sharing has been removed. Open a Field Manager profile to view recorded attendance and visit check-ins.' });
 });
 app.get('/api/field/attendance', requireAuth, requireRole('field_manager'), async (req, res) => {
   const manager = req.auth.profile.id;
@@ -1876,7 +1880,7 @@ app.post('/api/field/attendance/end', requireAuth, requireRole('field_manager'),
 app.post('/api/field/work-requests', requireAuth, requireRole('field_manager'), async (req, res) => {
   const { kind, starts_at, ends_at } = req.body; const reason = cleanText(req.body.reason, 300);
   const start = Date.parse(starts_at); const end = Date.parse(ends_at);
-  if (!['leave','non_field'].includes(kind) || !reason || !Number.isFinite(start) || !Number.isFinite(end) || end <= start) return res.status(400).json({ error: 'Choose a reason and an end time after the start time.' });
+  if (!['leave', 'non_field'].includes(kind) || !reason || !Number.isFinite(start) || !Number.isFinite(end) || end <= start) return res.status(400).json({ error: 'Choose a reason and an end time after the start time.' });
   const { data, error } = await supabaseAdmin.from('field_work_requests').insert({ manager_id: req.auth.profile.id, kind, starts_at: new Date(start).toISOString(), ends_at: new Date(end).toISOString(), reason }).select('id,status').single();
   if (error) return res.status(503).json({ error: 'Could not submit request. Check database setup.' });
   res.status(201).json({ request: data });
@@ -1966,15 +1970,15 @@ app.post('/api/profile/legal', requireAuth, acceptLegal);
 
 app.get('/api/field/merchants', requireAuth, fieldManagerRole, async (_req, res) => {
   let selectQuery = 'id,merchant_code,name,email,phone,address,latitude,longitude,category_id,created_at,image_url,images,route_name,merchant_categories(name)';
-  let { data, error } = await supabaseAdmin.from('active_merchants').select(selectQuery).neq('id',LIVE_PUC_TEST_ID).order('name');
+  let { data, error } = await supabaseAdmin.from('active_merchants').select(selectQuery).neq('id', LIVE_PUC_TEST_ID).order('name');
   if (error?.message?.includes('route_name')) {
     selectQuery = selectQuery.replace(',route_name', '');
-    const retry = await supabaseAdmin.from('active_merchants').select(selectQuery).neq('id',LIVE_PUC_TEST_ID).order('name');
+    const retry = await supabaseAdmin.from('active_merchants').select(selectQuery).neq('id', LIVE_PUC_TEST_ID).order('name');
     data = retry.data; error = retry.error;
   }
   if (error && (error.message?.includes('image') || error.code === '42703')) {
     selectQuery = 'id,merchant_code,name,email,phone,address,latitude,longitude,category_id,created_at,merchant_categories(name)';
-    const retry = await supabaseAdmin.from('active_merchants').select(selectQuery).neq('id',LIVE_PUC_TEST_ID).order('name');
+    const retry = await supabaseAdmin.from('active_merchants').select(selectQuery).neq('id', LIVE_PUC_TEST_ID).order('name');
     data = retry.data;
     error = retry.error;
   }
@@ -2033,12 +2037,12 @@ app.post('/api/field/visits/:id/check-out', requireAuth, requireRole('field_mana
   const feedback = cleanText(req.body.feedback, 2000);
   const challenge = cleanText(req.body.challenge_status, 80) || null;
   const reportImage = req.body.report_image || null;
-  if (!['Merchant request','Usual route visit','Demo and monitoring','Other'].includes(reason)) return res.status(400).json({ error: 'Select a visit reason.' });
+  if (!['Merchant request', 'Usual route visit', 'Demo and monitoring', 'Other'].includes(reason)) return res.status(400).json({ error: 'Select a visit reason.' });
   if (!feedback) return res.status(400).json({ error: 'Merchant feedback is required.' });
-  if (challenge && !['Pending','Solved','Escalated to admin team','Follow-up required'].includes(challenge)) return res.status(400).json({ error: 'Select a valid challenge status.' });
+  if (challenge && !['Pending', 'Solved', 'Escalated to admin team', 'Follow-up required'].includes(challenge)) return res.status(400).json({ error: 'Select a valid challenge status.' });
   if (reportImage && (typeof reportImage !== 'string' || !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(reportImage) || reportImage.length > 60000 || reportImage.length < 100)) return res.status(400).json({ error: 'Invalid report image.' });
   if (challenge === 'Follow-up required' && !followUp) return res.status(400).json({ error: 'Enter a follow-up date.' });
-  if (!['Completed','Follow-up required','Merchant unavailable','Issue reported'].includes(outcome)) return res.status(400).json({ error: 'Select a visit outcome.' });
+  if (!['Completed', 'Follow-up required', 'Merchant unavailable', 'Issue reported'].includes(outcome)) return res.status(400).json({ error: 'Select a visit outcome.' });
   if (followUp && (!/^\d{4}-\d{2}-\d{2}$/.test(followUp) || !Number.isFinite(Date.parse(followUp)) || new Date(followUp).toISOString().slice(0, 10) !== followUp)) return res.status(400).json({ error: 'Enter a valid follow-up date.' });
   if (outcome === 'Follow-up required' && !followUp) return res.status(400).json({ error: 'A follow-up date is required for this outcome.' });
   const { data, error } = await supabaseAdmin.from('field_manager_visits').update({ status: 'completed', check_out_at: new Date().toISOString(), check_out_latitude: lat, check_out_longitude: lng, notes: cleanText(req.body.notes, 2000) || null, outcome, follow_up_date: followUp, problems: cleanText(req.body.problems, 2000) || null, feedback, reason, challenge_status: challenge, report_image: reportImage }).eq('id', req.params.id).eq('manager_id', req.auth.profile.id).eq('status', 'active').select('*, merchants(name,merchant_code)').maybeSingle();
@@ -2061,7 +2065,7 @@ app.post('/api/admin/field-visits/:id/force-close', requireAuth, requireRole('ad
 app.post('/api/field/visits/:id/update', requireAuth, requireRole('field_manager'), async (req, res) => {
   const { data: visit } = await supabaseAdmin.from('field_manager_visits').select('id,merchant_id').eq('id', req.params.id).eq('manager_id', req.auth.profile.id).maybeSingle();
   if (!visit) return res.status(404).json({ success: false, error: 'Visit not found' });
-  const allowed = ['name','email','phone','address','latitude','longitude','category','active','follow_up_date','notes'];
+  const allowed = ['name', 'email', 'phone', 'address', 'latitude', 'longitude', 'category', 'active', 'follow_up_date', 'notes'];
   const payload = Object.fromEntries(allowed.filter(key => Object.prototype.hasOwnProperty.call(req.body, key)).map(key => [key, req.body[key]]));
   const { data, error } = await supabaseAdmin.from('field_manager_merchant_updates').insert({ manager_id: req.auth.profile.id, merchant_id: visit.merchant_id, visit_id: visit.id, payload }).select('*').single();
   if (error) return res.status(500).json({ success: false, error: error.message });
@@ -2069,37 +2073,37 @@ app.post('/api/field/visits/:id/update', requireAuth, requireRole('field_manager
 });
 
 app.get('/api/field/merchants/:id/profile', requireAuth, requireRole('field_manager'), async (req, res) => {
-  if(isHiddenLiveMerchant(req.params.id))return res.status(404).json({error:'Merchant not found'});
+  if (isHiddenLiveMerchant(req.params.id)) return res.status(404).json({ error: 'Merchant not found' });
   const { data: merchant, error } = await supabaseAdmin.from('active_merchants').select('id,name,merchant_code,phone,email,address,latitude,longitude,category_id,image_url,opening_time,closing_time,merchant_categories(name)').eq('id', req.params.id).maybeSingle();
   if (error) return res.status(500).json({ error: error.message });
   if (!merchant) return res.status(404).json({ error: 'Merchant not found' });
   const activity = await supabaseAdmin.from('field_manager_activity').insert({ manager_id: req.auth.profile.id, merchant_id: merchant.id, action: 'merchant_profile_view' });
   res.json({ merchant, activityRecorded: !activity.error });
 });
-require('./backend/customer-audiences.cjs').registerCustomerAudiences(app,{auth:requireAuth,adminRole:requireRole('admin'),db:supabaseAdmin,database:checkoutBillDatabase});
-app.get('/api/admin/customers', requireAuth, requireRole('admin'), async (req,res) => {
-  const paging=paginationFromRequest(req,25,100);
-  const source=String(req.query.source||'all');
-  if(!['all','self','merchant','unknown'].includes(source))return res.status(400).json({error:'Invalid onboarding source'});
-  const from=String(req.query.from||''),to=String(req.query.to||'');
-  if((from&&!/^\d{4}-\d{2}-\d{2}$/.test(from))||(to&&!/^\d{4}-\d{2}-\d{2}$/.test(to))||(from&&to&&from>to))return res.status(400).json({error:'Invalid registration date range'});
-  let query=supabaseAdmin.from('customers').select('id,customer_code,name,phone,email,created_at,registration_source,merchant_id,reward_points',{count:'exact'}).order('created_at',{ascending:false});
-  const onboardingMerchantId=String(req.query.onboardingMerchantId||'');
-  if(onboardingMerchantId&&!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(onboardingMerchantId))return res.status(400).json({error:'Invalid merchant'});
-  if(onboardingMerchantId)query=query.eq('merchant_id',onboardingMerchantId).or('registration_source.is.null,registration_source.neq.self');
-  if(source==='unknown')query=query.is('registration_source',null);
-  else if(source!=='all')query=query.eq('registration_source',source);
-  if(from)query=query.gte('created_at',`${from}T00:00:00+05:30`);
-  if(to)query=query.lte('created_at',`${to}T23:59:59.999+05:30`);
-  if(paging.search) query=query.or(`name.ilike.%${paging.search}%,customer_code.ilike.%${paging.search}%,phone.ilike.%${paging.search}%`);
-  const result=await query.range(paging.from,paging.to);
-  if(result.error)return res.status(500).json({error:result.error.message});
+require('./backend/customer-audiences.cjs').registerCustomerAudiences(app, { auth: requireAuth, adminRole: requireRole('admin'), db: supabaseAdmin, database: checkoutBillDatabase });
+app.get('/api/admin/customers', requireAuth, requireRole('admin'), async (req, res) => {
+  const paging = paginationFromRequest(req, 25, 100);
+  const source = String(req.query.source || 'all');
+  if (!['all', 'self', 'merchant', 'unknown'].includes(source)) return res.status(400).json({ error: 'Invalid onboarding source' });
+  const from = String(req.query.from || ''), to = String(req.query.to || '');
+  if ((from && !/^\d{4}-\d{2}-\d{2}$/.test(from)) || (to && !/^\d{4}-\d{2}-\d{2}$/.test(to)) || (from && to && from > to)) return res.status(400).json({ error: 'Invalid registration date range' });
+  let query = supabaseAdmin.from('customers').select('id,customer_code,name,phone,email,created_at,registration_source,merchant_id,reward_points', { count: 'exact' }).order('created_at', { ascending: false });
+  const onboardingMerchantId = String(req.query.onboardingMerchantId || '');
+  if (onboardingMerchantId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(onboardingMerchantId)) return res.status(400).json({ error: 'Invalid merchant' });
+  if (onboardingMerchantId) query = query.eq('merchant_id', onboardingMerchantId).or('registration_source.is.null,registration_source.neq.self');
+  if (source === 'unknown') query = query.is('registration_source', null);
+  else if (source !== 'all') query = query.eq('registration_source', source);
+  if (from) query = query.gte('created_at', `${from}T00:00:00+05:30`);
+  if (to) query = query.lte('created_at', `${to}T23:59:59.999+05:30`);
+  if (paging.search) query = query.or(`name.ilike.%${paging.search}%,customer_code.ilike.%${paging.search}%,phone.ilike.%${paging.search}%`);
+  const result = await query.range(paging.from, paging.to);
+  if (result.error) return res.status(500).json({ error: result.error.message });
   try {
-    const records=await require('./backend/customer-onboarding-shops.cjs').withOnboardingShops(supabaseAdmin,result.data||[]);
-    res.json({records,pagination:paginationMeta(paging,result.count)});
-  } catch {res.status(503).json({error:'Unable to load onboarding shops. Please try again.'});}
+    const records = await require('./backend/customer-onboarding-shops.cjs').withOnboardingShops(supabaseAdmin, result.data || []);
+    res.json({ records, pagination: paginationMeta(paging, result.count) });
+  } catch { res.status(503).json({ error: 'Unable to load onboarding shops. Please try again.' }); }
 });
-app.post('/api/admin/customers/award-points', requireAuth, requireRole('admin'), async (req,res) => {
+app.post('/api/admin/customers/award-points', requireAuth, requireRole('admin'), async (req, res) => {
   const customerIds = Array.isArray(req.body.customerIds) ? [...new Set(req.body.customerIds.map(value => cleanText(value, 64)))] : [];
   const points = Number(req.body.points);
   const requestId = cleanText(req.body.requestId, 64);
@@ -2127,25 +2131,27 @@ app.post('/api/admin/customers/award-points', requireAuth, requireRole('admin'),
   })();
   return res.json({ success: true, awardedCount: Number(data?.awardedCount || 0), pointsPerCustomer: points, awardedCustomerIds });
 });
-require('./backend/manual-customer-update.cjs').registerManualCustomerUpdate(app,{auth:requireAuth,adminRole:requireRole('admin'),db:supabaseAdmin,database:checkoutBillDatabase,normalizePhone,sendTemplate:sendWhatsAppTemplate,templateName:WA_CUSTOMER_UPDATE_TEMPLATE,inspectTemplate:async()=>{
- if(!/^\d+$/.test(WA_CUSTOMER_UPDATE_TEMPLATE_ID)||!WA_TOKEN)throw Error('Template metadata is not configured');
- const result=await axios.get(`https://graph.facebook.com/${WA_API_VERSION}/${WA_CUSTOMER_UPDATE_TEMPLATE_ID}`,{headers:{Authorization:`Bearer ${WA_TOKEN}`},params:{fields:'name,status,language,category,components'},timeout:10000});return result.data;
-}});
-require('./backend/admin-customer-guide.cjs').registerCustomerGuide(app,{auth:requireAuth,adminRole:requireRole('admin'),db:supabaseAdmin,normalizePhone,sendTemplate:sendWhatsAppTemplate,appLink:WA_CUSTOMER_APP_LINK,instagramLink:WA_CUSTOMER_INSTAGRAM_LINK,usageTemplate:WA_CUSTOMER_USAGE_TEMPLATE});
-require('./backend/shop-coupons.cjs').registerShopCoupons(app,{auth:requireAuth,customerAuth:requireCustomerAuth,adminRole:requireRole('admin'),merchantRole:requireRole('merchant'),database:checkoutBillDatabase,supabase:supabaseAdmin});
-app.get('/api/admin/customers/:id/details', requireAuth, requireRole('admin'), async(req,res)=>{
-  const result=await supabaseAdmin.from('customers').select('id,customer_code,name,phone,email,created_at,registration_source,merchant_id').eq('id',req.params.id).maybeSingle();
-  if(result.error)return res.status(500).json({error:result.error.message});
-  if(!result.data)return res.status(404).json({error:'Customer not found'});
-  const memberships=await supabaseAdmin.from('customer_merchants').select('merchant_id,reward_points,qr_scans,joined_at,merchants(id,name,merchant_code)').eq('customer_id',req.params.id).order('joined_at');
-  if(memberships.error)return res.status(500).json({error:memberships.error.message});
-  let onboardingMerchant=null;
-  if(result.data.merchant_id){
-    const merchant=await supabaseAdmin.from('merchants').select('id,name,merchant_code').eq('id',result.data.merchant_id).maybeSingle();
-    if(merchant.error)return res.status(500).json({error:merchant.error.message});
-    onboardingMerchant=merchant.data;
+require('./backend/manual-customer-update.cjs').registerManualCustomerUpdate(app, {
+  auth: requireAuth, adminRole: requireRole('admin'), db: supabaseAdmin, database: checkoutBillDatabase, normalizePhone, sendTemplate: sendWhatsAppTemplate, templateName: WA_CUSTOMER_UPDATE_TEMPLATE, inspectTemplate: async () => {
+    if (!/^\d+$/.test(WA_CUSTOMER_UPDATE_TEMPLATE_ID) || !WA_TOKEN) throw Error('Template metadata is not configured');
+    const result = await axios.get(`https://graph.facebook.com/${WA_API_VERSION}/${WA_CUSTOMER_UPDATE_TEMPLATE_ID}`, { headers: { Authorization: `Bearer ${WA_TOKEN}` }, params: { fields: 'name,status,language,category,components' }, timeout: 10000 }); return result.data;
   }
-  res.json({customer:result.data,memberships:memberships.data,onboardingMerchant});
+});
+require('./backend/admin-customer-guide.cjs').registerCustomerGuide(app, { auth: requireAuth, adminRole: requireRole('admin'), db: supabaseAdmin, normalizePhone, sendTemplate: sendWhatsAppTemplate, appLink: WA_CUSTOMER_APP_LINK, instagramLink: WA_CUSTOMER_INSTAGRAM_LINK, usageTemplate: WA_CUSTOMER_USAGE_TEMPLATE });
+require('./backend/shop-coupons.cjs').registerShopCoupons(app, { auth: requireAuth, customerAuth: requireCustomerAuth, adminRole: requireRole('admin'), merchantRole: requireRole('merchant'), database: checkoutBillDatabase, supabase: supabaseAdmin });
+app.get('/api/admin/customers/:id/details', requireAuth, requireRole('admin'), async (req, res) => {
+  const result = await supabaseAdmin.from('customers').select('id,customer_code,name,phone,email,created_at,registration_source,merchant_id').eq('id', req.params.id).maybeSingle();
+  if (result.error) return res.status(500).json({ error: result.error.message });
+  if (!result.data) return res.status(404).json({ error: 'Customer not found' });
+  const memberships = await supabaseAdmin.from('customer_merchants').select('merchant_id,reward_points,qr_scans,joined_at,merchants(id,name,merchant_code)').eq('customer_id', req.params.id).order('joined_at');
+  if (memberships.error) return res.status(500).json({ error: memberships.error.message });
+  let onboardingMerchant = null;
+  if (result.data.merchant_id) {
+    const merchant = await supabaseAdmin.from('merchants').select('id,name,merchant_code').eq('id', result.data.merchant_id).maybeSingle();
+    if (merchant.error) return res.status(500).json({ error: merchant.error.message });
+    onboardingMerchant = merchant.data;
+  }
+  res.json({ customer: result.data, memberships: memberships.data, onboardingMerchant });
 });
 app.patch('/api/admin/customers/:id', requireAuth, requireRole('admin'), async (req, res) => {
   const customerId = cleanText(req.params.id, 100);
@@ -2185,69 +2191,69 @@ app.patch('/api/admin/customers/:id', requireAuth, requireRole('admin'), async (
   if (error) return res.status(400).json({ success: false, error: error.message });
   return res.json({ success: true, customer: data });
 });
-require('./backend/customer-growth-report.cjs').registerCustomerGrowthReport(app,{auth:requireAuth,adminRole:requireRole('admin'),db:supabaseAdmin});
+require('./backend/customer-growth-report.cjs').registerCustomerGrowthReport(app, { auth: requireAuth, adminRole: requireRole('admin'), db: supabaseAdmin });
 require('./backend/admin-transaction-reports.cjs').registerAdminTransactionReports(app, { auth: requireAuth, adminRole: requireRole('admin'), db: supabaseAdmin, excel: adminExcel });
-app.get('/api/admin/customers/:id/activity', requireAuth, requireRole('admin'), async(req,res)=>{
-  const selections={orders:['orders','id,order_no,merchant_id,amount,reward_points,source,created_at,merchants(name,merchant_code)'],redemptions:['point_redemptions','id,merchant_id,transaction_amount,points_redeemed,discount_amount,created_at,merchants(name,merchant_code)'],payments:['payment_transactions','id,merchant_id,amount,status,created_at,merchants(name,merchant_code)']};
-  const selection=selections[req.query.type||'orders'];
-  if(!selection)return res.status(400).json({error:'Invalid activity type'});
-  const paging=paginationFromRequest(req,25,100);
-  const result=await supabaseAdmin.from(selection[0]).select(selection[1],{count:'exact'}).eq('customer_id',req.params.id).order('created_at',{ascending:false}).range(paging.from,paging.to);
-  if(result.error)return res.status(500).json({error:result.error.message});
-  res.json({records:result.data,pagination:paginationMeta(paging,result.count)});
+app.get('/api/admin/customers/:id/activity', requireAuth, requireRole('admin'), async (req, res) => {
+  const selections = { orders: ['orders', 'id,order_no,merchant_id,amount,reward_points,source,created_at,merchants(name,merchant_code)'], redemptions: ['point_redemptions', 'id,merchant_id,transaction_amount,points_redeemed,discount_amount,created_at,merchants(name,merchant_code)'], payments: ['payment_transactions', 'id,merchant_id,amount,status,created_at,merchants(name,merchant_code)'] };
+  const selection = selections[req.query.type || 'orders'];
+  if (!selection) return res.status(400).json({ error: 'Invalid activity type' });
+  const paging = paginationFromRequest(req, 25, 100);
+  const result = await supabaseAdmin.from(selection[0]).select(selection[1], { count: 'exact' }).eq('customer_id', req.params.id).order('created_at', { ascending: false }).range(paging.from, paging.to);
+  if (result.error) return res.status(500).json({ error: result.error.message });
+  res.json({ records: result.data, pagination: paginationMeta(paging, result.count) });
 });
-app.get('/api/admin/field-managers/:id/records',requireAuth,requireRole('admin'),async(req,res)=>{
-  const selections={visits:['field_manager_visits','id,merchant_id,status,check_in_at,check_out_at,accuracy_m,distance_m,check_in_latitude,check_in_longitude,check_out_latitude,check_out_longitude,admin_closed_by,admin_closed_at,admin_close_reason,notes,reason,challenge_status,report_image,outcome,follow_up_date,problems,feedback,photos,merchants(name,merchant_code)','check_in_at'],attendance:['field_attendance','id,work_date,started_at,ended_at,latitude,longitude,accuracy_m,end_latitude,end_longitude,end_accuracy_m,selfie,admin_started_by,admin_started_at,admin_start_reason,admin_ended_by,admin_ended_at,admin_end_reason','work_date'],updates:['field_manager_merchant_updates','id,merchant_id,status,payload,created_at','created_at'],activity:['field_manager_activity','id,merchant_id,merchant_name_snapshot,merchant_code_snapshot,deleted_merchant_id,action,created_at,merchants(name,merchant_code)','created_at'],sessions:['field_manager_sessions','id,login_at,logout_at','login_at'],requests:['field_work_requests','id,kind,starts_at,ends_at,reason,status','starts_at']};
-  const selection=selections[req.query.type||'visits'];
-  if(!selection)return res.status(400).json({error:'Invalid record type'});
-  const paging=paginationFromRequest(req,25,100);
-  let query=supabaseAdmin.from(selection[0]).select(selection[0]==='field_manager_visits'?'*,merchants(name,merchant_code)':selection[1],{count:'exact'}).eq('manager_id',req.params.id).order(selection[2],{ascending:false});
-  if(req.query.from||req.query.to){const from=Date.parse(req.query.from),to=Date.parse(req.query.to);if(!Number.isFinite(from)||!Number.isFinite(to)||to<=from||to-from>366*86400000)return res.status(400).json({error:'Choose a valid date range up to one year.'});if(selection[2]==='work_date')query=query.gte('work_date',new Date(from+330*60000).toISOString().slice(0,10)).lte('work_date',new Date(to-1+330*60000).toISOString().slice(0,10));else query=query.gte(selection[2],new Date(from).toISOString()).lt(selection[2],new Date(to).toISOString());}
-  let result=req.query.format==='xlsx'?await query.range(0,499):await query.range(paging.from,paging.to);
-  if(selection[0]==='field_attendance'&&result.error&&['42703','PGRST204'].includes(result.error.code)){
-    query=query.select('id,work_date,started_at,ended_at,latitude,longitude,accuracy_m,end_latitude,end_longitude,end_accuracy_m,selfie',{count:'exact'});
-    result=req.query.format==='xlsx'?await query.range(0,499):await query.range(paging.from,paging.to);
+app.get('/api/admin/field-managers/:id/records', requireAuth, requireRole('admin'), async (req, res) => {
+  const selections = { visits: ['field_manager_visits', 'id,merchant_id,status,check_in_at,check_out_at,accuracy_m,distance_m,check_in_latitude,check_in_longitude,check_out_latitude,check_out_longitude,admin_closed_by,admin_closed_at,admin_close_reason,notes,reason,challenge_status,report_image,outcome,follow_up_date,problems,feedback,photos,merchants(name,merchant_code)', 'check_in_at'], attendance: ['field_attendance', 'id,work_date,started_at,ended_at,latitude,longitude,accuracy_m,end_latitude,end_longitude,end_accuracy_m,selfie,admin_started_by,admin_started_at,admin_start_reason,admin_ended_by,admin_ended_at,admin_end_reason', 'work_date'], updates: ['field_manager_merchant_updates', 'id,merchant_id,status,payload,created_at', 'created_at'], activity: ['field_manager_activity', 'id,merchant_id,merchant_name_snapshot,merchant_code_snapshot,deleted_merchant_id,action,created_at,merchants(name,merchant_code)', 'created_at'], sessions: ['field_manager_sessions', 'id,login_at,logout_at', 'login_at'], requests: ['field_work_requests', 'id,kind,starts_at,ends_at,reason,status', 'starts_at'] };
+  const selection = selections[req.query.type || 'visits'];
+  if (!selection) return res.status(400).json({ error: 'Invalid record type' });
+  const paging = paginationFromRequest(req, 25, 100);
+  let query = supabaseAdmin.from(selection[0]).select(selection[0] === 'field_manager_visits' ? '*,merchants(name,merchant_code)' : selection[1], { count: 'exact' }).eq('manager_id', req.params.id).order(selection[2], { ascending: false });
+  if (req.query.from || req.query.to) { const from = Date.parse(req.query.from), to = Date.parse(req.query.to); if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from || to - from > 366 * 86400000) return res.status(400).json({ error: 'Choose a valid date range up to one year.' }); if (selection[2] === 'work_date') query = query.gte('work_date', new Date(from + 330 * 60000).toISOString().slice(0, 10)).lte('work_date', new Date(to - 1 + 330 * 60000).toISOString().slice(0, 10)); else query = query.gte(selection[2], new Date(from).toISOString()).lt(selection[2], new Date(to).toISOString()); }
+  let result = req.query.format === 'xlsx' ? await query.range(0, 499) : await query.range(paging.from, paging.to);
+  if (selection[0] === 'field_attendance' && result.error && ['42703', 'PGRST204'].includes(result.error.code)) {
+    query = query.select('id,work_date,started_at,ended_at,latitude,longitude,accuracy_m,end_latitude,end_longitude,end_accuracy_m,selfie', { count: 'exact' });
+    result = req.query.format === 'xlsx' ? await query.range(0, 499) : await query.range(paging.from, paging.to);
   }
-  if(selection[0]==='field_manager_activity'&&result.error&&['42703','PGRST204'].includes(result.error.code)){
-    query=query.select('id,merchant_id,action,created_at,merchants(name,merchant_code)',{count:'exact'});
-    result=req.query.format==='xlsx'?await query.range(0,499):await query.range(paging.from,paging.to);
+  if (selection[0] === 'field_manager_activity' && result.error && ['42703', 'PGRST204'].includes(result.error.code)) {
+    query = query.select('id,merchant_id,action,created_at,merchants(name,merchant_code)', { count: 'exact' });
+    result = req.query.format === 'xlsx' ? await query.range(0, 499) : await query.range(paging.from, paging.to);
   }
-  if(result.error)return res.status(500).json({error:result.error.message});
-  function safe(value){if(Array.isArray(value))return value.map(safe);if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).filter(([key])=>!/password|token|secret|credential/i.test(key)).map(([key,item])=>[key,safe(item)]));return value;}
-  if(req.query.format==='xlsx'){
-    const rows=[...result.data];for(let offset=500;offset<(result.count||0);offset+=500){const more=await query.range(offset,offset+499);if(more.error)return res.status(503).json({error:'Export unavailable.'});rows.push(...more.data);}
-    return await adminExcel(res,safe(selection[0]==='field_manager_visits'?rows.map(fieldVisitRecord):rows),`AE-field-manager-${String(req.query.type||'visits')}`,['Saved form fields, notes, selected options, outcomes and timestamps only. Missing fields are blank.',`From ${req.query.from||'All time'} to ${req.query.to||'All time'} (end exclusive).`,'Visit dates refer to check-in time. Attendance dates refer to work date.']);
+  if (result.error) return res.status(500).json({ error: result.error.message });
+  function safe(value) { if (Array.isArray(value)) return value.map(safe); if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).filter(([key]) => !/password|token|secret|credential/i.test(key)).map(([key, item]) => [key, safe(item)])); return value; }
+  if (req.query.format === 'xlsx') {
+    const rows = [...result.data]; for (let offset = 500; offset < (result.count || 0); offset += 500) { const more = await query.range(offset, offset + 499); if (more.error) return res.status(503).json({ error: 'Export unavailable.' }); rows.push(...more.data); }
+    return await adminExcel(res, safe(selection[0] === 'field_manager_visits' ? rows.map(fieldVisitRecord) : rows), `AE-field-manager-${String(req.query.type || 'visits')}`, ['Saved form fields, notes, selected options, outcomes and timestamps only. Missing fields are blank.', `From ${req.query.from || 'All time'} to ${req.query.to || 'All time'} (end exclusive).`, 'Visit dates refer to check-in time. Attendance dates refer to work date.']);
   }
-  res.json({records:safe(selection[0]==='field_manager_visits'?result.data.map(fieldVisitRecord):result.data),pagination:paginationMeta(paging,result.count)});
+  res.json({ records: safe(selection[0] === 'field_manager_visits' ? result.data.map(fieldVisitRecord) : result.data), pagination: paginationMeta(paging, result.count) });
 });
 require('./backend/field-onboarded-merchants.cjs').registerFieldOnboardingMaps(app, { auth: requireAuth, fieldRole: requireRole('field_manager'), adminRole: requireRole('admin'), db: supabaseAdmin });
-require('./backend/shop-prospects.cjs').registerShopProspects(app,{auth:requireAuth,database:checkoutBillDatabase});
+require('./backend/shop-prospects.cjs').registerShopProspects(app, { auth: requireAuth, database: checkoutBillDatabase });
 app.get('/api/admin/field-managers/:id/check-in-map', requireAuth, requireRole('admin'), async (req, res) => {
   const range = checkinDay(req.query.day);
-  if (!range) return res.status(400).json({error:'Choose a valid date.'});
-  const profile = await supabaseAdmin.from('profiles').select('id').eq('id',req.params.id).eq('role','field_manager').maybeSingle();
-  if (profile.error) return res.status(503).json({error:'Field manager unavailable.'});
-  if (!profile.data) return res.status(404).json({error:'Field manager not found'});
+  if (!range) return res.status(400).json({ error: 'Choose a valid date.' });
+  const profile = await supabaseAdmin.from('profiles').select('id').eq('id', req.params.id).eq('role', 'field_manager').maybeSingle();
+  if (profile.error) return res.status(503).json({ error: 'Field manager unavailable.' });
+  if (!profile.data) return res.status(404).json({ error: 'Field manager not found' });
   try {
     async function readAll(table, select, time) {
-      const rows=[];
-      for (let offset=0;;offset+=500) {
-        const result=await supabaseAdmin.from(table).select(select).eq('manager_id',req.params.id).gte(time,range.from).lt(time,range.to).order(time,{ascending:true}).order('id',{ascending:true}).range(offset,offset+499);
-        if(result.error) throw new Error('Check-in records unavailable.');
+      const rows = [];
+      for (let offset = 0; ; offset += 500) {
+        const result = await supabaseAdmin.from(table).select(select).eq('manager_id', req.params.id).gte(time, range.from).lt(time, range.to).order(time, { ascending: true }).order('id', { ascending: true }).range(offset, offset + 499);
+        if (result.error) throw new Error('Check-in records unavailable.');
         rows.push(...result.data);
-        if(result.data.length<500) return rows;
+        if (result.data.length < 500) return rows;
       }
     }
-    const [attendance,attendanceEnds,visits]=await Promise.all([
-      readAll('field_attendance','id,started_at,ended_at,latitude,longitude,accuracy_m,end_latitude,end_longitude,end_accuracy_m','started_at'),
-      readAll('field_attendance','id,started_at,ended_at,latitude,longitude,accuracy_m,end_latitude,end_longitude,end_accuracy_m','ended_at'),
-      readAll('field_manager_visits','id,check_in_at,check_in_latitude,check_in_longitude,accuracy_m,merchants(name)','check_in_at'),
+    const [attendance, attendanceEnds, visits] = await Promise.all([
+      readAll('field_attendance', 'id,started_at,ended_at,latitude,longitude,accuracy_m,end_latitude,end_longitude,end_accuracy_m', 'started_at'),
+      readAll('field_attendance', 'id,started_at,ended_at,latitude,longitude,accuracy_m,end_latitude,end_longitude,end_accuracy_m', 'ended_at'),
+      readAll('field_manager_visits', 'id,check_in_at,check_in_latitude,check_in_longitude,accuracy_m,merchants(name)', 'check_in_at'),
     ]);
-    res.setHeader('Cache-Control','no-store');
-    const mapped=checkinPins([...new Map([...attendance,...attendanceEnds].map(row=>[row.id,row])).values()],visits);
-    mapped.pins=mapped.pins.filter(pin=>pin.at>=range.from && pin.at<range.to).map((pin,index)=>({...pin,number:index+1}));
-    res.json({day:req.query.day,timeZone:'Asia/Kolkata',...mapped});
-  } catch { res.status(503).json({error:'Check-in map unavailable. Please retry.'}); }
+    res.setHeader('Cache-Control', 'no-store');
+    const mapped = checkinPins([...new Map([...attendance, ...attendanceEnds].map(row => [row.id, row])).values()], visits);
+    mapped.pins = mapped.pins.filter(pin => pin.at >= range.from && pin.at < range.to).map((pin, index) => ({ ...pin, number: index + 1 }));
+    res.json({ day: req.query.day, timeZone: 'Asia/Kolkata', ...mapped });
+  } catch { res.status(503).json({ error: 'Check-in map unavailable. Please retry.' }); }
 });
 app.get('/api/admin/field-managers/:id/profile', requireAuth, requireRole('admin'), async (req, res) => {
   const { data: profile, error } = await supabaseAdmin.from('profiles').select('id,full_name,role,created_at').eq('id', req.params.id).eq('role', 'field_manager').maybeSingle();
@@ -2256,7 +2262,7 @@ app.get('/api/admin/field-managers/:id/profile', requireAuth, requireRole('admin
   const account = await supabaseAdmin.auth.admin.getUserById(profile.id);
   const results = await Promise.all([
     supabaseAdmin.from('field_manager_sessions').select('id,login_at,logout_at').eq('manager_id', profile.id).order('login_at', { ascending: false }).limit(200),
-    supabaseAdmin.from('field_manager_visits').select('*,merchants(name,merchant_code)').eq('manager_id', profile.id).order('check_in_at', { ascending: false }).limit(200).then(result=>({...result,data:result.data?.map(fieldVisitRecord)||null})),
+    supabaseAdmin.from('field_manager_visits').select('*,merchants(name,merchant_code)').eq('manager_id', profile.id).order('check_in_at', { ascending: false }).limit(200).then(result => ({ ...result, data: result.data?.map(fieldVisitRecord) || null })),
     supabaseAdmin.from('field_manager_merchant_updates').select('id,merchant_id,status,payload,created_at').eq('manager_id', profile.id).order('created_at', { ascending: false }).limit(200),
     supabaseAdmin.from('field_manager_activity').select('id,merchant_id,action,created_at,merchants(name,merchant_code)').eq('manager_id', profile.id).order('created_at', { ascending: false }).limit(200),
   ]);
@@ -2281,112 +2287,112 @@ app.get('/api/admin/field-managers/:id/profile', requireAuth, requireRole('admin
   } catch (error) { console.warn('Field manager merchant summary unavailable:', error.message); }
   res.json({ profile: { ...profile, email: account.data?.user?.email || '', phone: account.data?.user?.phone || '' }, sessions: results[0].data, visits: results[1].data, updates: results[2].data, activity: results[3].data || [], activityAvailable: !results[3].error, attendance: attendance.data || [], attendanceAvailable: !attendance.error, workRequests: workRequests.data || [], workRequestsAvailable: !workRequests.error, onboardedTotal: onboarded.error ? null : onboarded.count, onboardedCustomers, onboardedTransactions });
 });
-async function recordUsage(req,res) {
-  const actor=req.customer?{id:req.customer.id,role:'customer',merchant_id:null}:req.auth.profile;
-  const platform=req.body.platform;
-  if(!['web','android'].includes(platform))return res.status(400).json({error:'Invalid platform'});
-  const installationId=String(req.body.installationId || '');
-  if(installationId&&!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(installationId))return res.status(400).json({error:'Invalid installation identifier'});
+async function recordUsage(req, res) {
+  const actor = req.customer ? { id: req.customer.id, role: 'customer', merchant_id: null } : req.auth.profile;
+  const platform = req.body.platform;
+  if (!['web', 'android'].includes(platform)) return res.status(400).json({ error: 'Invalid platform' });
+  const installationId = String(req.body.installationId || '');
+  if (installationId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(installationId)) return res.status(400).json({ error: 'Invalid installation identifier' });
   try {
-    const database=await checkoutBillDatabase();const now=new Date().toISOString();const day=new Date(Date.now()+330*60000).toISOString().slice(0,10);
-    const actorKey=`${actor.role}:${actor.id}`;const hash=crypto.createHash('sha256').update(actorKey).digest('hex');
-    const profile=database.collection('ae_usage_users').doc(hash),daily=database.collection('ae_usage_daily').doc(`${day}_${hash}`);
-    await database.runTransaction(async transaction=>{
-      const [previous,previousDaily]=await Promise.all([transaction.get(profile),transaction.get(daily)]);
-      const base={actorKey,role:actor.role,merchantId:actor.merchant_id || null};
-      if(!previous.exists||Date.parse(now)-Date.parse(previous.data().lastSeen)>=60000||!previousDaily.data()?.platforms?.[platform]) {
-        transaction.set(profile,{...base,lastSeen:now,...(platform==='android'?{lastAndroidSeen:now}:{}),firstSeen:previous.data()?.firstSeen || now,platforms:{...previous.data()?.platforms,[platform]:true}},{merge:true});
+    const database = await checkoutBillDatabase(); const now = new Date().toISOString(); const day = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+    const actorKey = `${actor.role}:${actor.id}`; const hash = crypto.createHash('sha256').update(actorKey).digest('hex');
+    const profile = database.collection('ae_usage_users').doc(hash), daily = database.collection('ae_usage_daily').doc(`${day}_${hash}`);
+    await database.runTransaction(async transaction => {
+      const [previous, previousDaily] = await Promise.all([transaction.get(profile), transaction.get(daily)]);
+      const base = { actorKey, role: actor.role, merchantId: actor.merchant_id || null };
+      if (!previous.exists || Date.parse(now) - Date.parse(previous.data().lastSeen) >= 60000 || !previousDaily.data()?.platforms?.[platform]) {
+        transaction.set(profile, { ...base, lastSeen: now, ...(platform === 'android' ? { lastAndroidSeen: now } : {}), firstSeen: previous.data()?.firstSeen || now, platforms: { ...previous.data()?.platforms, [platform]: true } }, { merge: true });
       }
-      if(!previousDaily.data()?.platforms?.[platform])transaction.set(daily,{...base,day,platforms:{[platform]:true}},{merge:true});
+      if (!previousDaily.data()?.platforms?.[platform]) transaction.set(daily, { ...base, day, platforms: { [platform]: true } }, { merge: true });
     });
-    if(platform==='android'&&installationId) {
-      const ref=database.collection('ae_android_installations').doc(installationId);
-      await database.runTransaction(async transaction=>{const existing=await transaction.get(ref);if(!existing.exists)transaction.create(ref,{firstSeen:now,platform:'android'});});
+    if (platform === 'android' && installationId) {
+      const ref = database.collection('ae_android_installations').doc(installationId);
+      await database.runTransaction(async transaction => { const existing = await transaction.get(ref); if (!existing.exists) transaction.create(ref, { firstSeen: now, platform: 'android' }); });
     }
-    res.json({success:true});
-  }catch(error){res.status(503).json({error:'Usage tracking is temporarily unavailable.'});}
+    res.json({ success: true });
+  } catch (error) { res.status(503).json({ error: 'Usage tracking is temporarily unavailable.' }); }
 }
-app.post('/api/usage',requireAuth,recordUsage);
-app.post('/api/customer/usage',requireCustomerAuth,recordUsage);
-async function adminAreaMerchants(area){
- const rows=[];
- for(let offset=0;;offset+=500){let query=supabaseAdmin.from('active_merchants').select('id,name,merchant_code,route_name').order('id').range(offset,offset+499);if(area)query=query.eq('route_name',area);const result=await query;if(result.error)throw result.error;rows.push(...result.data);if(result.data.length<500)break;}
- return rows;
+app.post('/api/usage', requireAuth, recordUsage);
+app.post('/api/customer/usage', requireCustomerAuth, recordUsage);
+async function adminAreaMerchants(area) {
+  const rows = [];
+  for (let offset = 0; ; offset += 500) { let query = supabaseAdmin.from('active_merchants').select('id,name,merchant_code,route_name').order('id').range(offset, offset + 499); if (area) query = query.eq('route_name', area); const result = await query; if (result.error) throw result.error; rows.push(...result.data); if (result.data.length < 500) break; }
+  return rows;
 }
-async function adminExcel(res,rows,filename,notes){
- const workbook=new ExcelJS.Workbook();const sheet=workbook.addWorksheet('Records');
- const keys=[...new Set(rows.flatMap(row=>Object.keys(row)))];
- sheet.columns=keys.map(key=>({header:key.replaceAll('_',' '),key,width:24}));
- rows.forEach(row=>sheet.addRow(Object.fromEntries(Object.entries(row).map(([key,value])=>[key,value==null?'':typeof value==='object'?JSON.stringify(value):value]))));
- sheet.views=[{state:'frozen',ySplit:1}];sheet.getRow(1).font={bold:true};
- const info=workbook.addWorksheet('Report notes');notes.forEach(note=>info.addRow([note]));info.getColumn(1).width=110;
- res.setHeader('Content-Type','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');res.setHeader('Content-Disposition',`attachment; filename="${filename}.xlsx"`);res.send(Buffer.from(await workbook.xlsx.writeBuffer()));
+async function adminExcel(res, rows, filename, notes) {
+  const workbook = new ExcelJS.Workbook(); const sheet = workbook.addWorksheet('Records');
+  const keys = [...new Set(rows.flatMap(row => Object.keys(row)))];
+  sheet.columns = keys.map(key => ({ header: key.replaceAll('_', ' '), key, width: 24 }));
+  rows.forEach(row => sheet.addRow(Object.fromEntries(Object.entries(row).map(([key, value]) => [key, value == null ? '' : typeof value === 'object' ? JSON.stringify(value) : value]))));
+  sheet.views = [{ state: 'frozen', ySplit: 1 }]; sheet.getRow(1).font = { bold: true };
+  const info = workbook.addWorksheet('Report notes'); notes.forEach(note => info.addRow([note])); info.getColumn(1).width = 110;
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); res.setHeader('Content-Disposition', `attachment; filename="${filename}.xlsx"`); res.send(Buffer.from(await workbook.xlsx.writeBuffer()));
 }
-app.get('/api/admin/report-areas',requireAuth,requireRole('admin'),async(req,res)=>{
- try{const merchants=await adminAreaMerchants('');res.json({areas:[...new Set(merchants.map(row=>row.route_name).filter(Boolean))].sort()});}catch{res.status(503).json({error:'Area list unavailable.'});}
+app.get('/api/admin/report-areas', requireAuth, requireRole('admin'), async (req, res) => {
+  try { const merchants = await adminAreaMerchants(''); res.json({ areas: [...new Set(merchants.map(row => row.route_name).filter(Boolean))].sort() }); } catch { res.status(503).json({ error: 'Area list unavailable.' }); }
 });
-app.get('/api/admin/overview-totals',requireAuth,requireRole('admin'),async(req,res)=>{
- async function sum(table,column){let total=0;for(let offset=0;;offset+=500){const result=await supabaseAdmin.from(table).select(`id,${column}`).order('id').range(offset,offset+499);if(result.error)throw result.error;total+=result.data.reduce((n,row)=>n+Number(row[column]||0),0);if(result.data.length<500)return total;}}
- async function accountIds(table){const ids=new Set();for(let offset=0;;offset+=500){const result=await supabaseAdmin.from(table).select('id').order('id').range(offset,offset+499);if(result.error)throw result.error;result.data.forEach(row=>ids.add(row.id));if(result.data.length<500)return ids;}}
- const androidAccounts=Promise.all([checkoutBillDatabase().then(database=>database.collection('ae_usage_users').where('platforms.android','==',true).get()),accountIds('active_merchants'),accountIds('customers')]).then(([result,merchantIds,customerIds])=>require('./backend/android-account-counts.cjs').summarizeAndroidAccounts(result.docs.map(doc=>doc.data()),{merchantIds,customerIds}));
- const totals=await Promise.allSettled([
-  supabaseAdmin.from('customers').select('id',{count:'exact',head:true}).then(result=>{if(result.error)throw result.error;return result.count;}),
-  supabaseAdmin.from('active_merchants').select('id',{count:'exact',head:true}).then(result=>{if(result.error)throw result.error;return result.count;}),
-  Promise.all([sum('orders','reward_points'),sum('loyalty_bonuses','points')]).then(values=>values[0]+values[1]),
-  sum('point_redemptions','points_redeemed'),
-  checkoutBillDatabase().then(database=>database.collection('ae_android_installations').count().get()).then(result=>result.data().count),
-  checkoutBillDatabase().then(database=>database.collection('ae_usage_users').where('lastAndroidSeen','>=',new Date(Date.now()-5*60000).toISOString()).get()).then(result=>new Set(result.docs.map(doc=>doc.data().actorKey)).size),
-  androidAccounts.then(result=>result.merchantAppUsers),
-  androidAccounts.then(result=>result.customerAppUsers),
- ]);
- const keys=['customers','merchants','pointsIssued','pointsRedeemed','appInstallations','activeAppUsers','merchantAppUsers','customerAppUsers'];
- res.json(Object.fromEntries(totals.map((result,i)=>[keys[i],result.status==='fulfilled'?result.value:null])));
+app.get('/api/admin/overview-totals', requireAuth, requireRole('admin'), async (req, res) => {
+  async function sum(table, column) { let total = 0; for (let offset = 0; ; offset += 500) { const result = await supabaseAdmin.from(table).select(`id,${column}`).order('id').range(offset, offset + 499); if (result.error) throw result.error; total += result.data.reduce((n, row) => n + Number(row[column] || 0), 0); if (result.data.length < 500) return total; } }
+  async function accountIds(table) { const ids = new Set(); for (let offset = 0; ; offset += 500) { const result = await supabaseAdmin.from(table).select('id').order('id').range(offset, offset + 499); if (result.error) throw result.error; result.data.forEach(row => ids.add(row.id)); if (result.data.length < 500) return ids; } }
+  const androidAccounts = Promise.all([checkoutBillDatabase().then(database => database.collection('ae_usage_users').where('platforms.android', '==', true).get()), accountIds('active_merchants'), accountIds('customers')]).then(([result, merchantIds, customerIds]) => require('./backend/android-account-counts.cjs').summarizeAndroidAccounts(result.docs.map(doc => doc.data()), { merchantIds, customerIds }));
+  const totals = await Promise.allSettled([
+    supabaseAdmin.from('customers').select('id', { count: 'exact', head: true }).then(result => { if (result.error) throw result.error; return result.count; }),
+    supabaseAdmin.from('active_merchants').select('id', { count: 'exact', head: true }).then(result => { if (result.error) throw result.error; return result.count; }),
+    Promise.all([sum('orders', 'reward_points'), sum('loyalty_bonuses', 'points')]).then(values => values[0] + values[1]),
+    sum('point_redemptions', 'points_redeemed'),
+    checkoutBillDatabase().then(database => database.collection('ae_android_installations').count().get()).then(result => result.data().count),
+    checkoutBillDatabase().then(database => database.collection('ae_usage_users').where('lastAndroidSeen', '>=', new Date(Date.now() - 5 * 60000).toISOString()).get()).then(result => new Set(result.docs.map(doc => doc.data().actorKey)).size),
+    androidAccounts.then(result => result.merchantAppUsers),
+    androidAccounts.then(result => result.customerAppUsers),
+  ]);
+  const keys = ['customers', 'merchants', 'pointsIssued', 'pointsRedeemed', 'appInstallations', 'activeAppUsers', 'merchantAppUsers', 'customerAppUsers'];
+  res.json(Object.fromEntries(totals.map((result, i) => [keys[i], result.status === 'fulfilled' ? result.value : null])));
 });
-require('./backend/play-install-stats.cjs').registerPlayInstallStats(app,{auth:requireAuth,adminRole:requireRole('admin'),database:checkoutBillDatabase,download:async name=>{await checkoutBillDatabase();const{getStorage}=await import('firebase-admin/storage');const[bytes]=await getStorage().bucket('pubsite_prod_5402304545091282522').file(name).download();return bytes;}});
-app.get('/api/admin/report-summary',requireAuth,requireRole('admin'),async(req,res)=>{
- const from=Date.parse(req.query.from),to=Date.parse(req.query.to),area=cleanText(req.query.area,80);
- if(!Number.isFinite(from)||!Number.isFinite(to)||to<=from||to-from>366*86400000)return res.status(400).json({error:'Choose a valid range up to one year.'});
- try{
-  const merchants=await adminAreaMerchants(area),ids=merchants.map(row=>row.id);
-  const orders=[];
-  for(let i=0;i<ids.length;i+=100){for(let offset=0;;offset+=500){const result=await supabaseAdmin.from('orders').select('id,customer_id,merchant_id,amount,reward_points,created_at').in('merchant_id',ids.slice(i,i+100)).gte('created_at',new Date(from).toISOString()).lt('created_at',new Date(to).toISOString()).order('id').range(offset,offset+499);if(result.error)throw result.error;orders.push(...result.data);if(result.data.length<500)break;}}
-  res.json({summary:{totalOrders:orders.length,totalRevenue:orders.reduce((n,row)=>n+Number(row.amount||0),0),rewardPointsIssued:orders.reduce((n,row)=>n+Number(row.reward_points||0),0),totalCustomers:new Set(orders.map(row=>row.customer_id)).size},intervals:[],retention:{lifetimeCustomers:0,selectedVisits:orders.length,todayVisits:0,weekVisits:0,monthVisits:0},merchantCount:ids.length});
- }catch{res.status(503).json({error:'Filtered report unavailable.'});}
-});
-app.get('/api/admin/usage',requireAuth,requireRole('admin'),async(req,res)=>{
-  const from=Date.parse(req.query.from),to=Date.parse(req.query.to);
-  if(!Number.isFinite(from)||!Number.isFinite(to)||to<=from||to-from>366*86400000)return res.status(400).json({error:'Choose a date range of up to one year.'});
+require('./backend/play-install-stats.cjs').registerPlayInstallStats(app, { auth: requireAuth, adminRole: requireRole('admin'), database: checkoutBillDatabase, download: async name => { await checkoutBillDatabase(); const { getStorage } = await import('firebase-admin/storage'); const [bytes] = await getStorage().bucket('pubsite_prod_5402304545091282522').file(name).download(); return bytes; } });
+app.get('/api/admin/report-summary', requireAuth, requireRole('admin'), async (req, res) => {
+  const from = Date.parse(req.query.from), to = Date.parse(req.query.to), area = cleanText(req.query.area, 80);
+  if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from || to - from > 366 * 86400000) return res.status(400).json({ error: 'Choose a valid range up to one year.' });
   try {
-    const database=await checkoutBillDatabase();const {summarizeUsage}=require('./backend/usage-metrics.cjs');
-    const startDay=new Date(from+330*60000).toISOString().slice(0,10),lastDay=new Date(to-1+330*60000).toISOString().slice(0,10);
-    const [days,recent,installs]=await Promise.all([
-      database.collection('ae_usage_daily').where('day','>=',startDay).where('day','<=',lastDay).get(),
-      database.collection('ae_usage_users').where('lastSeen','>=',new Date(Date.now()-5*60000).toISOString()).get(),
-      database.collection('ae_android_installations').where('firstSeen','>=',new Date(from).toISOString()).where('firstSeen','<',new Date(to).toISOString()).count().get(),
+    const merchants = await adminAreaMerchants(area), ids = merchants.map(row => row.id);
+    const orders = [];
+    for (let i = 0; i < ids.length; i += 100) { for (let offset = 0; ; offset += 500) { const result = await supabaseAdmin.from('orders').select('id,customer_id,merchant_id,amount,reward_points,created_at').in('merchant_id', ids.slice(i, i + 100)).gte('created_at', new Date(from).toISOString()).lt('created_at', new Date(to).toISOString()).order('id').range(offset, offset + 499); if (result.error) throw result.error; orders.push(...result.data); if (result.data.length < 500) break; } }
+    res.json({ summary: { totalOrders: orders.length, totalRevenue: orders.reduce((n, row) => n + Number(row.amount || 0), 0), rewardPointsIssued: orders.reduce((n, row) => n + Number(row.reward_points || 0), 0), totalCustomers: new Set(orders.map(row => row.customer_id)).size }, intervals: [], retention: { lifetimeCustomers: 0, selectedVisits: orders.length, todayVisits: 0, weekVisits: 0, monthVisits: 0 }, merchantCount: ids.length });
+  } catch { res.status(503).json({ error: 'Filtered report unavailable.' }); }
+});
+app.get('/api/admin/usage', requireAuth, requireRole('admin'), async (req, res) => {
+  const from = Date.parse(req.query.from), to = Date.parse(req.query.to);
+  if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from || to - from > 366 * 86400000) return res.status(400).json({ error: 'Choose a date range of up to one year.' });
+  try {
+    const database = await checkoutBillDatabase(); const { summarizeUsage } = require('./backend/usage-metrics.cjs');
+    const startDay = new Date(from + 330 * 60000).toISOString().slice(0, 10), lastDay = new Date(to - 1 + 330 * 60000).toISOString().slice(0, 10);
+    const [days, recent, installs] = await Promise.all([
+      database.collection('ae_usage_daily').where('day', '>=', startDay).where('day', '<=', lastDay).get(),
+      database.collection('ae_usage_users').where('lastSeen', '>=', new Date(Date.now() - 5 * 60000).toISOString()).get(),
+      database.collection('ae_android_installations').where('firstSeen', '>=', new Date(from).toISOString()).where('firstSeen', '<', new Date(to).toISOString()).count().get(),
     ]);
-    const trackedSince=await database.collection('ae_usage_users').orderBy('firstSeen').limit(1).get();
-    const area=cleanText(req.query.area,80);let merchantIds=null,customerIds=null;
-    if(area){merchantIds=new Set((await adminAreaMerchants(area)).map(row=>row.id));customerIds=new Set();const ids=[...merchantIds];for(let i=0;i<ids.length;i+=100){for(let offset=0;;offset+=500){const links=await supabaseAdmin.from('customer_merchants').select('customer_id').in('merchant_id',ids.slice(i,i+100)).order('customer_id').range(offset,offset+499);if(links.error)throw links.error;links.data.forEach(row=>customerIds.add(row.customer_id));if(links.data.length<500)break;}}}
-    const inArea=row=>!area||(row.role==='merchant'&&merchantIds.has(row.merchantId))||(row.role==='customer'&&customerIds.has(String(row.actorKey).split(':').slice(1).join(':')));
-    const filtered=days.docs.map(doc=>doc.data()).filter(inArea);
-    if(req.query.format==='xlsx'){
-      if(req.query.report==='installations'){
-        if(area)return res.status(400).json({error:'Installations cannot be attributed to an area.'});
-        const installed=await database.collection('ae_android_installations').where('firstSeen','>=',new Date(from).toISOString()).where('firstSeen','<',new Date(to).toISOString()).get();
-        return await adminExcel(res,installed.docs.map(doc=>({installation_id:doc.id,platform:'Android',first_observed_sign_in:doc.data().firstSeen})), 'AE-observed-android-installations',['Observed signed-in Android installations, not Play Store downloads or unique customers.',`From ${req.query.from} to ${req.query.to} (end exclusive).`,'No account identity is associated with these installation records.']);
+    const trackedSince = await database.collection('ae_usage_users').orderBy('firstSeen').limit(1).get();
+    const area = cleanText(req.query.area, 80); let merchantIds = null, customerIds = null;
+    if (area) { merchantIds = new Set((await adminAreaMerchants(area)).map(row => row.id)); customerIds = new Set(); const ids = [...merchantIds]; for (let i = 0; i < ids.length; i += 100) { for (let offset = 0; ; offset += 500) { const links = await supabaseAdmin.from('customer_merchants').select('customer_id').in('merchant_id', ids.slice(i, i + 100)).order('customer_id').range(offset, offset + 499); if (links.error) throw links.error; links.data.forEach(row => customerIds.add(row.customer_id)); if (links.data.length < 500) break; } } }
+    const inArea = row => !area || (row.role === 'merchant' && merchantIds.has(row.merchantId)) || (row.role === 'customer' && customerIds.has(String(row.actorKey).split(':').slice(1).join(':')));
+    const filtered = days.docs.map(doc => doc.data()).filter(inArea);
+    if (req.query.format === 'xlsx') {
+      if (req.query.report === 'installations') {
+        if (area) return res.status(400).json({ error: 'Installations cannot be attributed to an area.' });
+        const installed = await database.collection('ae_android_installations').where('firstSeen', '>=', new Date(from).toISOString()).where('firstSeen', '<', new Date(to).toISOString()).get();
+        return await adminExcel(res, installed.docs.map(doc => ({ installation_id: doc.id, platform: 'Android', first_observed_sign_in: doc.data().firstSeen })), 'AE-observed-android-installations', ['Observed signed-in Android installations, not Play Store downloads or unique customers.', `From ${req.query.from} to ${req.query.to} (end exclusive).`, 'No account identity is associated with these installation records.']);
       }
-      const accounts=new Map();filtered.forEach(row=>{const existing=accounts.get(row.actorKey)||{...row,days:new Set(),web:false,android:false};existing.days.add(row.day);existing.web ||= Boolean(row.platforms?.web);existing.android ||= Boolean(row.platforms?.android);accounts.set(row.actorKey,existing);});
-      const rows=[...accounts.values()];const names=new Map();
-      for(const role of ['customer','profile']){const ids=[...new Set(rows.filter(row=>role==='customer'?row.role==='customer':row.role!=='customer').map(row=>String(row.actorKey).split(':').slice(1).join(':')))];for(let offset=0;offset<ids.length;offset+=200){const result=await supabaseAdmin.from(role==='customer'?'customers':'profiles').select(role==='customer'?'id,name,phone,email':'id,full_name').in('id',ids.slice(offset,offset+200));if(result.error)throw result.error;result.data.forEach(row=>names.set(row.id,row));}}
-      return await adminExcel(res,rows.map(row=>{const id=String(row.actorKey).split(':').slice(1).join(':');const account=names.get(id)||{};return {account_id:id,role:row.role,name:account.name||account.full_name||'',phone:account.phone||'',email:account.email||'',active_days:row.days.size,website:row.web,android:row.android,merchant_id:row.merchantId||''};}),'AE-active-accounts',[`From ${req.query.from} to ${req.query.to} (end exclusive).`,`Area: ${area||'All areas'}`,'Area is a registered merchant route; customer inclusion is based on linked shops, not GPS.','One row per active authenticated account; platforms may overlap.']);
+      const accounts = new Map(); filtered.forEach(row => { const existing = accounts.get(row.actorKey) || { ...row, days: new Set(), web: false, android: false }; existing.days.add(row.day); existing.web ||= Boolean(row.platforms?.web); existing.android ||= Boolean(row.platforms?.android); accounts.set(row.actorKey, existing); });
+      const rows = [...accounts.values()]; const names = new Map();
+      for (const role of ['customer', 'profile']) { const ids = [...new Set(rows.filter(row => role === 'customer' ? row.role === 'customer' : row.role !== 'customer').map(row => String(row.actorKey).split(':').slice(1).join(':')))]; for (let offset = 0; offset < ids.length; offset += 200) { const result = await supabaseAdmin.from(role === 'customer' ? 'customers' : 'profiles').select(role === 'customer' ? 'id,name,phone,email' : 'id,full_name').in('id', ids.slice(offset, offset + 200)); if (result.error) throw result.error; result.data.forEach(row => names.set(row.id, row)); } }
+      return await adminExcel(res, rows.map(row => { const id = String(row.actorKey).split(':').slice(1).join(':'); const account = names.get(id) || {}; return { account_id: id, role: row.role, name: account.name || account.full_name || '', phone: account.phone || '', email: account.email || '', active_days: row.days.size, website: row.web, android: row.android, merchant_id: row.merchantId || '' }; }), 'AE-active-accounts', [`From ${req.query.from} to ${req.query.to} (end exclusive).`, `Area: ${area || 'All areas'}`, 'Area is a registered merchant route; customer inclusion is based on linked shops, not GPS.', 'One row per active authenticated account; platforms may overlap.']);
     }
-    res.json({...summarizeUsage(filtered),recentlyActive:summarizeUsage(recent.docs.map(doc=>doc.data()).filter(inArea)),trackedAndroidInstallations:area?null:installs.data().count,trackedSince:trackedSince.docs[0]?.data().firstSeen || null,areaBasis:area?'linked_merchant_route':null});
-  }catch(error){res.status(503).json({error:'Usage metrics are temporarily unavailable.'});}
+    res.json({ ...summarizeUsage(filtered), recentlyActive: summarizeUsage(recent.docs.map(doc => doc.data()).filter(inArea)), trackedAndroidInstallations: area ? null : installs.data().count, trackedSince: trackedSince.docs[0]?.data().firstSeen || null, areaBasis: area ? 'linked_merchant_route' : null });
+  } catch (error) { res.status(503).json({ error: 'Usage metrics are temporarily unavailable.' }); }
 });
 
-app.get('/api/admin/merchants/:id/details',requireAuth,requireRole('admin'),async(req,res)=>{
-  const {data,error}=await supabaseAdmin.from('active_merchants').select('*,merchant_categories(name)').eq('id',req.params.id).maybeSingle();
-  if(error)return res.status(500).json({error:error.message});if(!data)return res.status(404).json({error:'Merchant not found'});
+app.get('/api/admin/merchants/:id/details', requireAuth, requireRole('admin'), async (req, res) => {
+  const { data, error } = await supabaseAdmin.from('active_merchants').select('*,merchant_categories(name)').eq('id', req.params.id).maybeSingle();
+  if (error) return res.status(500).json({ error: error.message }); if (!data) return res.status(404).json({ error: 'Merchant not found' });
   let hasPushToken = false;
   try {
     const prof = await supabaseAdmin.from('profiles').select('id, push_token, push_enabled').eq('merchant_id', req.params.id).eq('role', 'merchant').maybeSingle();
@@ -2401,36 +2407,36 @@ app.get('/api/admin/merchants/:id/details',requireAuth,requireRole('admin'),asyn
         if (fd && fd.push_token && fd.push_enabled !== false) hasPushToken = true;
       }
     }
-  } catch (_) {}
-  const allowed=['id','merchant_code','name','email','phone','address','latitude','longitude','category_id','merchant_categories','route_name','opening_time','closing_time','image_url','images','created_at','point_balance','reward_rate_bps','earn_points_per_100','redeem_discount_per_100','redeem_discount_type','redeem_flat_amount','subscription_expires_at'];
-  const merchantObj = Object.fromEntries(allowed.filter(key=>key in data).map(key=>[key,data[key]]));
+  } catch (_) { }
+  const allowed = ['id', 'merchant_code', 'name', 'email', 'phone', 'address', 'latitude', 'longitude', 'category_id', 'merchant_categories', 'route_name', 'opening_time', 'closing_time', 'image_url', 'images', 'created_at', 'point_balance', 'reward_rate_bps', 'earn_points_per_100', 'redeem_discount_per_100', 'redeem_discount_type', 'redeem_flat_amount', 'subscription_expires_at'];
+  const merchantObj = Object.fromEntries(allowed.filter(key => key in data).map(key => [key, data[key]]));
   merchantObj.hasPushToken = hasPushToken;
-  res.json({merchant: merchantObj});
+  res.json({ merchant: merchantObj });
 });
-app.get('/api/admin/merchants/:id/activity',requireAuth,requireRole('admin'),async(req,res)=>{
-  const paging=paginationFromRequest(req,25,100);const type=String(req.query.type || 'orders');
-  const configs={
-    customers:['customer_merchants','customer_id,reward_points,qr_scans,joined_at,customers(id,customer_code,name,phone,email,created_at)','joined_at'],
-    orders:['orders','id,order_no,customer_id,amount,reward_points,reward_percentage,is_returning,source,location,email_sent,created_at,customers(id,customer_code,name,phone,email)','created_at'],
-    redemptions:['point_redemptions','id,customer_id,transaction_amount,points_redeemed,discount_percentage,discount_amount,created_at,customers(id,customer_code,name,phone,email)','created_at'],
-    payments:['payment_transactions','id,customer_id,amount,status,created_at,customers(id,customer_code,name,phone,email)','created_at'],
-    offers:['offers','id,title,description,audience,status,expires_at,created_at','created_at'],
+app.get('/api/admin/merchants/:id/activity', requireAuth, requireRole('admin'), async (req, res) => {
+  const paging = paginationFromRequest(req, 25, 100); const type = String(req.query.type || 'orders');
+  const configs = {
+    customers: ['customer_merchants', 'customer_id,reward_points,qr_scans,joined_at,customers(id,customer_code,name,phone,email,created_at)', 'joined_at'],
+    orders: ['orders', 'id,order_no,customer_id,amount,reward_points,reward_percentage,is_returning,source,location,email_sent,created_at,customers(id,customer_code,name,phone,email)', 'created_at'],
+    redemptions: ['point_redemptions', 'id,customer_id,transaction_amount,points_redeemed,discount_percentage,discount_amount,created_at,customers(id,customer_code,name,phone,email)', 'created_at'],
+    payments: ['payment_transactions', 'id,customer_id,amount,status,created_at,customers(id,customer_code,name,phone,email)', 'created_at'],
+    offers: ['offers', 'id,title,description,audience,status,expires_at,created_at', 'created_at'],
   };
-  if(!Object.hasOwn(configs,type))return res.status(400).json({error:'Invalid activity category'});
-  const [table,columns,dateField]=configs[type];
-  let query=supabaseAdmin.from(table).select(columns,{count:'exact'}).eq('merchant_id',req.params.id).order(dateField,{ascending:false});
-  if(req.query.customerId) {
-    if(type==='offers')return res.status(400).json({error:'Offers are merchant-level records.'});
-    query=query.eq('customer_id',String(req.query.customerId));
+  if (!Object.hasOwn(configs, type)) return res.status(400).json({ error: 'Invalid activity category' });
+  const [table, columns, dateField] = configs[type];
+  let query = supabaseAdmin.from(table).select(columns, { count: 'exact' }).eq('merchant_id', req.params.id).order(dateField, { ascending: false });
+  if (req.query.customerId) {
+    if (type === 'offers') return res.status(400).json({ error: 'Offers are merchant-level records.' });
+    query = query.eq('customer_id', String(req.query.customerId));
   }
-  if(req.query.from||req.query.to) {
-    const from=Date.parse(String(req.query.from)),to=Date.parse(String(req.query.to));
-    if(!Number.isFinite(from)||!Number.isFinite(to)||to<=from)return res.status(400).json({error:'Choose valid dates'});
-    query=query.gte(dateField,new Date(from).toISOString()).lt(dateField,new Date(to).toISOString());
+  if (req.query.from || req.query.to) {
+    const from = Date.parse(String(req.query.from)), to = Date.parse(String(req.query.to));
+    if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from) return res.status(400).json({ error: 'Choose valid dates' });
+    query = query.gte(dateField, new Date(from).toISOString()).lt(dateField, new Date(to).toISOString());
   }
-  const {data,error,count}=await query.range(paging.from,paging.to);
-  if(error)return res.status(500).json({error:error.message});
-  res.json({records:data || [],pagination:paginationMeta(paging,count)});
+  const { data, error, count } = await query.range(paging.from, paging.to);
+  if (error) return res.status(500).json({ error: error.message });
+  res.json({ records: data || [], pagination: paginationMeta(paging, count) });
 });
 
 app.get('/api/admin/merchants/:id/records', requireAuth, requireRole('admin'), async (req, res) => {
@@ -2505,20 +2511,20 @@ app.post('/api/admin/field-managers/:id/reset-password', requireAuth, requireRol
 app.delete('/api/admin/field-managers/:id', requireAuth, requireRole('admin'), async (req, res) => {
   const id = req.params.id;
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return res.status(400).json({ success: false, error: 'Invalid manager ID' });
-  const reason=typeof req.body?.reason==='string'?req.body.reason.trim():'';
-  if(req.body?.confirmation!=='DELETE'||reason.length<5||reason.length>2000)return res.status(400).json({error:'Type DELETE and enter a reason of 5–2000 characters.'});
-  const {error}=await supabaseAdmin.rpc('admin_delete_field_manager',{p_admin:req.auth.profile.id,p_manager:id,p_reason:reason});
-  if(error)return res.status(error.code==='23503'?409:error.code==='P0002'?404:error.code==='42501'?403:503).json({error:error.code==='23503'?'Linked financial or protected records prevent permanent deletion. No data was deleted.':error.code==='P0002'?'Field manager not found.':error.code==='42501'?'Admin access required.':'Deletion could not be completed. Check the deletion database update and refresh before retrying.'});
+  const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
+  if (req.body?.confirmation !== 'DELETE' || reason.length < 5 || reason.length > 2000) return res.status(400).json({ error: 'Type DELETE and enter a reason of 5–2000 characters.' });
+  const { error } = await supabaseAdmin.rpc('admin_delete_field_manager', { p_admin: req.auth.profile.id, p_manager: id, p_reason: reason });
+  if (error) return res.status(error.code === '23503' ? 409 : error.code === 'P0002' ? 404 : error.code === '42501' ? 403 : 503).json({ error: error.code === '23503' ? 'Linked financial or protected records prevent permanent deletion. No data was deleted.' : error.code === 'P0002' ? 'Field manager not found.' : error.code === '42501' ? 'Admin access required.' : 'Deletion could not be completed. Check the deletion database update and refresh before retrying.' });
   return res.json({ success: true });
 });
 
 app.patch('/api/admin/field-updates/:id', requireAuth, requireRole('admin'), async (req, res) => {
-  const status = ['approved','rejected'].includes(req.body.status) ? req.body.status : null;
+  const status = ['approved', 'rejected'].includes(req.body.status) ? req.body.status : null;
   if (!status) return res.status(400).json({ success: false, error: 'Status must be approved or rejected' });
   const { data: update } = await supabaseAdmin.from('field_manager_merchant_updates').select('id,merchant_id,payload').eq('id', req.params.id).eq('status', 'pending').maybeSingle();
   if (!update) return res.status(404).json({ success: false, error: 'Pending update not found' });
   if (status === 'approved') {
-    const allowed = ['name','email','phone','address','latitude','longitude','category','active'];
+    const allowed = ['name', 'email', 'phone', 'address', 'latitude', 'longitude', 'category', 'active'];
     const patch = Object.fromEntries(allowed.filter(key => Object.prototype.hasOwnProperty.call(update.payload || {}, key)).map(key => [key, update.payload[key]]));
     const { error } = await supabaseAdmin.from('active_merchants').update(patch).eq('id', update.merchant_id); if (error) return res.status(500).json({ success: false, error: error.message });
   }
@@ -2532,22 +2538,22 @@ app.post('/api/auth/customer/forgot-password/reset', async (req, res) => {
   const otp = cleanText(req.body.otp, 10);
   const password = typeof req.body.password === 'string' ? req.body.password : '';
   const cleanPhone = phone.replace(/\D/g, '');
-  
+
   if (!isStrongPassword(password)) return res.status(400).json({ success: false, error: 'Use at least 8 characters with an uppercase letter.' });
-  
+
   const record = customerOtps.get(cleanPhone);
   if (!record || record.otp !== otp || record.expiresAt < Date.now()) {
     return res.status(400).json({ success: false, error: 'Invalid or expired code' });
   }
-  
+
   customerOtps.delete(cleanPhone);
-  
+
   const { data: customer } = await supabaseAdmin.from('customers').select('*').eq('phone', cleanPhone).single();
   if (!customer) return res.status(404).json({ success: false, error: 'Customer not found.' });
 
   const passwordHash = hashPassword(password);
-  await supabaseAdmin.from('customers').update({ 
-    password_hash: passwordHash, 
+  await supabaseAdmin.from('customers').update({
+    password_hash: passwordHash,
     must_change_password: false,
     password_reset_at: new Date().toISOString()
   }).eq('id', customer.id);
@@ -2579,11 +2585,11 @@ async function cleanupExpiredPoints(customerId) {
     for (const lot of expiredLots) {
       totalExpiredPaise += parseInt(lot.available_amount_paise, 10);
       expiredByMerchant[lot.funding_merchant_id] = (expiredByMerchant[lot.funding_merchant_id] || 0) + parseInt(lot.available_amount_paise, 10);
-      
+
       await supabaseAdmin.from('reward_lots')
         .update({ status: 'EXPIRED' })
         .eq('id', lot.id);
-        
+
       await supabaseAdmin.from('reward_ledger').insert({
         network_id: '00000000-0000-0000-0000-000000000000',
         customer_id: customerId,
@@ -2622,12 +2628,12 @@ app.post('/api/auth/customer/login', async (req, res) => {
   if (!requireSupabase(res)) return;
   const password = typeof req.body.password === 'string' ? req.body.password : '';
   const cleanPhone = normalizePhone(req.body.phone);
-  
+
   if (!cleanPhone || !password) return res.status(400).json({ success: false, error: 'Phone and password are required' });
-  
+
   const { data: customer } = await supabaseAdmin.from('customers').select('*').eq('phone', cleanPhone).single();
   if (!customer) return res.status(401).json({ success: false, error: 'Invalid phone or password' });
-  
+
   if (!customer.password_hash || !verifyPassword(password, customer.password_hash)) {
     return res.status(401).json({ success: false, error: 'Invalid phone or password' });
   }
@@ -2644,10 +2650,10 @@ app.post('/api/auth/customer/login', async (req, res) => {
   }
 
   const token = jwt.sign({ customerId: customer.id, role: 'customer' }, CUSTOMER_JWT_SECRET, { expiresIn: '30d' });
-  
+
   // Ensure the object has the role defined explicitly for the frontend
   customer.role = 'customer';
-  
+
   res.json({
     success: true,
     ...customerSessionTokens(customer),
@@ -2724,7 +2730,7 @@ app.post('/api/auth/customer/signup', async (req, res) => {
     if (!welcomeBonus.error) scheduleBackground(async () => {
       const result = await require('./backend/customer-signup-whatsapp.cjs').sendSelfSignupWelcome(created.data, {
         queue: queueWhatsApp, sendTemplate: sendWhatsAppTemplate, appLink: WA_CUSTOMER_APP_LINK,
-        instagramLink:WA_CUSTOMER_INSTAGRAM_LINK, welcomeTemplate:WA_REGISTRATION_TEMPLATE, usageTemplate:WA_CUSTOMER_USAGE_TEMPLATE,
+        instagramLink: WA_CUSTOMER_INSTAGRAM_LINK, welcomeTemplate: WA_REGISTRATION_TEMPLATE, usageTemplate: WA_CUSTOMER_USAGE_TEMPLATE,
       });
       if (!result.sent) console.warn('Self-signup welcome WhatsApp was not sent; account remains created.');
     });
@@ -2741,49 +2747,49 @@ app.post('/api/auth/customer/signup', async (req, res) => {
 app.post('/api/auth/customer/reset-password-otp', async (req, res) => {
   const idToken = req.body.idToken;
   const newPassword = req.body.newPassword;
-  
+
   if (!idToken || !newPassword) {
     return res.status(400).json({ success: false, error: 'Token and new password are required' });
   }
-  
+
   if (!isStrongPassword(newPassword)) {
     return res.status(400).json({ success: false, error: 'Use at least 8 characters with an uppercase letter.' });
   }
-  
+
   try {
     // 1. Verify the Firebase ID Token
     if (!firebaseInitialized) {
       throw new Error("Firebase Admin is not configured. Cannot verify OTP.");
     }
-    
+
     const decodedToken = await getAuth().verifyIdToken(idToken);
     let phoneNumber = decodedToken.phone_number;
-    
+
     if (!phoneNumber) {
       return res.status(400).json({ success: false, error: 'Token does not contain a verified phone number' });
     }
-    
+
     // Normalize phone to match DB format (strip + if needed, or ensure +91 is there)
     // Our DB seems to store phone numbers dynamically. normalizePhone handles it.
     const cleanPhone = normalizePhone(phoneNumber);
     if (!cleanPhone) {
       return res.status(400).json({ success: false, error: 'Invalid phone number format in token' });
     }
-    
+
     // 2. Find Customer
     const { data: customer } = await supabaseAdmin.from('customers').select('id').eq('phone', cleanPhone).single();
     if (!customer) {
       return res.status(404).json({ success: false, error: 'No account found for this verified phone number' });
     }
-    
+
     // 3. Update Password
     const passwordHash = hashPassword(newPassword);
     const { error } = await supabaseAdmin.from('customers')
       .update({ password_hash: passwordHash })
       .eq('id', customer.id);
-      
+
     if (error) throw error;
-    
+
     res.json({ success: true, message: 'Password reset successful' });
   } catch (error) {
     console.error("Firebase OTP verification failed:", error);
@@ -2794,14 +2800,14 @@ app.post('/api/auth/customer/reset-password-otp', async (req, res) => {
 app.post('/api/auth/customer/change-password', requireCustomerAuth, async (req, res) => {
   const password = typeof req.body.password === 'string' ? req.body.password : '';
   if (!isStrongPassword(password)) return res.status(400).json({ success: false, error: 'Use at least 8 characters with an uppercase letter.' });
-  
+
   const passwordHash = hashPassword(password);
-  const { error } = await supabaseAdmin.from('customers').update({ 
-    password_hash: passwordHash, 
+  const { error } = await supabaseAdmin.from('customers').update({
+    password_hash: passwordHash,
     must_change_password: false,
     password_reset_at: new Date().toISOString()
   }).eq('id', req.customer.id);
-  
+
   if (error) return res.status(500).json({ success: false, error: error.message });
   res.json({ success: true });
 });
@@ -2832,11 +2838,11 @@ app.get('/api/customer/dashboard', requireCustomerAuth, async (req, res) => {
       .limit(5);
 
     const bonusResult = await supabaseAdmin.from('loyalty_bonuses').select('id,created_at,points,merchants(name)').eq('customer_id', req.customer.id).order('created_at', { ascending: false }).limit(5);
-    if (bonusResult.error && !['PGRST205','42P01'].includes(bonusResult.error.code)) throw bonusResult.error;
+    if (bonusResult.error && !['PGRST205', '42P01'].includes(bonusResult.error.code)) throw bonusResult.error;
     const welcomeBonusResult = await supabaseAdmin.from('customer_onboarding_bonuses').select('customer_id,points,created_at').eq('customer_id', req.customer.id).limit(1);
-    if (welcomeBonusResult.error && !['PGRST205','42P01'].includes(welcomeBonusResult.error.code)) throw welcomeBonusResult.error;
+    if (welcomeBonusResult.error && !['PGRST205', '42P01'].includes(welcomeBonusResult.error.code)) throw welcomeBonusResult.error;
     const adminGrantResult = await supabaseAdmin.from('admin_customer_point_grants').select('id,points,reason,created_at').eq('customer_id', req.customer.id).order('created_at', { ascending: false }).limit(5);
-    if (adminGrantResult.error && !['PGRST205','42P01'].includes(adminGrantResult.error.code)) throw adminGrantResult.error;
+    if (adminGrantResult.error && !['PGRST205', '42P01'].includes(adminGrantResult.error.code)) throw adminGrantResult.error;
     const activity = [
       ...(adminGrantResult.data || []).map(g => ({ id: `admin-grant-${g.id}`, created_at: g.created_at, type: 'bonus', merchant_name: 'AE', amount: 0, points: g.points, reason: g.reason })),
       ...(welcomeBonusResult.data || []).map(customerWelcomeBonusActivity),
@@ -2872,11 +2878,11 @@ app.get('/api/customer/transactions', requireCustomerAuth, async (req, res) => {
       .order('created_at', { ascending: false });
 
     const bonusResult = await supabaseAdmin.from('loyalty_bonuses').select('id,created_at,points,merchants(name)').eq('customer_id', req.customer.id).order('created_at', { ascending: false });
-    if (bonusResult.error && !['PGRST205','42P01'].includes(bonusResult.error.code)) throw bonusResult.error;
+    if (bonusResult.error && !['PGRST205', '42P01'].includes(bonusResult.error.code)) throw bonusResult.error;
     const welcomeBonusResult = await supabaseAdmin.from('customer_onboarding_bonuses').select('customer_id,points,created_at').eq('customer_id', req.customer.id).limit(1);
-    if (welcomeBonusResult.error && !['PGRST205','42P01'].includes(welcomeBonusResult.error.code)) throw welcomeBonusResult.error;
+    if (welcomeBonusResult.error && !['PGRST205', '42P01'].includes(welcomeBonusResult.error.code)) throw welcomeBonusResult.error;
     const adminGrantResult = await supabaseAdmin.from('admin_customer_point_grants').select('id,points,reason,created_at').eq('customer_id', req.customer.id).order('created_at', { ascending: false });
-    if (adminGrantResult.error && !['PGRST205','42P01'].includes(adminGrantResult.error.code)) throw adminGrantResult.error;
+    if (adminGrantResult.error && !['PGRST205', '42P01'].includes(adminGrantResult.error.code)) throw adminGrantResult.error;
     let transactions = [
       ...(adminGrantResult.data || []).map(g => ({ id: `admin-grant-${g.id}`, created_at: g.created_at, type: 'bonus', merchant_name: 'AE', amount: 0, points: g.points, reason: g.reason })),
       ...(welcomeBonusResult.data || []).map(customerWelcomeBonusActivity),
@@ -2913,7 +2919,7 @@ app.get('/api/customer/transactions', requireCustomerAuth, async (req, res) => {
     if (paging.enabled) {
       transactions = transactions.slice(paging.from, paging.to + 1);
     }
-    
+
     res.json({ success: true, transactions, pagination: paginationMeta(paging, total), summary });
   } catch (error) {
     res.status(500).json({ success: false, error: error.message });
@@ -2955,9 +2961,9 @@ app.delete('/api/merchant-categories/:id', requireAuth, async (req, res) => {
 // Public, non-personal dashboard copy; backend updates reach installed apps.
 app.get('/api/languages/:locale', (req, res) => {
   if (!Object.hasOwn(languagePacks, req.params.locale)) return res.status(404).json({ error: 'Unsupported language' });
-  const translations=languagePacks[req.params.locale];
-  const version=crypto.createHash('sha256').update(JSON.stringify(translations)).digest('hex').slice(0,16);
-  res.setHeader('Cache-Control','no-store');
+  const translations = languagePacks[req.params.locale];
+  const version = crypto.createHash('sha256').update(JSON.stringify(translations)).digest('hex').slice(0, 16);
+  res.setHeader('Cache-Control', 'no-store');
   res.json({ schemaVersion: 1, locale: req.params.locale, version, translations });
 });
 
@@ -2975,10 +2981,12 @@ app.get('/api/customer/categories', async (req, res) => {
     await ensureDefaultMerchantCategories();
     const { data: categories, error } = await supabaseAdmin.from('merchant_categories').select('id, name').order('name');
     if (error) throw error;
-    res.json({ success: true, categories: (categories || []).map(category => ({
-      ...category,
-      name: String(category.name || '').trim().toLowerCase().replace(/(^|[\s/&()-])([a-z])/g, (_match, prefix, letter) => prefix + letter.toUpperCase()),
-    })) });
+    res.json({
+      success: true, categories: (categories || []).map(category => ({
+        ...category,
+        name: String(category.name || '').trim().toLowerCase().replace(/(^|[\s/&()-])([a-z])/g, (_match, prefix, letter) => prefix + letter.toUpperCase()),
+      }))
+    });
   } catch (error) {
     res.status(500).json({ success: false, error: error.message });
   }
@@ -2994,7 +3002,7 @@ app.get('/api/customer/ads', requireCustomerAuth, async (req, res) => {
     const { data: offers } = await supabaseAdmin
       .from('offers')
       .select('id, title, description, image_path, category, expires_at, merchant_id, merchants(id, name, merchant_code, phone, email, address, latitude, longitude)')
-      .neq('merchant_id',LIVE_PUC_TEST_ID)
+      .neq('merchant_id', LIVE_PUC_TEST_ID)
       .eq('status', 'approved')
       .gt('expires_at', new Date().toISOString())
       .order('created_at', { ascending: false })
@@ -3088,7 +3096,7 @@ app.get('/api/customer/merchants', requireCustomerAuth, async (req, res) => {
   const longitude = req.query.longitude == null ? NaN : Number(req.query.longitude);
   const nearby = Number.isFinite(latitude) && Math.abs(latitude) <= 90 && Number.isFinite(longitude) && Math.abs(longitude) <= 180;
   let query = supabaseAdmin.from('active_merchants').select('id, name, phone, address, latitude, longitude, image_url, images, created_at, route_name, opening_time, closing_time, merchant_categories(name)', { count: 'exact' });
-  query=excludeHiddenLiveMerchant(query);
+  query = excludeHiddenLiveMerchant(query);
   if (routeGroup && routeGroup !== 'all') query = query.in('route_name', customerRouteGroups[routeGroup]);
   if (req.query.categoryId && req.query.categoryId !== 'all') {
     query = query.eq('category_id', req.query.categoryId);
@@ -3199,12 +3207,14 @@ app.get('/api/feedback', requireAuth, async (req, res) => {
   }
   const { data, error } = await query;
   if (error) return res.status(500).json({ success: false, error: 'Unable to load feedback' });
-  res.json({ success: true, feedback: (data || []).map((row) => ({
-    id: row.id, type: row.feedback_type, rating: row.rating, message: row.message,
-    createdAt: row.created_at, merchantId: row.merchant_id,
-    ...(isMerchant ? { customerName: 'Anonymous' } : { customerName: row.customers?.name || 'Customer', customerPhone: row.customers?.phone || '' }),
-    merchantName: row.merchants?.name || '',
-  })) });
+  res.json({
+    success: true, feedback: (data || []).map((row) => ({
+      id: row.id, type: row.feedback_type, rating: row.rating, message: row.message,
+      createdAt: row.created_at, merchantId: row.merchant_id,
+      ...(isMerchant ? { customerName: 'Anonymous' } : { customerName: row.customers?.name || 'Customer', customerPhone: row.customers?.phone || '' }),
+      merchantName: row.merchants?.name || '',
+    }))
+  });
 });
 
 app.post('/api/customer/product-list-requests', requireCustomerAuth, offerImageMiddleware, async (req, res) => {
@@ -3227,7 +3237,7 @@ app.post('/api/customer/product-list-requests', requireCustomerAuth, offerImageM
   if (error) return res.status(500).json({ success: false, error: 'Unable to submit product list' });
   const pickupNotice = pickupTime ? ` (Pickup: ${pickupTime})` : '';
   const shopName = merchant.name ? ` to ${merchant.name}` : '';
-  scheduleBackground(()=>Promise.allSettled([
+  scheduleBackground(() => Promise.allSettled([
     pushToMerchant(merchantId, 'New product list order', 'A customer sent a product list' + pickupNotice + '. Review and fulfill it in Customer orders.', { url: '/customer-orders?view=product-lists&requestId=' + encodeURIComponent(data.id), requestId: data.id, type: 'product_list' }),
     require('./backend/counter-product-lists.cjs').notifyCounterProductList({ database: checkoutBillDatabase, sendPush: sendPushNotification }, merchantId, data.id),
     pushToRole('admin', 'New customer product list', `A customer sent a product list${shopName}${pickupNotice}.`, { url: `/customer-product-lists?requestId=${encodeURIComponent(data.id)}`, requestId: data.id, type: 'product_list' }),
@@ -3323,7 +3333,7 @@ app.patch('/api/product-list-requests/:id/review', requireAuth, requireRole('adm
   if (error) return res.status(500).json({ success: false, error: 'Unable to review product list' });
   if (!data) return res.status(404).json({ success: false, error: 'Product list not found' });
   if (existing && status !== 'pending' && existing.status !== status) {
-    if (status === 'approved') await Promise.allSettled([require('./backend/counter-product-lists.cjs').notifyCounterProductList({database:checkoutBillDatabase,sendPush:sendPushNotification},existing.merchant_id,data.id),pushToMerchant(existing.merchant_id, 'New product list to review', 'Admin approved a customer product list. Review it in Customer orders.', { url: `/customer-orders?view=product-lists&requestId=${encodeURIComponent(data.id)}`, requestId: data.id, type: 'product_list' })]);
+    if (status === 'approved') await Promise.allSettled([require('./backend/counter-product-lists.cjs').notifyCounterProductList({ database: checkoutBillDatabase, sendPush: sendPushNotification }, existing.merchant_id, data.id), pushToMerchant(existing.merchant_id, 'New product list to review', 'Admin approved a customer product list. Review it in Customer orders.', { url: `/customer-orders?view=product-lists&requestId=${encodeURIComponent(data.id)}`, requestId: data.id, type: 'product_list' })]);
     await pushToCustomer(existing.customer_id, `Product list ${status}`, `Your product list request was ${status}.`, { url: '/customer/home?productList=1', requestId: data.id, type: 'product_list' });
   }
   res.json({ success: true, request: data });
@@ -3335,7 +3345,7 @@ require('./backend/product-list-fulfillment.cjs').registerProductListFulfillment
 // product-list and participant relationship remain authoritative in Supabase.
 function participantAuth(req, res, next) {
   const token = req.headers.authorization?.replace(/^Bearer\s+/i, '');
-  try { if (token && jwt.decode(token)?.role === 'customer') return requireCustomerAuth(req, res, next); } catch {}
+  try { if (token && jwt.decode(token)?.role === 'customer') return requireCustomerAuth(req, res, next); } catch { }
   return requireAuth(req, res, next);
 }
 async function productListChatAccess(req, id) {
@@ -3368,29 +3378,29 @@ app.get('/api/customer/offers', requireCustomerAuth, async (req, res) => {
   let { data: offers, error } = await supabaseAdmin
     .from('offers')
     .select('*, merchants(id, name, merchant_code, phone, email, address, latitude, longitude)')
-    .neq('merchant_id',LIVE_PUC_TEST_ID)
+    .neq('merchant_id', LIVE_PUC_TEST_ID)
     .eq('status', 'approved')
     .gt('expires_at', new Date().toISOString())
     .order('created_at', { ascending: false })
     .limit(60);
-    
+
   if (error) return res.status(500).json({ success: false, error: error.message });
   try {
-    const ids=await require('./backend/customer-home-content.cjs').homeFeaturedOfferIds(supabaseAdmin);
-    const missing=ids.filter(id=>!(offers||[]).some(offer=>offer.id===id));
-    if(missing.length){
-      const featured=await supabaseAdmin.from('offers').select('*, merchants(id,name,merchant_code,phone,email,address,latitude,longitude)').in('id',missing).eq('status','approved').gt('expires_at',new Date().toISOString());
-      if(featured.error)throw featured.error;
-      offers=[...(offers||[]),...(featured.data||[])];
+    const ids = await require('./backend/customer-home-content.cjs').homeFeaturedOfferIds(supabaseAdmin);
+    const missing = ids.filter(id => !(offers || []).some(offer => offer.id === id));
+    if (missing.length) {
+      const featured = await supabaseAdmin.from('offers').select('*, merchants(id,name,merchant_code,phone,email,address,latitude,longitude)').in('id', missing).eq('status', 'approved').gt('expires_at', new Date().toISOString());
+      if (featured.error) throw featured.error;
+      offers = [...(offers || []), ...(featured.data || [])];
     }
-  }catch{return res.status(503).json({success:false,error:'Unable to load featured offers.'});}
+  } catch { return res.status(503).json({ success: false, error: 'Unable to load featured offers.' }); }
 
-  
-  if(offers?.length){
-    const shops=await supabaseAdmin.from('active_merchants').select('id').in('id',[...new Set(offers.map(offer=>offer.merchant_id))]);
-    if(shops.error)return res.status(503).json({error:'Unable to verify shop availability.'});
-    const available=new Set((shops.data||[]).filter(shop=>!isHiddenLiveMerchant(shop.id)).map(shop=>shop.id));
-    offers=offers.filter(offer=>available.has(offer.merchant_id));
+
+  if (offers?.length) {
+    const shops = await supabaseAdmin.from('active_merchants').select('id').in('id', [...new Set(offers.map(offer => offer.merchant_id))]);
+    if (shops.error) return res.status(503).json({ error: 'Unable to verify shop availability.' });
+    const available = new Set((shops.data || []).filter(shop => !isHiddenLiveMerchant(shop.id)).map(shop => shop.id));
+    offers = offers.filter(offer => available.has(offer.merchant_id));
   }
   const eligibleMerchants = new Set();
   for (const merchantId of new Set((offers || []).filter(o => o.audience === 'loyal').map(o => o.merchant_id))) {
@@ -3398,17 +3408,17 @@ app.get('/api/customer/offers', requireCustomerAuth, async (req, res) => {
     if (result.error) return res.status(503).json({ error: 'Unable to verify loyalty eligibility.' });
     if (result.count >= 5) eligibleMerchants.add(merchantId);
   }
-  const eligibleSegments=new Set();
-  for(const offer of (offers || []).filter(offer=>offer.audience==='purchase_range')) {
+  const eligibleSegments = new Set();
+  for (const offer of (offers || []).filter(offer => offer.audience === 'purchase_range')) {
     try {
-      const {purchaseSegment}=require('./backend/purchase-segment.cjs');const segment=purchaseSegment(offer.purchase_segment);
-      let query=supabaseAdmin.from('orders').select('id',{count:'exact',head:true}).eq('merchant_id',offer.merchant_id).eq('customer_id',req.customer.id).gte('created_at',segment.from).lt('created_at',segment.to).gte('amount',segment.min);
-      if(segment.max!==null)query=query.lt('amount',segment.max);
-      const result=await query;if(result.error)return res.status(503).json({error:'Unable to verify offer eligibility.'});
-      if(result.count>0)eligibleSegments.add(offer.id);
-    }catch { /* Invalid targeting metadata must never expose a restricted offer. */ }
+      const { purchaseSegment } = require('./backend/purchase-segment.cjs'); const segment = purchaseSegment(offer.purchase_segment);
+      let query = supabaseAdmin.from('orders').select('id', { count: 'exact', head: true }).eq('merchant_id', offer.merchant_id).eq('customer_id', req.customer.id).gte('created_at', segment.from).lt('created_at', segment.to).gte('amount', segment.min);
+      if (segment.max !== null) query = query.lt('amount', segment.max);
+      const result = await query; if (result.error) return res.status(503).json({ error: 'Unable to verify offer eligibility.' });
+      if (result.count > 0) eligibleSegments.add(offer.id);
+    } catch { /* Invalid targeting metadata must never expose a restricted offer. */ }
   }
-  const visibleOffers = (offers || []).filter(o => o.audience==='purchase_range'?eligibleSegments.has(o.id):o.audience !== 'loyal' || eligibleMerchants.has(o.merchant_id));
+  const visibleOffers = (offers || []).filter(o => o.audience === 'purchase_range' ? eligibleSegments.has(o.id) : o.audience !== 'loyal' || eligibleMerchants.has(o.merchant_id));
   const mappedOffers = await Promise.all(visibleOffers.map(async o => {
     const phone = o.merchants?.phone || '';
     const phoneTag = phone ? ` • 📞 ${phone}` : '';
@@ -3543,7 +3553,7 @@ app.post('/api/customer/push-test', requireCustomerAuth, async (req, res) => {
 app.put('/api/customer/preferences', requireCustomerAuth, async (req, res) => {
   const customerId = req.customer.id;
   const { push_token, push_enabled, whatsapp_enabled, location_enabled } = req.body;
-  
+
   const updates = {};
   const pushUpdates = {};
   if (push_token !== undefined) {
@@ -3561,7 +3571,7 @@ app.put('/api/customer/preferences', requireCustomerAuth, async (req, res) => {
   }
   if (whatsapp_enabled !== undefined) updates.whatsapp_enabled = Boolean(whatsapp_enabled);
   if (location_enabled !== undefined) updates.location_enabled = Boolean(location_enabled);
-  
+
   if (Object.keys(updates).length === 0 && Object.keys(pushUpdates).length === 0) {
     return res.json({ success: true, message: 'No updates provided' });
   }
@@ -3601,9 +3611,9 @@ app.put('/api/customer/preferences', requireCustomerAuth, async (req, res) => {
   res.json({ success: true, welcomeAccepted: null });
 });
 
-require('./backend/merchant-push-sync.cjs').registerMerchantPushSync(app,{auth:requireAuth,adminRole:requireRole('admin'),supabase:supabaseAdmin,registry:profilePushRegistry});
+require('./backend/merchant-push-sync.cjs').registerMerchantPushSync(app, { auth: requireAuth, adminRole: requireRole('admin'), supabase: supabaseAdmin, registry: profilePushRegistry });
 
-require('./backend/admin-merchant-reminder-status.cjs').registerAdminReminderStatus(app,{auth:requireAuth,adminRole:requireRole('admin'),firestore:async()=>{await firebaseInitializationPromise;if(!firebaseInitialized)throw Error('Firebase unavailable');const {getFirestore}=await import('firebase-admin/firestore');return getFirestore();}});
+require('./backend/admin-merchant-reminder-status.cjs').registerAdminReminderStatus(app, { auth: requireAuth, adminRole: requireRole('admin'), firestore: async () => { await firebaseInitializationPromise; if (!firebaseInitialized) throw Error('Firebase unavailable'); const { getFirestore } = await import('firebase-admin/firestore'); return getFirestore(); } });
 const merchantRemindersModule = require('./backend/merchant-daily-reminders.cjs');
 const reminderDeps = {
   supabase: supabaseAdmin,
@@ -3617,15 +3627,15 @@ const reminderDeps = {
   send: sendPushNotification,
 };
 merchantRemindersModule.registerMerchantReminders(app, reminderDeps);
-require('./backend/customer-daily-reminders.cjs').registerCustomerDailyReminders(app,{
- auth:requireAuth,adminRole:requireRole('admin'),supabase:supabaseAdmin,firestore:reminderDeps.firestore,getTarget:getCustomerPushTarget,send:sendPushNotification,
- usageReady:async()=>{if(!WA_TOKEN||!/^[0-9]+$/.test(WA_CUSTOMER_UPDATE_TEMPLATE_ID))return false;try{const result=await axios.get(`https://graph.facebook.com/${WA_API_VERSION}/${WA_CUSTOMER_UPDATE_TEMPLATE_ID}`,{headers:{Authorization:`Bearer ${WA_TOKEN}`},params:{fields:'name,status,language,category,components'},timeout:8000});const language=String(result.data.language||'').toLowerCase();return result.data.name===WA_CUSTOMER_UPDATE_TEMPLATE&&result.data.status==='APPROVED'&&['en','ml'].includes(language);}catch{return false;}},
- sendUsage:async(customer,phone,message)=>{try{const points=Number(customer.reward_points);const result=await sendWhatsAppTemplate({customerId:customer.id,recipient:phone,templateName:WA_CUSTOMER_UPDATE_TEMPLATE,messageType:'announcement',languageCode:'en',components:[{type:'body',parameters:[String(customer.name||'Customer'),Number.isFinite(points)&&points>=0?points.toLocaleString('en-IN',{maximumFractionDigits:2}):'0',String(message.body||'AE app update')].map(text=>({type:'text',text}))}]});return Boolean(result?.sent);}catch{return false;}}
+require('./backend/customer-daily-reminders.cjs').registerCustomerDailyReminders(app, {
+  auth: requireAuth, adminRole: requireRole('admin'), supabase: supabaseAdmin, firestore: reminderDeps.firestore, getTarget: getCustomerPushTarget, send: sendPushNotification,
+  usageReady: async () => { if (!WA_TOKEN || !/^[0-9]+$/.test(WA_CUSTOMER_UPDATE_TEMPLATE_ID)) return false; try { const result = await axios.get(`https://graph.facebook.com/${WA_API_VERSION}/${WA_CUSTOMER_UPDATE_TEMPLATE_ID}`, { headers: { Authorization: `Bearer ${WA_TOKEN}` }, params: { fields: 'name,status,language,category,components' }, timeout: 8000 }); const language = String(result.data.language || '').toLowerCase(); return result.data.name === WA_CUSTOMER_UPDATE_TEMPLATE && result.data.status === 'APPROVED' && ['en', 'ml'].includes(language); } catch { return false; } },
+  sendUsage: async (customer, phone, message) => { try { const points = Number(customer.reward_points); const result = await sendWhatsAppTemplate({ customerId: customer.id, recipient: phone, templateName: WA_CUSTOMER_UPDATE_TEMPLATE, messageType: 'announcement', languageCode: 'en', components: [{ type: 'body', parameters: [String(customer.name || 'Customer'), Number.isFinite(points) && points >= 0 ? points.toLocaleString('en-IN', { maximumFractionDigits: 2 }) : '0', String(message.body || 'AE app update')].map(text => ({ type: 'text', text })) }] }); return Boolean(result?.sent); } catch { return false; } }
 });
 if (process.env.NODE_ENV !== 'test') {
   merchantRemindersModule.startServerReminderScheduler(reminderDeps);
 }
-require('./backend/merchant-push-diagnostics.cjs').registerMerchantPushDiagnostics(app, {auth:requireAuth,merchantRole:requireRole('merchant'),supabase:supabaseAdmin,ready:async()=>{await firebaseInitializationPromise;return firebaseInitialized;},send:sendPushNotification,getTarget:(id,legacy)=>profilePushRegistry.get(id,legacy)});
+require('./backend/merchant-push-diagnostics.cjs').registerMerchantPushDiagnostics(app, { auth: requireAuth, merchantRole: requireRole('merchant'), supabase: supabaseAdmin, ready: async () => { await firebaseInitializationPromise; return firebaseInitialized; }, send: sendPushNotification, getTarget: (id, legacy) => profilePushRegistry.get(id, legacy) });
 
 registerAdBanners(app, {
   auth: requireAuth,
@@ -3636,7 +3646,7 @@ registerAdBanners(app, {
   bucket: OFFER_IMAGE_BUCKET,
   signedUrlHelper: signedOfferImageUrl,
   setOfferBannerPathHelper: setOfferBannerPath,
-  uploadImageHelper: (merchantId,file)=>uploadFileToCloudStorage(`banners/${merchantId}/${crypto.randomUUID()}.${offerImageExtension(file.mimetype)||'jpg'}`,file.buffer,file.mimetype),
+  uploadImageHelper: (merchantId, file) => uploadFileToCloudStorage(`banners/${merchantId}/${crypto.randomUUID()}.${offerImageExtension(file.mimetype) || 'jpg'}`, file.buffer, file.mimetype),
 });
 
 require('./backend/customer-home-content.cjs').registerCustomerHomeContent(app, {
@@ -3672,7 +3682,7 @@ app.put('/api/profile/preferences', requireAuth, async (req, res) => {
     }
   }
   if (req.body.push_enabled !== undefined) {
-    if(typeof req.body.push_enabled!=='boolean')return res.status(400).json({error:'push_enabled must be true or false.'});
+    if (typeof req.body.push_enabled !== 'boolean') return res.status(400).json({ error: 'push_enabled must be true or false.' });
     updates.push_enabled = req.body.push_enabled;
   }
   if (!Object.keys(updates).length) return res.json({ success: true });
@@ -3680,7 +3690,7 @@ app.put('/api/profile/preferences', requireAuth, async (req, res) => {
     .select('push_token,push_enabled').eq('id', req.auth.user.id).single();
   if (readError) return res.status(400).json({ success: false, error: readError.message });
   try {
-    await profilePushRegistry.save(req.auth.profile,req.auth.user.email,updates);
+    await profilePushRegistry.save(req.auth.profile, req.auth.user.email, updates);
     // Enforce device exclusivity: If this device token was previously registered to a customer account,
     // clear it immediately so customer announcements never disturb this merchant session.
     if (updates.push_token) {
@@ -3696,7 +3706,7 @@ app.put('/api/profile/preferences', requireAuth, async (req, res) => {
       });
     }
   }
-  catch { return res.status(503).json({success:false,error:'Could not register this phone in Firebase. Please reconnect phone notifications.'}); }
+  catch { return res.status(503).json({ success: false, error: 'Could not register this phone in Firebase. Please reconnect phone notifications.' }); }
   // Compatibility mirror for older installs. Firebase is the delivery source.
   const { error } = await supabaseAdmin.from('profiles').update(updates).eq('id', req.auth.user.id);
   if (error) console.warn('Legacy phone registration mirror unavailable');
@@ -3850,65 +3860,65 @@ app.post('/api/merchants/:id/point-allocation', requireAuth, requireRole('admin'
   return res.json({ success: true, balance: Number(data) });
 });
 
-async function recordedTargetSales(merchantId,range) {
-  let sales=0;
-  for(let offset=0;;offset+=500) {
-    const {data,error}=await supabaseAdmin.from('orders').select('id,amount').eq('merchant_id',merchantId).gte('created_at',range.from).lt('created_at',range.to).lte('created_at',new Date().toISOString()).order('id').range(offset,offset+499);
-    if(error)throw error;
-    for(const row of data || [])sales+=Math.round(Number(row.amount)*100);
-    if((data || []).length<500)break;
+async function recordedTargetSales(merchantId, range) {
+  let sales = 0;
+  for (let offset = 0; ; offset += 500) {
+    const { data, error } = await supabaseAdmin.from('orders').select('id,amount').eq('merchant_id', merchantId).gte('created_at', range.from).lt('created_at', range.to).lte('created_at', new Date().toISOString()).order('id').range(offset, offset + 499);
+    if (error) throw error;
+    for (const row of data || []) sales += Math.round(Number(row.amount) * 100);
+    if ((data || []).length < 500) break;
   }
-  return sales/100;
+  return sales / 100;
 }
-async function checkSalesTarget(merchantId,onlyKey) {
-  const database=await checkoutBillDatabase();
-  const {targetRange}=require('./backend/sales-target.cjs');
-  const docs=onlyKey?[await database.collection('ae_sales_targets').doc(`${merchantId}_${onlyKey}`).get()]:(await database.collection('ae_sales_targets').where('merchantId','==',merchantId).get()).docs;
-  for(const snap of docs) {
-  if(!snap.exists||!snap.data().amount||snap.data().notified)continue;
-  const stored=snap.data();const range=stored.from&&stored.to?stored:targetRange({month:stored.month});
-  if(Date.parse(range.from)>Date.now() || (!onlyKey && Date.parse(range.to)<Date.now()))continue;
-  const ref=snap.ref;const sales=await recordedTargetSales(merchantId,range);
-  const claimed=await database.runTransaction(async transaction=>{
-    const current=await transaction.get(ref);const target=current.data();
-    if(!target?.amount||target.notified||sales<target.amount)return false;
-    transaction.update(ref,{notified:true,achievedAt:new Date().toISOString(),achievedSales:sales});return true;
-  });
-  if(claimed)await pushToMerchant(merchantId,'Sales target achieved! 🎉',`Congratulations! Your recorded AE sales reached your ${range.label || range.month} target.`,{url:`/dashboard?month=${range.month}`,type:'sales_target',month:range.month});
+async function checkSalesTarget(merchantId, onlyKey) {
+  const database = await checkoutBillDatabase();
+  const { targetRange } = require('./backend/sales-target.cjs');
+  const docs = onlyKey ? [await database.collection('ae_sales_targets').doc(`${merchantId}_${onlyKey}`).get()] : (await database.collection('ae_sales_targets').where('merchantId', '==', merchantId).get()).docs;
+  for (const snap of docs) {
+    if (!snap.exists || !snap.data().amount || snap.data().notified) continue;
+    const stored = snap.data(); const range = stored.from && stored.to ? stored : targetRange({ month: stored.month });
+    if (Date.parse(range.from) > Date.now() || (!onlyKey && Date.parse(range.to) < Date.now())) continue;
+    const ref = snap.ref; const sales = await recordedTargetSales(merchantId, range);
+    const claimed = await database.runTransaction(async transaction => {
+      const current = await transaction.get(ref); const target = current.data();
+      if (!target?.amount || target.notified || sales < target.amount) return false;
+      transaction.update(ref, { notified: true, achievedAt: new Date().toISOString(), achievedSales: sales }); return true;
+    });
+    if (claimed) await pushToMerchant(merchantId, 'Sales target achieved! 🎉', `Congratulations! Your recorded AE sales reached your ${range.label || range.month} target.`, { url: `/dashboard?month=${range.month}`, type: 'sales_target', month: range.month });
   }
 }
-app.get('/api/merchant/sales-target',requireAuth,requireRole('merchant'),async(req,res)=>{
-  const merchantId=req.auth.profile.merchant_id;if(!merchantId)return res.status(404).json({error:'Merchant not found'});
+app.get('/api/merchant/sales-target', requireAuth, requireRole('merchant'), async (req, res) => {
+  const merchantId = req.auth.profile.merchant_id; if (!merchantId) return res.status(404).json({ error: 'Merchant not found' });
   try {
-    const {targetRange,progress}=require('./backend/sales-target.cjs');const range=targetRange(req.query);
-    const database=await checkoutBillDatabase();
-    const [target,sales]=await Promise.all([database.collection('ae_sales_targets').doc(`${merchantId}_${range.key}`).get(),recordedTargetSales(merchantId,range)]);
-    res.json({...range,...progress(Number(target.data()?.amount || 0),sales)});
-  }catch(error){res.status(400).json({error:error.message});}
+    const { targetRange, progress } = require('./backend/sales-target.cjs'); const range = targetRange(req.query);
+    const database = await checkoutBillDatabase();
+    const [target, sales] = await Promise.all([database.collection('ae_sales_targets').doc(`${merchantId}_${range.key}`).get(), recordedTargetSales(merchantId, range)]);
+    res.json({ ...range, ...progress(Number(target.data()?.amount || 0), sales) });
+  } catch (error) { res.status(400).json({ error: error.message }); }
 });
-app.put('/api/merchant/sales-target',requireAuth,requireRole('merchant'),async(req,res)=>{
-  const merchantId=req.auth.profile.merchant_id;if(!merchantId)return res.status(404).json({error:'Merchant not found'});
-  const amount=Number(req.body.amount);
-  if(!Number.isFinite(amount)||amount<1||amount>100000000)return res.status(400).json({error:'Enter a sales target between ₹1 and ₹10,00,00,000.'});
+app.put('/api/merchant/sales-target', requireAuth, requireRole('merchant'), async (req, res) => {
+  const merchantId = req.auth.profile.merchant_id; if (!merchantId) return res.status(404).json({ error: 'Merchant not found' });
+  const amount = Number(req.body.amount);
+  if (!Number.isFinite(amount) || amount < 1 || amount > 100000000) return res.status(400).json({ error: 'Enter a sales target between ₹1 and ₹10,00,00,000.' });
   try {
-    const {targetRange}=require('./backend/sales-target.cjs');const range=targetRange(req.body);
-    if(Date.parse(range.to)<=Date.now())return res.status(400).json({error:'Set or edit targets for current or future dates only.'});
-    const database=await checkoutBillDatabase();
-    await database.collection('ae_sales_targets').doc(`${merchantId}_${range.key}`).set({merchantId,...range,amount:Math.round(amount*100)/100,updatedAt:new Date().toISOString()},{merge:true});
-    await checkSalesTarget(merchantId,range.key);
-    res.json({success:true});
-  }catch(error){res.status(500).json({error:error.message});}
+    const { targetRange } = require('./backend/sales-target.cjs'); const range = targetRange(req.body);
+    if (Date.parse(range.to) <= Date.now()) return res.status(400).json({ error: 'Set or edit targets for current or future dates only.' });
+    const database = await checkoutBillDatabase();
+    await database.collection('ae_sales_targets').doc(`${merchantId}_${range.key}`).set({ merchantId, ...range, amount: Math.round(amount * 100) / 100, updatedAt: new Date().toISOString() }, { merge: true });
+    await checkSalesTarget(merchantId, range.key);
+    res.json({ success: true });
+  } catch (error) { res.status(500).json({ error: error.message }); }
 });
 
 app.get('/api/offers-performance', requireAuth, requireRole('merchant'), async (req, res) => {
   const merchantId = req.auth.profile.merchant_id;
   if (!merchantId) return res.status(404).json({ error: 'Merchant not found' });
   const from = Date.parse(req.query.from), to = Date.parse(req.query.to);
-  if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from || to-from > 366*86400000) return res.status(400).json({ error: 'Choose a valid date range of up to one year.' });
+  if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from || to - from > 366 * 86400000) return res.status(400).json({ error: 'Choose a valid date range of up to one year.' });
   try {
     const offers = [];
     for (let offset = 0; ; offset += 500) {
-      const { data, error } = await supabaseAdmin.from('offers').select('id,title,status,reviewed_at,broadcast_at,expires_at').eq('merchant_id', merchantId).eq('status','approved').order('created_at', { ascending:false }).order('id').range(offset,offset+499);
+      const { data, error } = await supabaseAdmin.from('offers').select('id,title,status,reviewed_at,broadcast_at,expires_at').eq('merchant_id', merchantId).eq('status', 'approved').order('created_at', { ascending: false }).order('id').range(offset, offset + 499);
       if (error) throw error;
       offers.push(...(data || []));
       if ((data || []).length < 500) break;
@@ -3916,21 +3926,21 @@ app.get('/api/offers-performance', requireAuth, requireRole('merchant'), async (
     const { offerWindow } = require('./backend/offer-performance.cjs');
     const result = [];
     const now = Date.now();
-    for (let index=0; index<offers.length; index+=4) {
-      result.push(...await Promise.all(offers.slice(index,index+4).map(async offer => {
-        const window = offerWindow(offer,from,to,now);
-        if (!window) return { id:offer.id,title:offer.title,purchases:null,startUnknown:true };
-        if (window.empty) return { id:offer.id,title:offer.title,purchases:0 };
-        const { count,error } = await supabaseAdmin.from('orders').select('id',{count:'exact',head:true}).eq('merchant_id',merchantId).gte('created_at',window.from).lt('created_at',window.to);
-        if(error) throw error;
-        return { id:offer.id,title:offer.title,purchases:count || 0 };
+    for (let index = 0; index < offers.length; index += 4) {
+      result.push(...await Promise.all(offers.slice(index, index + 4).map(async offer => {
+        const window = offerWindow(offer, from, to, now);
+        if (!window) return { id: offer.id, title: offer.title, purchases: null, startUnknown: true };
+        if (window.empty) return { id: offer.id, title: offer.title, purchases: 0 };
+        const { count, error } = await supabaseAdmin.from('orders').select('id', { count: 'exact', head: true }).eq('merchant_id', merchantId).gte('created_at', window.from).lt('created_at', window.to);
+        if (error) throw error;
+        return { id: offer.id, title: offer.title, purchases: count || 0 };
       })));
     }
-    return res.json({ offers:result,measurement:'offer_period_purchases' });
-  } catch(error) { return res.status(500).json({ error:error.message }); }
+    return res.json({ offers: result, measurement: 'offer_period_purchases' });
+  } catch (error) { return res.status(500).json({ error: error.message }); }
 });
 
-const merchantUpi = require('./backend/merchant-upi.cjs').registerMerchantUpi(app,{auth:requireAuth,merchantRole:requireRole('merchant'),database:checkoutBillDatabase,upload:shopImageUpload,uploadImage:uploadFileToCloudStorage});
+const merchantUpi = require('./backend/merchant-upi.cjs').registerMerchantUpi(app, { auth: requireAuth, merchantRole: requireRole('merchant'), database: checkoutBillDatabase, upload: shopImageUpload, uploadImage: uploadFileToCloudStorage });
 
 app.get('/api/merchant-profile', requireAuth, requireRole('merchant'), async (req, res) => {
   const merchantId = req.auth.profile.merchant_id;
@@ -3951,54 +3961,54 @@ async function saveMerchantOperatingSettings(merchantId, body, actorId) {
 }
 function validateTradingTimes(body) {
   const result = {};
-  for (const key of ['peak_hours','low_hours']) {
+  for (const key of ['peak_hours', 'low_hours']) {
     const ranges = body?.[key] ?? [];
     if (!Array.isArray(ranges) || ranges.length > 100) throw Error('Use up to 100 time ranges per group.');
     result[key] = ranges.map(range => {
       if (!range || !/^([01]\d|2[0-3]):[0-5]\d$/.test(range.start) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(range.end) || range.start === range.end) throw Error('Each time range needs different valid start and end times.');
-      return {start:range.start,end:range.end};
+      return { start: range.start, end: range.end };
     });
   }
   return result;
 }
-async function canReadTradingTimes(req,id) {
-  const profile=req.auth.profile;
-  if(profile.role==='admin') return true;
-  if(profile.role==='merchant') return profile.merchant_id===id;
-  if(profile.role!=='field_manager') return false;
-  const linked=await supabaseAdmin.from('field_manager_merchant_updates').select('id').eq('manager_id',profile.id).eq('merchant_id',id).eq('status','approved').eq('payload->>action','onboard_merchant').limit(1);
-  return !linked.error&&!!linked.data?.length;
+async function canReadTradingTimes(req, id) {
+  const profile = req.auth.profile;
+  if (profile.role === 'admin') return true;
+  if (profile.role === 'merchant') return profile.merchant_id === id;
+  if (profile.role !== 'field_manager') return false;
+  const linked = await supabaseAdmin.from('field_manager_merchant_updates').select('id').eq('manager_id', profile.id).eq('merchant_id', id).eq('status', 'approved').eq('payload->>action', 'onboard_merchant').limit(1);
+  return !linked.error && !!linked.data?.length;
 }
-app.get('/api/merchant-trading-times/:id',requireAuth,async(req,res)=>{
-  if(!await canReadTradingTimes(req,req.params.id))return res.status(403).json({error:'Not authorized for this shop.'});
-  try{const db=await checkoutBillDatabase(),snap=await db.collection('ae_merchant_profile_settings').doc(req.params.id).get();const data=snap.data()||{};return res.json({peak_hours:data.peak_hours||[],low_hours:data.low_hours||[]});}catch{return res.status(503).json({error:'Shop time ranges are unavailable. Please retry.'});}
+app.get('/api/merchant-trading-times/:id', requireAuth, async (req, res) => {
+  if (!await canReadTradingTimes(req, req.params.id)) return res.status(403).json({ error: 'Not authorized for this shop.' });
+  try { const db = await checkoutBillDatabase(), snap = await db.collection('ae_merchant_profile_settings').doc(req.params.id).get(); const data = snap.data() || {}; return res.json({ peak_hours: data.peak_hours || [], low_hours: data.low_hours || [] }); } catch { return res.status(503).json({ error: 'Shop time ranges are unavailable. Please retry.' }); }
 });
-async function canReadFieldMerchantActivity(req,id) {
- if(req.auth?.profile?.role!=='field_manager')return false;
- const merchant=await supabaseAdmin.from('active_merchants').select('id').eq('id',id).maybeSingle();
- if(merchant.error)throw Error('Merchant lookup unavailable.');
- return !!merchant.data;
+async function canReadFieldMerchantActivity(req, id) {
+  if (req.auth?.profile?.role !== 'field_manager') return false;
+  const merchant = await supabaseAdmin.from('active_merchants').select('id').eq('id', id).maybeSingle();
+  if (merchant.error) throw Error('Merchant lookup unavailable.');
+  return !!merchant.data;
 }
-app.get('/api/field/merchants/:id/business-details',requireAuth,requireRole('field_manager'),async(req,res)=>{
- try{if(!await canReadFieldMerchantActivity(req,req.params.id))return res.status(404).json({error:'Merchant not found.'});}catch{return res.status(503).json({error:'Merchant lookup is unavailable. Please retry.'});}
- const merchantId=req.params.id,page=Math.max(1,Math.min(10000,parseInt(req.query.page,10)||1)),from=(page-1)*25;
- let bounds;try{bounds=transactionDateBounds(req.query.transactionDate);}catch(error){return res.status(400).json({error:error.message});}
- try{
-  let ordersQuery=supabaseAdmin.from('orders').select('id,order_no,amount,reward_points,created_at,customers(name)',{count:'exact'}).eq('merchant_id',merchantId);
-  if(bounds)ordersQuery=ordersQuery.gte('created_at',bounds.start).lt('created_at',bounds.end);
-  const [customers,orders,visits,database]=await Promise.all([
-   supabaseAdmin.from('customers').select('id,customer_code,name,created_at',{count:'exact'}).eq('merchant_id',merchantId).order('created_at',{ascending:false}).range(from,from+24),
-   ordersQuery.order('created_at',{ascending:false}).range(from,from+24),
-   supabaseAdmin.from('field_manager_visits').select('id,status,check_in_at,check_out_at,notes',{count:'exact'}).eq('merchant_id',merchantId).eq('manager_id',req.auth.profile.id).order('check_in_at',{ascending:false}).range(from,from+24),checkoutBillDatabase()]);
-  if(customers.error||orders.error||visits.error)throw Error('Unable to read shop activity.');
-  const settings=await database.collection('ae_merchant_profile_settings').doc(merchantId).get();
-  return res.json({customers:customers.data,orders:orders.data,visits:visits.data,counts:{customers:customers.count,orders:orders.count,visits:visits.count},settings:settings.data()||{},page});
- }catch{return res.status(503).json({error:'Merchant activity is unavailable. Please retry.'});}
+app.get('/api/field/merchants/:id/business-details', requireAuth, requireRole('field_manager'), async (req, res) => {
+  try { if (!await canReadFieldMerchantActivity(req, req.params.id)) return res.status(404).json({ error: 'Merchant not found.' }); } catch { return res.status(503).json({ error: 'Merchant lookup is unavailable. Please retry.' }); }
+  const merchantId = req.params.id, page = Math.max(1, Math.min(10000, parseInt(req.query.page, 10) || 1)), from = (page - 1) * 25;
+  let bounds; try { bounds = transactionDateBounds(req.query.transactionDate); } catch (error) { return res.status(400).json({ error: error.message }); }
+  try {
+    let ordersQuery = supabaseAdmin.from('orders').select('id,order_no,amount,reward_points,created_at,customers(name)', { count: 'exact' }).eq('merchant_id', merchantId);
+    if (bounds) ordersQuery = ordersQuery.gte('created_at', bounds.start).lt('created_at', bounds.end);
+    const [customers, orders, visits, database] = await Promise.all([
+      supabaseAdmin.from('customers').select('id,customer_code,name,created_at', { count: 'exact' }).eq('merchant_id', merchantId).order('created_at', { ascending: false }).range(from, from + 24),
+      ordersQuery.order('created_at', { ascending: false }).range(from, from + 24),
+      supabaseAdmin.from('field_manager_visits').select('id,status,check_in_at,check_out_at,notes', { count: 'exact' }).eq('merchant_id', merchantId).eq('manager_id', req.auth.profile.id).order('check_in_at', { ascending: false }).range(from, from + 24), checkoutBillDatabase()]);
+    if (customers.error || orders.error || visits.error) throw Error('Unable to read shop activity.');
+    const settings = await database.collection('ae_merchant_profile_settings').doc(merchantId).get();
+    return res.json({ customers: customers.data, orders: orders.data, visits: visits.data, counts: { customers: customers.count, orders: orders.count, visits: visits.count }, settings: settings.data() || {}, page });
+  } catch { return res.status(503).json({ error: 'Merchant activity is unavailable. Please retry.' }); }
 });
-app.put('/api/merchant-trading-times/:id',requireAuth,async(req,res)=>{
-  if(!['admin','field_manager'].includes(req.auth.profile.role)||!await canReadTradingTimes(req,req.params.id))return res.status(403).json({error:'Not authorized to edit this shop.'});
-  let times;try{times=validateTradingTimes(req.body);}catch(error){return res.status(400).json({error:error.message});}
-  try{const db=await checkoutBillDatabase();await db.collection('ae_merchant_profile_settings').doc(req.params.id).set({...times,updated_at:new Date().toISOString(),updated_by:req.auth.profile.id},{merge:true});return res.json(times);}catch{return res.status(503).json({error:'Time ranges could not be saved. Please retry.'});}
+app.put('/api/merchant-trading-times/:id', requireAuth, async (req, res) => {
+  if (!['admin', 'field_manager'].includes(req.auth.profile.role) || !await canReadTradingTimes(req, req.params.id)) return res.status(403).json({ error: 'Not authorized to edit this shop.' });
+  let times; try { times = validateTradingTimes(req.body); } catch (error) { return res.status(400).json({ error: error.message }); }
+  try { const db = await checkoutBillDatabase(); await db.collection('ae_merchant_profile_settings').doc(req.params.id).set({ ...times, updated_at: new Date().toISOString(), updated_by: req.auth.profile.id }, { merge: true }); return res.json(times); } catch { return res.status(503).json({ error: 'Time ranges could not be saved. Please retry.' }); }
 });
 app.patch('/api/admin/merchants/:id/settings', requireAuth, requireRole('admin'), async (req, res) => {
   try { return res.json({ settings: await saveMerchantOperatingSettings(req.params.id, req.body, req.auth.profile.id) }); }
@@ -4021,14 +4031,14 @@ app.get('/api/merchants/:id', requireAuth, async (req, res, next) => {
     .maybeSingle();
   if (error) return res.status(500).json({ success: false, error: error.message });
   if (!data) return res.status(404).json({ success: false, error: 'Merchant not found' });
-  
+
   const { data: redemptionData } = await supabaseAdmin
     .from('point_redemptions')
     .select('points_redeemed')
     .eq('merchant_id', req.params.id);
-  
+
   data.total_points_redeemed = (redemptionData || []).reduce((sum, r) => sum + r.points_redeemed, 0);
-  
+
   return res.json({ success: true, data });
 });
 
@@ -4266,7 +4276,7 @@ app.get('/api/merchants/:id/entitlements', requireAuth, async (req, res) => {
   if (req.auth.profile.role !== 'admin' && req.auth.profile.merchant_id !== req.params.id) return res.status(403).json({ success: false, error: 'Forbidden' });
   const key = `merchant_entitlements_${cleanText(req.params.id, 100)}`;
   const { data } = await supabaseAdmin.from('app_settings').select('value').eq('key', key).maybeSingle();
-  let value = defaultMerchantEntitlements; try { if (data?.value) value = { ...defaultMerchantEntitlements, ...JSON.parse(data.value), features: { ...defaultMerchantEntitlements.features, ...JSON.parse(data.value).features }, limits: { ...defaultMerchantEntitlements.limits, ...JSON.parse(data.value).limits } }; } catch (_) {}
+  let value = defaultMerchantEntitlements; try { if (data?.value) value = { ...defaultMerchantEntitlements, ...JSON.parse(data.value), features: { ...defaultMerchantEntitlements.features, ...JSON.parse(data.value).features }, limits: { ...defaultMerchantEntitlements.limits, ...JSON.parse(data.value).limits } }; } catch (_) { }
   res.json({ success: true, data: value });
 });
 app.patch('/api/merchants/:id/entitlements', requireAuth, requireRole('admin'), async (req, res) => {
@@ -4280,9 +4290,9 @@ app.patch('/api/merchants/:id/entitlements', requireAuth, requireRole('admin'), 
 app.get('/api/merchants', requireAuth, async (req, res) => {
   if (req.auth.profile.role === 'admin') {
     const cleanup = (async () => {
-      const jobs = await supabaseAdmin.from('merchant_removal_jobs').select('merchant_id').is('completed_at',null).limit(3);
-      for (const job of jobs.data || []) await require('./backend/merchant-removal.cjs').cleanupMerchantRemoval({db:supabaseAdmin,database:checkoutBillDatabase,merchantId:job.merchant_id});
-    })().catch(error => console.warn('Merchant cleanup retry unavailable:',error.message));
+      const jobs = await supabaseAdmin.from('merchant_removal_jobs').select('merchant_id').is('completed_at', null).limit(3);
+      for (const job of jobs.data || []) await require('./backend/merchant-removal.cjs').cleanupMerchantRemoval({ db: supabaseAdmin, database: checkoutBillDatabase, merchantId: job.merchant_id });
+    })().catch(error => console.warn('Merchant cleanup retry unavailable:', error.message));
     if (vercelWaitUntil) vercelWaitUntil(cleanup);
   }
   const paging = paginationFromRequest(req, 20, 100);
@@ -4290,7 +4300,7 @@ app.get('/api/merchants', requireAuth, async (req, res) => {
     .select('id, merchant_code, name, email, phone, created_at, category_id, merchant_categories(name)', paging.enabled ? { count: 'exact' } : undefined)
     .order('name');
   if (req.auth.profile.role === 'merchant') query = query.eq('id', req.auth.profile.merchant_id);
-  else if(req.auth.profile.role!=='admin')query=excludeHiddenLiveMerchant(query);
+  else if (req.auth.profile.role !== 'admin') query = excludeHiddenLiveMerchant(query);
   if (req.query.networkId) query = query.eq('network_id', req.query.networkId);
   if (paging.search) {
     const pattern = `%${paging.search}%`;
@@ -4332,7 +4342,7 @@ app.get('/api/merchants', requireAuth, async (req, res) => {
           pushStates.set(d.merchant_id, true);
         }
       });
-    } catch (_) {}
+    } catch (_) { }
   }
   res.json({
     success: true,
@@ -4439,7 +4449,7 @@ app.get('/api/merchants/:id/summary', requireAuth, requireRole('admin'), async (
 });
 
 app.post('/api/merchants', requireAuth, (req, res, next) => {
-  if(req.body.trading_times){try{validateTradingTimes(req.body.trading_times);}catch(error){return res.status(400).json({error:error.message});}}
+  if (req.body.trading_times) { try { validateTradingTimes(req.body.trading_times); } catch (error) { return res.status(400).json({ error: error.message }); } }
   if (!['admin', 'field_manager'].includes(req.auth.profile?.role)) {
     return res.status(403).json({ success: false, error: 'Admin or Field manager access required' });
   }
@@ -4450,7 +4460,7 @@ app.post('/api/merchants', requireAuth, (req, res, next) => {
   const phone = normalizePhone(req.body.phone);
   let category_id = cleanText(req.body.category_id, 100) || null;
   const route_name = cleanText(req.body.route_name, 80) || null;
-  if (route_name && !(await require('./backend/merchant-route-catalog.cjs').validRoute(supabaseAdmin,route_name))) {
+  if (route_name && !(await require('./backend/merchant-route-catalog.cjs').validRoute(supabaseAdmin, route_name))) {
     return res.status(400).json({ success: false, error: 'Select a valid merchant route' });
   }
   const password = typeof req.body.password === 'string' ? req.body.password : '';
@@ -4550,9 +4560,9 @@ app.post('/api/merchants', requireAuth, (req, res, next) => {
   }
 
   let onboardingMapWarning = null;
-  if(req.body.trading_times){
-    try{const times=validateTradingTimes(req.body.trading_times),db=await checkoutBillDatabase();await db.collection('ae_merchant_profile_settings').doc(merchant.id).set({...times,updated_by:req.auth.profile.id,updated_at:new Date().toISOString()},{merge:true});}
-    catch(error){onboardingMapWarning='Merchant created, but peak/low hours were not saved. Open merchant details and save the time ranges again. Do not create the merchant again.';}
+  if (req.body.trading_times) {
+    try { const times = validateTradingTimes(req.body.trading_times), db = await checkoutBillDatabase(); await db.collection('ae_merchant_profile_settings').doc(merchant.id).set({ ...times, updated_by: req.auth.profile.id, updated_at: new Date().toISOString() }, { merge: true }); }
+    catch (error) { onboardingMapWarning = 'Merchant created, but peak/low hours were not saved. Open merchant details and save the time ranges again. Do not create the merchant again.'; }
   }
   if (req.auth.profile?.role === 'field_manager') {
     try {
@@ -4665,21 +4675,21 @@ app.post('/api/merchants/:id/reset-password', requireAuth, (req, res, next) => {
   });
 });
 
-require('./backend/deleted-merchants.cjs').registerDeletedMerchants(app,{db:supabaseAdmin,auth:requireAuth,adminRole:requireRole('admin')});
+require('./backend/deleted-merchants.cjs').registerDeletedMerchants(app, { db: supabaseAdmin, auth: requireAuth, adminRole: requireRole('admin') });
 
 app.delete('/api/merchants/:id', requireAuth, requireRole('admin'), async (req, res) => {
   const merchantId = cleanText(req.params.id, 100);
-  if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(merchantId)) return res.status(400).json({error:'Invalid merchant ID'});
-  if (req.body?.confirmation !== 'DELETE') return res.status(400).json({error:'Confirm merchant deletion first.'});
+  if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(merchantId)) return res.status(400).json({ error: 'Invalid merchant ID' });
+  if (req.body?.confirmation !== 'DELETE') return res.status(400).json({ error: 'Confirm merchant deletion first.' });
   try {
-    const { error } = await supabaseAdmin.rpc('admin_archive_merchant', {p_admin:req.auth.profile.id,p_merchant:merchantId});
+    const { error } = await supabaseAdmin.rpc('admin_archive_merchant', { p_admin: req.auth.profile.id, p_merchant: merchantId });
     if (error) {
-      const code=error.code;
-      const status=code==='23503'?409:code==='P0002'?404:code==='42501'?403:503;
-      return res.status(status).json({success:false,error:code==='23503'?'A linked account record needs review before removal. No records were removed.':code==='P0002'?'Merchant not found':code==='42501'?'Admin access required':'Merchant removal is unavailable. Please retry or contact support.'});
+      const code = error.code;
+      const status = code === '23503' ? 409 : code === 'P0002' ? 404 : code === '42501' ? 403 : 503;
+      return res.status(status).json({ success: false, error: code === '23503' ? 'A linked account record needs review before removal. No records were removed.' : code === 'P0002' ? 'Merchant not found' : code === '42501' ? 'Admin access required' : 'Merchant removal is unavailable. Please retry or contact support.' });
     }
-    res.json({success:true,removed:true,archived:true,deletedCustomers:0,cleanupPending:false});
-  } catch { res.status(503).json({success:false,error:'Could not confirm deletion. Refresh the merchant list before retrying.'}); }
+    res.json({ success: true, removed: true, archived: true, deletedCustomers: 0, cleanupPending: false });
+  } catch { res.status(503).json({ success: false, error: 'Could not confirm deletion. Refresh the merchant list before retrying.' }); }
 });
 
 function customerOrderDto(row) {
@@ -4844,12 +4854,12 @@ app.get('/api/notifications', requireAuth, async (req, res) => {
     requestNo: '', status: '', url: item.target_url || (item.event_type === 'product_list' ? '/customer-product-lists' : '/orders'),
     eventType: item.event_type, entityId: item.entity_id,
   })), ...legacy];
-  if(req.auth.profile.role === 'merchant') {
+  if (req.auth.profile.role === 'merchant') {
     try {
-      const database=await checkoutBillDatabase();
-      const targets=await database.collection('ae_sales_targets').where('merchantId','==',req.auth.profile.merchant_id).get();
-      targets.docs.forEach(doc=>{const target=doc.data();if(target.notified){if(!target.readAt)salesTargetUnreadCount+=1;notifications.push({id:`sales-target:${doc.id}`,merchantId:target.merchantId,customerOrderId:null,title:'Sales target achieved!',body:`Your recorded AE sales reached your ${target.label || target.month} target.`,readAt:target.readAt || null,createdAt:target.achievedAt,requestNo:'',status:'',url:`/dashboard?month=${target.month}`});}});
-    }catch(error){console.warn('Sales target notifications unavailable:',error.message);}
+      const database = await checkoutBillDatabase();
+      const targets = await database.collection('ae_sales_targets').where('merchantId', '==', req.auth.profile.merchant_id).get();
+      targets.docs.forEach(doc => { const target = doc.data(); if (target.notified) { if (!target.readAt) salesTargetUnreadCount += 1; notifications.push({ id: `sales-target:${doc.id}`, merchantId: target.merchantId, customerOrderId: null, title: 'Sales target achieved!', body: `Your recorded AE sales reached your ${target.label || target.month} target.`, readAt: target.readAt || null, createdAt: target.achievedAt, requestNo: '', status: '', url: `/dashboard?month=${target.month}` }); } });
+    } catch (error) { console.warn('Sales target notifications unavailable:', error.message); }
   }
   let lowBalanceUnreadCount = 0;
   if (req.auth.profile.role === 'admin') {
@@ -4879,22 +4889,22 @@ app.get('/api/notifications', requireAuth, async (req, res) => {
       console.warn('Low merchant balance notifications unavailable:', error.message);
     }
   }
-  notifications.sort((a,b)=>Date.parse(b.createdAt)-Date.parse(a.createdAt));
+  notifications.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
   notifications.splice(limit);
   res.json({ success: true, notifications, unreadCount: Number(appUnreadCount || 0) + legacyUnreadCount + salesTargetUnreadCount + lowBalanceUnreadCount });
 });
 
 app.post('/api/notifications/:id/read', requireAuth, async (req, res) => {
-  if(req.params.id.startsWith('low-balance:')) {
+  if (req.params.id.startsWith('low-balance:')) {
     return req.auth.profile.role === 'admin'
       ? res.json({ success: true })
       : res.status(403).json({ success: false, error: 'Forbidden' });
   }
-  if(req.params.id.startsWith('sales-target:')) {
-    if(req.auth.profile.role!=='merchant')return res.status(403).json({error:'Forbidden'});
-    const docId=req.params.id.slice('sales-target:'.length);
-    if(!docId.startsWith(`${req.auth.profile.merchant_id}_`) || !/^[a-zA-Z0-9_-]+$/.test(docId))return res.status(403).json({error:'Forbidden'});
-    try {const database=await checkoutBillDatabase();await database.collection('ae_sales_targets').doc(docId).update({readAt:new Date().toISOString()});return res.json({success:true});}catch(error){return res.status(500).json({error:error.message});}
+  if (req.params.id.startsWith('sales-target:')) {
+    if (req.auth.profile.role !== 'merchant') return res.status(403).json({ error: 'Forbidden' });
+    const docId = req.params.id.slice('sales-target:'.length);
+    if (!docId.startsWith(`${req.auth.profile.merchant_id}_`) || !/^[a-zA-Z0-9_-]+$/.test(docId)) return res.status(403).json({ error: 'Forbidden' });
+    try { const database = await checkoutBillDatabase(); await database.collection('ae_sales_targets').doc(docId).update({ readAt: new Date().toISOString() }); return res.json({ success: true }); } catch (error) { return res.status(500).json({ error: error.message }); }
   }
   if (req.params.id.startsWith('firebase:')) {
     try {
@@ -4922,7 +4932,7 @@ app.get('/api/offers', requireAuth, async (req, res) => {
     'id,merchant_id,title,description,category,audience,image_path,expires_at,status,rejection_reason,reviewed_at,broadcast_at,created_at,updated_at,merchants(name,merchant_code),offer_campaigns(id,status,total_recipients,queued_count,processing_count,sent_count,delivered_count,read_count,failed_count,skipped_count,started_at,completed_at,created_at)',
     { count: 'exact' },
   ).order('created_at', { ascending: false });
-  if(req.auth.profile.role==='admin'&&req.query.ids){const ids=String(req.query.ids).split(',').filter(id=>/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)).slice(0,50);if(!ids.length)return res.json({success:true,offers:[],pagination:paginationMeta(paging,0)});query=query.in('id',ids);}
+  if (req.auth.profile.role === 'admin' && req.query.ids) { const ids = String(req.query.ids).split(',').filter(id => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)).slice(0, 50); if (!ids.length) return res.json({ success: true, offers: [], pagination: paginationMeta(paging, 0) }); query = query.in('id', ids); }
   if (req.auth.profile.role === 'merchant') {
     query = query.eq('merchant_id', req.auth.profile.merchant_id);
   }
@@ -5036,10 +5046,10 @@ app.post(
     const title = cleanText(req.body.title, 120);
     const description = cleanText(req.body.description, 1000);
     const category = cleanText(req.body.category, 80) || null;
-    let segment=null;
-    if(req.body.audience==='purchase_range') {
-      try {segment=require('./backend/purchase-segment.cjs').purchaseSegment(JSON.parse(req.body.purchaseSegment || '{}'));}
-      catch(error){return res.status(400).json({error:error.message});}
+    let segment = null;
+    if (req.body.audience === 'purchase_range') {
+      try { segment = require('./backend/purchase-segment.cjs').purchaseSegment(JSON.parse(req.body.purchaseSegment || '{}')); }
+      catch (error) { return res.status(400).json({ error: error.message }); }
     }
     const expiresAt = new Date(req.body.expiresAt);
     if (!title || !description || !Number.isFinite(expiresAt.getTime()) || expiresAt <= new Date()) {
@@ -5069,8 +5079,8 @@ app.post(
         title,
         description,
         category,
-        audience: segment?'purchase_range':req.body.audience === 'loyal' ? 'loyal' : 'all',
-        ...(segment?{purchase_segment:segment}:{}),
+        audience: segment ? 'purchase_range' : req.body.audience === 'loyal' ? 'loyal' : 'all',
+        ...(segment ? { purchase_segment: segment } : {}),
         image_path: imagePath,
         expires_at: expiresAt.toISOString(),
         status,
@@ -5204,7 +5214,7 @@ app.put(
       } else if (req.body.removeBanner === 'true' || req.body.remove_banner === 'true') {
         const oldBanner = await getOfferBannerPath(offerId);
         if (oldBanner) {
-          await supabaseAdmin.storage.from(OFFER_IMAGE_BUCKET).remove([oldBanner]).catch(() => {});
+          await supabaseAdmin.storage.from(OFFER_IMAGE_BUCKET).remove([oldBanner]).catch(() => { });
         }
         await setOfferBannerPath(offerId, null);
       }
@@ -5268,7 +5278,7 @@ app.delete(
           return res.json({ success: true });
         }
       }
-    } catch (_) {}
+    } catch (_) { }
 
     const { data: currentOffer, error: findError } = await supabaseAdmin.from('offers').select('id,image_path').eq('id', offerId).maybeSingle();
     if (findError || !currentOffer) return res.status(404).json({ success: false, error: 'Offer was not found' });
@@ -5948,7 +5958,7 @@ async function onboardShopCustomer(req, res) {
     .maybeSingle();
   let createdCustomer = false;
   if (error) return res.status(400).json({ success: false, error: error.message });
-  if (customer && req.newCustomerOnly === true) return res.status(409).json({success:false,code:'CUSTOMER_ALREADY_REGISTERED',error:'This mobile number is already registered. Please try another number.'});
+  if (customer && req.newCustomerOnly === true) return res.status(409).json({ success: false, code: 'CUSTOMER_ALREADY_REGISTERED', error: 'This mobile number is already registered. Please try another number.' });
   if (!customer) {
     const { data: merchantData } = await supabaseAdmin.from('active_merchants').select('network_id').eq('id', merchantId).single();
     const networkId = merchantData?.network_id;
@@ -5956,7 +5966,7 @@ async function onboardShopCustomer(req, res) {
     const customerCode = `C${Date.now().toString(36).toUpperCase()}`;
     const temporaryPassword = phone.replace(/\D/g, '').slice(-6).padStart(6, '0');
     const passwordHash = hashPassword(temporaryPassword);
-    
+
     const created = await supabaseAdmin.from('customers').insert({
       customer_code: customerCode,
       name,
@@ -6038,15 +6048,15 @@ async function onboardShopCustomer(req, res) {
   });
 }
 app.post('/api/customers', requireAuth, onboardShopCustomer);
-async function resolvePucReminderTemplate(shop){
- if(!WA_TOKEN)return null;
- return {name:'ae_puc_partner_expiry_reminder_v1',language:'en'};
+async function resolvePucReminderTemplate(shop) {
+  if (!WA_TOKEN) return null;
+  return { name: 'ae_puc_partner_expiry_reminder_v1', language: 'en' };
 }
-require('./backend/puc-reminders.cjs').registerPucReminders(app,{db:supabaseAdmin,database:checkoutBillDatabase,auth:requireAuth,merchantRole:requireRole('merchant'),send:sendWhatsAppTemplate,resolveTemplate:resolvePucReminderTemplate,pushCustomer:pushToCustomer});
-require('./backend/puc-subscription.cjs').registerPucSubscription(app,{db:supabaseAdmin,auth:requireAuth,merchantRole:requireRole('merchant'),razorpay,publicKey:process.env.RAZORPAY_KEY_ID||''});
-require('./backend/puc-register.cjs').registerPuc(app,{db:supabaseAdmin,database:checkoutBillDatabase,auth:requireAuth,merchantRole:requireRole('merchant'),rewards:getAdminRewardConfig,billingAvailable:Boolean(razorpay&&process.env.RAZORPAY_KEY_ID&&process.env.RAZORPAY_KEY_SECRET&&process.env.RAZORPAY_PUC_MONTHLY_PLAN_ID&&process.env.RAZORPAY_PUC_WEBHOOK_SECRET),onboard:async(req,value,key)=>{let status=200,body;await onboardShopCustomer({...req,body:{name:value.name,phone:value.phone,amount:value.amount,rewardPercentage:value.rate,location:'PUC vehicle test'},get:header=>header.toLowerCase()==='idempotency-key'?key:req.get(header)},{status(code){status=code;return this;},json(data){body=data;return this;}});return {status,body};}});
-require('./backend/salon-bookings.cjs').registerSalonBookings(app,{auth:requireAuth,customerAuth:requireCustomerAuth,merchantRole:requireRole('merchant'),database:checkoutBillDatabase,supabase:supabaseAdmin,pushCustomer:pushToCustomer,pushMerchant:pushToMerchant,sendWhatsApp:(WA_TOKEN&&WA_PHONE_ID&&WA_SALON_CONFIRM_TEMPLATE)?({customerId,merchantId,recipient,components})=>sendWhatsAppTemplate({customerId,merchantId,messageType:'salon_confirmation',recipient,templateName:WA_SALON_CONFIRM_TEMPLATE,components,languageCode:WA_TEMPLATE_LANGUAGE}):null,onboard:async(req,value,key)=>{let status=200,body;await onboardShopCustomer({...req,body:{name:value.name,phone:value.phone,amount:value.amount,rewardPercentage:value.rate,location:value.location||'Salon Appointment'},get:header=>header.toLowerCase()==='idempotency-key'?key:req.get(header)},{status(code){status=code;return this;},json(data){body=data;return this;}});return {status,body};}});
-require('./backend/shop-chat.cjs').registerShopChat(app,{auth:requireAuth,customerAuth:requireCustomerAuth,merchantRole:requireRole('merchant'),database:checkoutBillDatabase,supabase:supabaseAdmin,pushCustomer:pushToCustomer,pushMerchant:pushToMerchant,cleanText});
+require('./backend/puc-reminders.cjs').registerPucReminders(app, { db: supabaseAdmin, database: checkoutBillDatabase, auth: requireAuth, merchantRole: requireRole('merchant'), send: sendWhatsAppTemplate, resolveTemplate: resolvePucReminderTemplate, pushCustomer: pushToCustomer });
+require('./backend/puc-subscription.cjs').registerPucSubscription(app, { db: supabaseAdmin, auth: requireAuth, merchantRole: requireRole('merchant'), razorpay, publicKey: process.env.RAZORPAY_KEY_ID || '' });
+require('./backend/puc-register.cjs').registerPuc(app, { db: supabaseAdmin, database: checkoutBillDatabase, auth: requireAuth, merchantRole: requireRole('merchant'), rewards: getAdminRewardConfig, billingAvailable: Boolean(razorpay && process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET && process.env.RAZORPAY_PUC_MONTHLY_PLAN_ID && process.env.RAZORPAY_PUC_WEBHOOK_SECRET), onboard: async (req, value, key) => { let status = 200, body; await onboardShopCustomer({ ...req, body: { name: value.name, phone: value.phone, amount: value.amount, rewardPercentage: value.rate, location: 'PUC vehicle test' }, get: header => header.toLowerCase() === 'idempotency-key' ? key : req.get(header) }, { status(code) { status = code; return this; }, json(data) { body = data; return this; } }); return { status, body }; } });
+require('./backend/salon-bookings.cjs').registerSalonBookings(app, { auth: requireAuth, customerAuth: requireCustomerAuth, merchantRole: requireRole('merchant'), database: checkoutBillDatabase, supabase: supabaseAdmin, pushCustomer: pushToCustomer, pushMerchant: pushToMerchant, sendWhatsApp: (WA_TOKEN && WA_PHONE_ID && WA_SALON_CONFIRM_TEMPLATE) ? ({ customerId, merchantId, recipient, components }) => sendWhatsAppTemplate({ customerId, merchantId, messageType: 'salon_confirmation', recipient, templateName: WA_SALON_CONFIRM_TEMPLATE, components, languageCode: WA_TEMPLATE_LANGUAGE }) : null, onboard: async (req, value, key) => { let status = 200, body; await onboardShopCustomer({ ...req, body: { name: value.name, phone: value.phone, amount: value.amount, rewardPercentage: value.rate, location: value.location || 'Salon Appointment' }, get: header => header.toLowerCase() === 'idempotency-key' ? key : req.get(header) }, { status(code) { status = code; return this; }, json(data) { body = data; return this; } }); return { status, body }; } });
+require('./backend/shop-chat.cjs').registerShopChat(app, { auth: requireAuth, customerAuth: requireCustomerAuth, merchantRole: requireRole('merchant'), database: checkoutBillDatabase, supabase: supabaseAdmin, pushCustomer: pushToCustomer, pushMerchant: pushToMerchant, cleanText });
 
 app.get('/api/customers/scan/:code', requireAuth, requireRole('merchant'), async (req, res) => {
   const identifier = cleanText(req.params.code, 100);
@@ -6100,9 +6110,9 @@ app.get('/api/customer/checkout-bills', requireCustomerAuth, async (req, res) =>
   try {
     const database = await checkoutBillDatabase();
     const snapshot = await database.collection('ae_checkout_bills').where('customerId', '==', req.customer.id).where('dismissed', '==', false).get();
-    const pending = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })).filter(bill => bill.createdAt > Date.now() - 86400000).sort((a,b) => a.createdAt - b.createdAt).slice(0,20);
+    const pending = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })).filter(bill => bill.createdAt > Date.now() - 86400000).sort((a, b) => a.createdAt - b.createdAt).slice(0, 20);
     res.setHeader('Cache-Control', 'no-store');
-    const bills = await Promise.all(pending.map(async bill => { let payment=null; try { if(bill.merchantId) payment=merchantUpi.paymentDetails(await merchantUpi.read(bill.merchantId),bill.merchantName,Number(bill.payable)); } catch {} return {...bill,payment}; }));
+    const bills = await Promise.all(pending.map(async bill => { let payment = null; try { if (bill.merchantId) payment = merchantUpi.paymentDetails(await merchantUpi.read(bill.merchantId), bill.merchantName, Number(bill.payable)); } catch { } return { ...bill, payment }; }));
     return res.json({ bills });
   } catch (error) { console.warn('Checkout bill lookup failed:', error.message); return res.status(503).json({ error: 'Bill notifications are currently unavailable.' }); }
 });
@@ -6120,15 +6130,15 @@ app.post('/api/customer/checkout-bills/:id/dismiss', requireCustomerAuth, async 
   } catch { return res.status(404).json({ error: 'Could not close bill' }); }
 });
 
-const counterStaffAccess=require('./backend/counter-staff.cjs').registerCounterStaff(app,{database:checkoutBillDatabase,supabase:supabaseAdmin,auth:requireAuth,merchantRole:requireRole('merchant'),customerAuth:requireCustomerAuth,normalizePhone,signingSecret:()=>process.env.COUNTER_STAFF_JWT_SECRET||process.env.CUSTOMER_JWT_SECRET,discount:redemptionDiscount,points:calculateFixedPurchasePoints,pushCustomer:pushToCustomer,merchantPush:pushToMerchant,sendPush:sendPushNotification,background:scheduleBackground,checkout:async args=>{let status=200,body;await runMerchantCheckout({auth:{profile:{merchant_id:args.merchantId}},body:{customerCode:args.customerCode,amount:args.amount,rewardPercentage:args.quote.pointsPer100,pointsToRedeem:args.quote.pointsToRedeem,discountType:args.quote.discountType,discountValue:args.quote.discountValue,paymentMode:'pilot_app_only',location:'Counter Staff: '+args.staffName},get:name=>name.toLowerCase()==='idempotency-key'?'counter-'+args.requestId:undefined},{status(code){status=code;return this;},json(data){body=data;return this;}});return {status,body};}});
-require('./backend/counter-customers.cjs').registerCounterCustomers(app,{...counterStaffAccess,database:checkoutBillDatabase,onboard:async value=>{const db=await checkoutBillDatabase(),doc=await db.collection('ae_counter_settings').doc(value.merchantId).get();const rate=doc.exists?Number(doc.data().pointsPer100):10;let status=200,body;await onboardShopCustomer({auth:{profile:{role:'merchant',merchant_id:value.merchantId}},body:{name:value.name,phone:value.phone,amount:value.amount,rewardPercentage:rate,location:'Counter Staff: '+value.staffName},get:name=>name.toLowerCase()==='idempotency-key'?value.requestKey:undefined},{status(code){status=code;return this;},json(data){body=data;return this;}});return {status,body};}});
+const counterStaffAccess = require('./backend/counter-staff.cjs').registerCounterStaff(app, { database: checkoutBillDatabase, supabase: supabaseAdmin, auth: requireAuth, merchantRole: requireRole('merchant'), customerAuth: requireCustomerAuth, normalizePhone, signingSecret: () => process.env.COUNTER_STAFF_JWT_SECRET || process.env.CUSTOMER_JWT_SECRET, discount: redemptionDiscount, points: calculateFixedPurchasePoints, pushCustomer: pushToCustomer, merchantPush: pushToMerchant, sendPush: sendPushNotification, background: scheduleBackground, checkout: async args => { let status = 200, body; await runMerchantCheckout({ auth: { profile: { merchant_id: args.merchantId } }, body: { customerCode: args.customerCode, amount: args.amount, rewardPercentage: args.quote.pointsPer100, pointsToRedeem: args.quote.pointsToRedeem, discountType: args.quote.discountType, discountValue: args.quote.discountValue, paymentMode: 'pilot_app_only', location: 'Counter Staff: ' + args.staffName }, get: name => name.toLowerCase() === 'idempotency-key' ? 'counter-' + args.requestId : undefined }, { status(code) { status = code; return this; }, json(data) { body = data; return this; } }); return { status, body }; } });
+require('./backend/counter-customers.cjs').registerCounterCustomers(app, { ...counterStaffAccess, database: checkoutBillDatabase, onboard: async value => { const db = await checkoutBillDatabase(), doc = await db.collection('ae_counter_settings').doc(value.merchantId).get(); const rate = doc.exists ? Number(doc.data().pointsPer100) : 10; let status = 200, body; await onboardShopCustomer({ auth: { profile: { role: 'merchant', merchant_id: value.merchantId } }, body: { name: value.name, phone: value.phone, amount: value.amount, rewardPercentage: rate, location: 'Counter Staff: ' + value.staffName }, get: name => name.toLowerCase() === 'idempotency-key' ? value.requestKey : undefined }, { status(code) { status = code; return this; }, json(data) { body = data; return this; } }); return { status, body }; } });
 
-require('./backend/admin-counter-report.cjs').registerAdminCounterReport(app,{database:checkoutBillDatabase,supabase:supabaseAdmin,auth:requireAuth,adminRole:requireRole('admin')});
-require('./backend/counter-history.cjs').registerCounterHistory(app,{...counterStaffAccess,database:checkoutBillDatabase,auth:requireAuth,merchantRole:requireRole('merchant')});
-require('./backend/counter-product-lists.cjs').registerCounterProductLists(app,{...counterStaffAccess,db:supabaseAdmin,database:checkoutBillDatabase,imageUrl:signedOfferImageUrl,pushToCustomer,pushToMerchant,pushToRole});
+require('./backend/admin-counter-report.cjs').registerAdminCounterReport(app, { database: checkoutBillDatabase, supabase: supabaseAdmin, auth: requireAuth, adminRole: requireRole('admin') });
+require('./backend/counter-history.cjs').registerCounterHistory(app, { ...counterStaffAccess, database: checkoutBillDatabase, auth: requireAuth, merchantRole: requireRole('merchant') });
+require('./backend/counter-product-lists.cjs').registerCounterProductLists(app, { ...counterStaffAccess, db: supabaseAdmin, database: checkoutBillDatabase, imageUrl: signedOfferImageUrl, pushToCustomer, pushToMerchant, pushToRole });
 require('./backend/shop-checkout-requests.cjs').registerShopRequests(app, { database: checkoutBillDatabase, supabase: supabaseAdmin, customerAuth: requireCustomerAuth, auth: requireAuth, merchantRole: requireRole('merchant'), adminRole: requireRole('admin'), push: pushToMerchant, background: scheduleBackground });
 
-require('./backend/counter-scan.cjs').registerCounterScan(app,{...counterStaffAccess,database:checkoutBillDatabase,discount:redemptionDiscount,points:calculateFixedPurchasePoints,lookupCustomer:async code=>{const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(code);const result=await supabaseAdmin.from('customers').select('id,customer_code,name,reward_points').eq(uuid?'id':'customer_code',code).maybeSingle();if(result.error)throw Error('Customer verification is temporarily unavailable. Please try again.');return result.data;}});
+require('./backend/counter-scan.cjs').registerCounterScan(app, { ...counterStaffAccess, database: checkoutBillDatabase, discount: redemptionDiscount, points: calculateFixedPurchasePoints, lookupCustomer: async code => { const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(code); const result = await supabaseAdmin.from('customers').select('id,customer_code,name,reward_points').eq(uuid ? 'id' : 'customer_code', code).maybeSingle(); if (result.error) throw Error('Customer verification is temporarily unavailable. Please try again.'); return result.data; } });
 async function redemptionMinimumBill(merchantId) {
   const db = await checkoutBillDatabase();
   const snapshot = await db.collection('ae_counter_settings').doc(merchantId).get();
@@ -6160,8 +6170,8 @@ async function runMerchantCheckout(req, res) {
   if (pointsToRedeem > 0) {
     let minimumBill;
     try { minimumBill = await redemptionMinimumBill(req.auth.profile.merchant_id); }
-    catch { return res.status(503).json({success:false,error:'Could not verify the shop minimum bill. Please retry.'}); }
-    if (amount < minimumBill) return res.status(400).json({success:false,error:'This shop requires a bill of at least ₹'+minimumBill+' for redemption.'});
+    catch { return res.status(503).json({ success: false, error: 'Could not verify the shop minimum bill. Please retry.' }); }
+    if (amount < minimumBill) return res.status(400).json({ success: false, error: 'This shop requires a bill of at least ₹' + minimumBill + ' for redemption.' });
     const customerIsUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(customerCode);
     const { data: customer, error: customerError } = await supabaseAdmin.from('customers').select('id, reward_points').eq(customerIsUuid ? 'id' : 'customer_code', customerCode).maybeSingle();
     if (customerError) return res.status(500).json({ success: false, error: 'Unable to read customer balance. Please try again.' });
@@ -6172,34 +6182,34 @@ async function runMerchantCheckout(req, res) {
     if (!discount) return res.status(400).json({ success: false, error: 'Discount value must be zero or greater.' });
     redemptionContext = { customer, membership, discountPercentage: discount.percentage, discountAmount: discount.amount, discountType: discount.type, discountValue: discount.value };
   }
-  
-  if(req.body.couponCode&&redemptionContext)redemptionContext.discountAmount=Math.round(redemptionContext.discountAmount*100)/100;
+
+  if (req.body.couponCode && redemptionContext) redemptionContext.discountAmount = Math.round(redemptionContext.discountAmount * 100) / 100;
   let checkoutResult;
   try {
     const purchaseParameters = {
-    p_customer_code: customerCode,
-    p_merchant_id: req.auth.profile.merchant_id,
-    p_amount: amount,
-    // The database function expects the earning rate (points per ₹100),
-    // not the already-calculated transaction total. Passing selectedPoints
-    // here caused ₹10,000 purchases to award 10,000 points.
-    p_points_per_100: requestedRate,
-    p_source: 'qr',
-    p_location: cleanText(req.body.location, 160) || 'In-store',
-  };
-    if(req.body.couponCode){
-      const isUuid=/^[a-f0-9-]{36}$/i.test(customerCode);const found=await supabaseAdmin.from('customers').select('id').eq(isUuid?'id':'customer_code',customerCode).maybeSingle();
-      if(found.error||!found.data)return res.status(400).json({error:'Unable to verify coupon customer.'});
-      checkoutResult=await require('./backend/checkout-coupon.cjs').checkoutWithCoupon({database:checkoutBillDatabase,code:req.body.couponCode,merchantId:req.auth.profile.merchant_id,customerId:found.data.id,bill:amount,discount:Number(redemptionContext?.discountAmount||0),rate:requestedRate,pointsToRedeem,operationKey:req.get('Idempotency-Key'),context:{location:purchaseParameters.p_location,paymentMode:req.body.paymentMode||'pilot_app_only'},run:async key=>{req.checkoutPurchaseStarted=true;return processPurchase(purchaseParameters,key,redemptionContext,true);}});
-    }else{req.checkoutPurchaseStarted=true;checkoutResult=await processPurchase(purchaseParameters,req.get('Idempotency-Key'),redemptionContext);}
-  }catch(error){return res.status(error.status||503).json({success:false,error:error.message||'Coupon checkout unavailable.'});}
-  const {data,error,redemption:atomicRedemption,couponDiscount=0,couponReplay=false}=checkoutResult;
+      p_customer_code: customerCode,
+      p_merchant_id: req.auth.profile.merchant_id,
+      p_amount: amount,
+      // The database function expects the earning rate (points per ₹100),
+      // not the already-calculated transaction total. Passing selectedPoints
+      // here caused ₹10,000 purchases to award 10,000 points.
+      p_points_per_100: requestedRate,
+      p_source: 'qr',
+      p_location: cleanText(req.body.location, 160) || 'In-store',
+    };
+    if (req.body.couponCode) {
+      const isUuid = /^[a-f0-9-]{36}$/i.test(customerCode); const found = await supabaseAdmin.from('customers').select('id').eq(isUuid ? 'id' : 'customer_code', customerCode).maybeSingle();
+      if (found.error || !found.data) return res.status(400).json({ error: 'Unable to verify coupon customer.' });
+      checkoutResult = await require('./backend/checkout-coupon.cjs').checkoutWithCoupon({ database: checkoutBillDatabase, code: req.body.couponCode, merchantId: req.auth.profile.merchant_id, customerId: found.data.id, bill: amount, discount: Number(redemptionContext?.discountAmount || 0), rate: requestedRate, pointsToRedeem, operationKey: req.get('Idempotency-Key'), context: { location: purchaseParameters.p_location, paymentMode: req.body.paymentMode || 'pilot_app_only' }, run: async key => { req.checkoutPurchaseStarted = true; return processPurchase(purchaseParameters, key, redemptionContext, true); } });
+    } else { req.checkoutPurchaseStarted = true; checkoutResult = await processPurchase(purchaseParameters, req.get('Idempotency-Key'), redemptionContext); }
+  } catch (error) { return res.status(error.status || 503).json({ success: false, error: error.message || 'Coupon checkout unavailable.' }); }
+  const { data, error, redemption: atomicRedemption, couponDiscount = 0, couponReplay = false } = checkoutResult;
   if (error || !data?.[0]) {
     return res.status(400).json({ success: false, error: error?.message || 'Checkout failed' });
   }
   const purchase = data[0];
   const orderId = purchase.order_id || purchase.id;
-  if(couponReplay)return res.status(200).json({success:true,purchase,redemption:atomicRedemption||null,discountAmount:Number(redemptionContext?.discountAmount||0)+couponDiscount,couponDiscount,paymentMode:req.body.paymentMode||'pilot_app_only',whatsapp:{skipped:true,reason:'push_only'}});
+  if (couponReplay) return res.status(200).json({ success: true, purchase, redemption: atomicRedemption || null, discountAmount: Number(redemptionContext?.discountAmount || 0) + couponDiscount, couponDiscount, paymentMode: req.body.paymentMode || 'pilot_app_only', whatsapp: { skipped: true, reason: 'push_only' } });
   let redemption = atomicRedemption || null;
   const { data: merchantForNotification } = await supabaseAdmin
     .from('active_merchants')
@@ -6208,7 +6218,7 @@ async function runMerchantCheckout(req, res) {
     .maybeSingle();
   const merchantName = merchantForNotification?.name || 'your merchant';
   const totalDiscount = Number(redemptionContext?.discountAmount || 0) + couponDiscount;
-  const cashAmount = Math.max(0, Math.round((amount-totalDiscount)*100)/100);
+  const cashAmount = Math.max(0, Math.round((amount - totalDiscount) * 100) / 100);
   let cashPaymentRecorded = null;
   if (req.body.paymentMode === 'cash') {
     const { error: cashPaymentError } = await supabaseAdmin.from('payment_transactions').insert({
@@ -6230,7 +6240,7 @@ async function runMerchantCheckout(req, res) {
         const billRef = database.collection('ae_checkout_bills').doc(billId);
         await database.runTransaction(async tx => {
           if ((await tx.get(billRef)).exists) return;
-          tx.set(billRef, { customerId: purchase.customer_id, merchantId: req.auth.profile.merchant_id, merchantName, total: amount, discount: totalDiscount, regularDiscount: Number(redemptionContext?.discountAmount||0), couponDiscount, payable: cashAmount, paymentMode: req.body.paymentMode === 'cash' ? 'cash' : 'customer_payment', paymentStatus: req.body.paymentMode === 'cash' ? 'paid' : 'pending', createdAt: Date.now(), dismissed: false });
+          tx.set(billRef, { customerId: purchase.customer_id, merchantId: req.auth.profile.merchant_id, merchantName, total: amount, discount: totalDiscount, regularDiscount: Number(redemptionContext?.discountAmount || 0), couponDiscount, payable: cashAmount, paymentMode: req.body.paymentMode === 'cash' ? 'cash' : 'customer_payment', paymentStatus: req.body.paymentMode === 'cash' ? 'paid' : 'pending', createdAt: Date.now(), dismissed: false });
         });
         if (req.body.paymentMode === 'cash') {
           await pushToCustomer(purchase.customer_id, 'Cash payment confirmed ✓', `${merchantName}: ₹${cashAmount.toFixed(2)} received in cash. Your bill is ready in AE.`, { url: '/customer/home', type: 'checkout_bill', billId, paymentMode: 'cash' });
@@ -6291,7 +6301,7 @@ app.get('/api/orders', requireAuth, (req, res, next) => {
       id: row.id, orderNo: row.order_no, cid: row.customers?.customer_code,
       customer: row.customers?.name, phone: row.customers?.phone,
       email: row.customers?.email || '', amount: Number(row.amount),
-      salesAmount: require('./backend/net-sales.cjs').salesAmount(row,rewardDetails.get(row.id)),
+      salesAmount: require('./backend/net-sales.cjs').salesAmount(row, rewardDetails.get(row.id)),
       merchant: row.merchants?.name || '', location: row.location,
       rewardPoints: Number(row.reward_points),
       rewardPercentage: Number(row.reward_percentage),
@@ -6917,15 +6927,15 @@ app.get('/api/dashboard', requireAuth, async (req, res) => {
     p_merchant_id: merchantId,
   });
   if (!analyticsResult.error && analyticsResult.data) {
-    if(merchantId){
-      const saleRows=[];
-      for(let offset=0;;offset+=500){
-        const batch=await supabaseAdmin.from('orders').select('id,merchant_id,amount').eq('merchant_id',merchantId).gte('created_at',from.toISOString()).lt('created_at',to.toISOString()).order('id').range(offset,offset+499);
-        if(batch.error)return res.status(503).json({error:'Sales total is unavailable. Please retry.'});
-        saleRows.push(...(batch.data||[]));if((batch.data||[]).length<500)break;
+    if (merchantId) {
+      const saleRows = [];
+      for (let offset = 0; ; offset += 500) {
+        const batch = await supabaseAdmin.from('orders').select('id,merchant_id,amount').eq('merchant_id', merchantId).gte('created_at', from.toISOString()).lt('created_at', to.toISOString()).order('id').range(offset, offset + 499);
+        if (batch.error) return res.status(503).json({ error: 'Sales total is unavailable. Please retry.' });
+        saleRows.push(...(batch.data || [])); if ((batch.data || []).length < 500) break;
       }
-      try{analyticsResult.data.summary.totalRevenue=await require('./backend/net-sales.cjs').netSales(supabaseAdmin,saleRows);}
-      catch{return res.status(503).json({error:'Sales total is unavailable. Please retry.'});}
+      try { analyticsResult.data.summary.totalRevenue = await require('./backend/net-sales.cjs').netSales(supabaseAdmin, saleRows); }
+      catch { return res.status(503).json({ error: 'Sales total is unavailable. Please retry.' }); }
     }
     if (bucket === 'six-hour') return res.json({ ...analyticsResult.data, summary: { ...analyticsResult.data.summary, totalPointsRedeemed } });
 
@@ -7034,7 +7044,7 @@ app.get('/api/dashboard', requireAuth, async (req, res) => {
     success: true,
     summary: {
       totalOrders: orders.length,
-      totalRevenue: merchantId ? await require('./backend/net-sales.cjs').netSales(supabaseAdmin,orders) : orders.reduce((sum, order) => sum + Number(order.amount), 0),
+      totalRevenue: merchantId ? await require('./backend/net-sales.cjs').netSales(supabaseAdmin, orders) : orders.reduce((sum, order) => sum + Number(order.amount), 0),
       rewardPointsIssued: orders.reduce((sum, order) => sum + Number(order.reward_points), 0),
       totalPointsRedeemed,
       totalCustomers: customersResult.data?.length || 0,
@@ -7053,20 +7063,20 @@ app.get('/api/dashboard', requireAuth, async (req, res) => {
 app.get('/api/settings/reward', requireAuth, async (req, res) => {
   try {
     const adminConfig = await getAdminRewardConfig();
-    
+
     if (req.auth.profile.role === 'admin') {
       res.json({ success: true, rewardOptions: adminConfig.earnOptions, redeemOptions: adminConfig.redeemOptions, subscription: adminConfig.subscription });
     } else {
       const merchantSettings = await getMerchantRewardSettings(req.auth.profile.merchant_id);
-      res.json({ 
-        success: true, 
-        earnOptions: adminConfig.earnOptions, 
+      res.json({
+        success: true,
+        earnOptions: adminConfig.earnOptions,
         redeemOptions: adminConfig.redeemOptions,
         merchantEarnPoints: merchantSettings.earn_points_per_100,
         merchantRedeemDiscount: merchantSettings.redeem_discount_per_100,
         merchantDiscountType: merchantSettings.redeem_discount_type || 'percentage',
         merchantFlatDiscount: merchantSettings.redeem_flat_amount ?? 50
-        ,subscription: adminConfig.subscription
+        , subscription: adminConfig.subscription
       });
     }
   } catch (error) {
@@ -7376,7 +7386,7 @@ if (false) app.post('/api/send-qr-legacy-disabled', requireAuth, async (req, res
     try {
       const { data, error } = await resend.emails.send({
         from: `AE <${process.env.RESEND_FROM_EMAIL}>`,
-        to:   [email],
+        to: [email],
         subject: `Welcome to ${merchant} — Your AE ID: ${cid}`,
         html: `<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;background:#0a0a0f;color:#f0f0fa;border-radius:16px;overflow:hidden">
           <div style="background:linear-gradient(135deg,#7c6ef7,#e84d8a);padding:30px;text-align:center">
@@ -7418,12 +7428,12 @@ if (false) app.post('/api/send-qr-legacy-disabled', requireAuth, async (req, res
   }
 
   // cleanup temp QR
-  try { fs.unlinkSync(qrPath); } catch {}
+  try { fs.unlinkSync(qrPath); } catch { }
 
   return res.json({
-    success:   true,
-    waSent:    results.whatsapp?.sent === true,
-    emailSent: results.email?.sent    === true,
+    success: true,
+    waSent: results.whatsapp?.sent === true,
+    emailSent: results.email?.sent === true,
     results,
   });
 });
@@ -7433,9 +7443,9 @@ if (false) app.post('/api/send-qr-legacy-disabled', requireAuth, async (req, res
 // ══════════════════════════════════════════
 app.get('/api/status', (_req, res) => {
   res.json({
-    supabase:  !!(supabaseAuth && supabaseAdmin),
-    resend:    !!process.env.RESEND_API_KEY,
-    whatsapp:  !!(WA_TOKEN && WA_PHONE_ID),
+    supabase: !!(supabaseAuth && supabaseAdmin),
+    resend: !!process.env.RESEND_API_KEY,
+    whatsapp: !!(WA_TOKEN && WA_PHONE_ID),
     fromEmail: process.env.RESEND_FROM_EMAIL || null,
     waPhoneId: WA_PHONE_ID || null,
     waRegistrationTemplate: WA_REGISTRATION_TEMPLATE,
@@ -7456,7 +7466,7 @@ app.post('/api/payments/create-subscription', requireAuth, async (req, res) => {
   try {
     const { merchant_id } = req.body;
     if (!razorpay) return res.status(500).json({ success: false, error: 'Razorpay is not configured' });
-    
+
     const PLAN_ID = process.env.RAZORPAY_MONTHLY_PLAN_ID || 'plan_YourPlanIdHere';
     const subscription = await razorpay.subscriptions.create({
       plan_id: PLAN_ID,
@@ -7512,15 +7522,15 @@ if (webRoot === reactBuildPath) {
   });
 }
 
-require('./backend/expense-email-test.cjs').registerEmailTest(app,{requireAuth,requireRole});
-require('./backend/expenses.cjs').registerExpenses(app, {db:supabaseAdmin,auth:supabaseAuth,requireAuth,requireRole,notifyProfile:pushToProfile,notifyRole:pushToRole,sendApprovalEmail:require('./backend/expense-email.cjs').createApprovalEmail({db:supabaseAdmin,resend})});
+require('./backend/expense-email-test.cjs').registerEmailTest(app, { requireAuth, requireRole });
+require('./backend/expenses.cjs').registerExpenses(app, { db: supabaseAdmin, auth: supabaseAuth, requireAuth, requireRole, notifyProfile: pushToProfile, notifyRole: pushToRole, sendApprovalEmail: require('./backend/expense-email.cjs').createApprovalEmail({ db: supabaseAdmin, resend }) });
 module.exports = app;
 
 const PORT = process.env.PORT || 3000;
 if (require.main === module) app.listen(PORT, () => {
   console.log(`\n🚀  AE → http://localhost:${PORT}`);
   console.log(`    Resend   : ${process.env.RESEND_API_KEY ? '✅' : '❌ RESEND_API_KEY not set'}`);
-  console.log(`    WhatsApp : ${WA_TOKEN && WA_PHONE_ID    ? '✅' : '❌ WA_TOKEN / WA_PHONE_ID not set'}\n`);
+  console.log(`    WhatsApp : ${WA_TOKEN && WA_PHONE_ID ? '✅' : '❌ WA_TOKEN / WA_PHONE_ID not set'}\n`);
 });
 
 // ══════════════════════════════════════════
@@ -7531,53 +7541,53 @@ app.post('/api/merchants/:id/redeem', requireAuth, requireRole('merchant'), asyn
     if (req.auth.profile.merchant_id !== merchantId) {
       return res.status(403).json({ success: false, error: 'Unauthorized' });
     }
-    
+
     const { customerCode, transactionAmount, pointsToRedeem } = req.body;
     const discountType = req.body.discountType === 'flat' ? 'flat' : 'percentage';
-    
+
     if (!customerCode || !Number.isFinite(transactionAmount) || !Number.isFinite(pointsToRedeem)) {
       return res.status(400).json({ success: false, error: 'Invalid parameters' });
     }
-    
+
     if (transactionAmount < 1) return res.status(400).json({ success: false, error: 'Purchase must be at least ₹1.' });
     if (pointsToRedeem !== 100) return res.status(400).json({ success: false, error: 'Redemption is fixed at exactly 100 points' });
 
     const minimumBill = await redemptionMinimumBill(merchantId);
-    if (transactionAmount < minimumBill) return res.status(400).json({success:false,error:'This shop requires a bill of at least ₹'+minimumBill+' for redemption.'});
+    if (transactionAmount < minimumBill) return res.status(400).json({ success: false, error: 'This shop requires a bill of at least ₹' + minimumBill + ' for redemption.' });
 
     // 1. Get Merchant settings
     const settings = await getMerchantRewardSettings(merchantId);
     const discountPer100 = settings.redeem_discount_per_100;
-    
+
     // 2. Get Customer
     const cleanPhone = (phone) => phone ? String(phone).replace(/\D/g, '') : '';
     const isUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(customerCode);
-    const orQuery = isUUID 
-      ? `id.eq.${customerCode}` 
+    const orQuery = isUUID
+      ? `id.eq.${customerCode}`
       : `customer_code.eq.${customerCode},phone.eq.${cleanPhone(customerCode)}`;
-      
+
     const { data: customer, error: custError } = await supabaseAdmin
       .from('customers')
       .select('id, reward_points, name, phone')
       .or(orQuery)
       .single();
     if (custError || !customer) return res.status(404).json({ success: false, error: 'Customer not found' });
-    
-    const { data: redeemingShop } = await supabaseAdmin.from('active_merchants').select('name').eq('id',merchantId).maybeSingle();
-    if(!redeemingShop)return res.status(404).json({success:false,error:'Shop unavailable.'});
+
+    const { data: redeemingShop } = await supabaseAdmin.from('active_merchants').select('name').eq('id', merchantId).maybeSingle();
+    if (!redeemingShop) return res.status(404).json({ success: false, error: 'Shop unavailable.' });
     // 3. Calculate Discount
     const discount = redemptionDiscount(transactionAmount, discountType, req.body.discountValue ?? discountPer100);
     if (!discount) return res.status(400).json({ success: false, error: 'Discount value must be zero or greater' });
     const discountPercentage = discount.percentage;
     const discountAmount = discount.amount;
-    
+
     const result = await supabaseAdmin.rpc('ae_points_transaction', {
-      p_merchant_id:merchantId,p_customer_code:customer.id,p_amount:transactionAmount,p_rate:10,
-      p_source:'qr',p_location:'In-store',p_request_key:cleanText(req.get('Idempotency-Key'),120)||crypto.randomUUID(),
-      p_redeem:pointsToRedeem,p_discount_type:discount.type,p_discount_value:discount.value,p_issue:false,
+      p_merchant_id: merchantId, p_customer_code: customer.id, p_amount: transactionAmount, p_rate: 10,
+      p_source: 'qr', p_location: 'In-store', p_request_key: cleanText(req.get('Idempotency-Key'), 120) || crypto.randomUUID(),
+      p_redeem: pointsToRedeem, p_discount_type: discount.type, p_discount_value: discount.value, p_issue: false,
     });
-    if(result.error)return res.status(400).json({success:false,error:result.error.message});
-    const redemption=result.data.redemption,newBalance=result.data.newBalance;
+    if (result.error) return res.status(400).json({ success: false, error: result.error.message });
+    const redemption = result.data.redemption, newBalance = result.data.newBalance;
     const fakePurchase = {
       customer_id: customer.id,
       customer_name: customer.name || 'Customer',
@@ -7598,7 +7608,7 @@ app.post('/api/merchants/:id/redeem', requireAuth, requireRole('merchant'), asyn
       `${fakePurchase.merchant_name} redeemed ${pointsToRedeem} points and gave you ₹${discountAmount.toFixed(2)} discount.`,
       { url: '/customer/transactions', transactionId: redemption.id, merchantName: fakePurchase.merchant_name },
     );
-    
+
     res.json({ success: true, discountAmount, newBalance, whatsapp: { skipped: true, reason: 'push_only' } });
   } catch (error) {
     res.status(500).json({ success: false, error: error.message });

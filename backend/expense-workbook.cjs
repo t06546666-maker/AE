@@ -8,7 +8,7 @@ async function expenseWorkbook(rows,filters={}){
  summary.columns=[{width:38},{width:28},{width:32}];
  summary.addRow(['AE Accounts expense report']);summary.addRow(['From',filters.from||'All dates']);summary.addRow(['To',filters.to||'All dates']);
  summary.addRow(['Accounts view',filters.bucket||'All accounts']);summary.addRow(['Department',filters.department||'All departments']);summary.addRow(['Employee ID',filters.employee||'All employees']);summary.addRow(['Status filter',statusNames[filters.status]||'All matching statuses']);
- summary.addRow(['Date filter basis',filters.bucket==='history'?'Payment date':'Expense / request date']);summary.addRow(['Generated at (IST)',new Date().toLocaleString('en-IN',{timeZone:'Asia/Kolkata',hour12:false})]);summary.addRow([]);
+ summary.addRow(['Date filter basis',filters.bucket==='history'?'Payment date':'Expense / request date']);summary.addRow(['Generated at (IST)',new Date().toLocaleString('en-IN',{timeZone:'Asia/Kolkata',hour12:true})]);summary.addRow([]);
  summary.addRow(['Measure','Amount (INR)']);
  const metrics=[['Expense claims','C'],['Approved expenses (includes paid)','D'],['Paid expenses','E'],['Approved expenses unpaid','F'],['Money requests','G']];
  daily.addRow(['Daily expense and payment totals']);daily.addRow(['Expense / request totals use their recorded date. Paid expenses use payment date.']);daily.addRow(['Draft, rejected and cancelled records are excluded from these totals.']);

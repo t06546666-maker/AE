@@ -133,7 +133,7 @@ export function CustomerChats() {
               <div className="flex flex-col items-end gap-1 shrink-0">
                 {t.updatedAt ? (
                   <span className="text-[10px] text-gray-400 font-semibold">
-                    {new Date(t.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    {new Date(t.updatedAt).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' }).replace(/\b(am|pm)\b/gi, p => p.toUpperCase())}
                   </span>
                 ) : null}
                 {Number(t.unreadForCustomer || 0) > 0 && (

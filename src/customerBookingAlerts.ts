@@ -2,7 +2,7 @@ import { Capacitor } from '@capacitor/core';
 import { LocalNotifications, type LocalNotificationSchema } from '@capacitor/local-notifications';
 import { formatTime12, type SalonBooking } from './salonUtils';
 
-export const BOOKING_REMINDER_MINUTES = [60, 30, 15, 5] as const;
+export const BOOKING_REMINDER_MINUTES = [60, 30, 15] as const;
 const REMINDER_CHANNEL_ID = 'ae_booking_reminders';
 const STORAGE_IDS_KEY = 'ae_customer_booking_reminder_ids_v1';
 
@@ -38,7 +38,7 @@ async function ensureChannelAndPermission(): Promise<boolean> {
       await LocalNotifications.createChannel({
         id: REMINDER_CHANNEL_ID,
         name: 'Salon Slot Reminders',
-        description: '1 hour, 30 minute, 15 minute, and 5 minute reminders before your salon booking',
+        description: '1 hour, 30 minute, and 15 minute reminders before your salon booking',
         importance: 4,
         visibility: 1,
         vibration: true,

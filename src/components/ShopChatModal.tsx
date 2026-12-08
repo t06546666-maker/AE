@@ -177,7 +177,7 @@ export function ShopChatModal({
                         mine ? 'text-emerald-100 text-right' : 'text-gray-400'
                       }`}
                     >
-                      {new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                      {new Date(m.createdAt).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' }).replace(/\b(am|pm)\b/gi, p => p.toUpperCase())}
                     </span>
                   </div>
                 </div>

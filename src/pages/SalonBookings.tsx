@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { apiFetch } from '../api';
 import { EmptyState, ErrorState, LoadingState } from '../components/Common';
+import { TimeInput } from '../components/TimeInput';
 import { uiText } from '../uiText';
 import '../salon-mobile.css';
 import {
@@ -102,6 +103,7 @@ export function SalonBookings() {
   const [editingServiceId, setEditingServiceId] = useState<string | null>(null);
   const [serviceName, setServiceName] = useState('');
   const [serviceDuration, setServiceDuration] = useState('30');
+  const [serviceChairs, setServiceChairs] = useState('2');
   const [serviceActive, setServiceActive] = useState(true);
   const [serviceFormError, setServiceFormError] = useState<string | null>(null);
 
@@ -369,6 +371,7 @@ export function SalonBookings() {
     setEditingServiceId(null);
     setServiceName('');
     setServiceDuration(slotStepMins || '30');
+    setServiceChairs(capacity || '2');
     setServiceActive(true);
     setServiceFormError(null);
     setServiceModalOpen(true);
@@ -378,6 +381,7 @@ export function SalonBookings() {
     setEditingServiceId(srv.id);
     setServiceName(srv.name);
     setServiceDuration(String(srv.durationMins || 30));
+    setServiceChairs(String(srv.chairs || capacity || 2));
     setServiceActive(srv.active !== false);
     setServiceFormError(null);
     setServiceModalOpen(true);
@@ -387,6 +391,7 @@ export function SalonBookings() {
     e.preventDefault();
     const cleanName = serviceName.trim();
     const duration = Math.round(Number(serviceDuration));
+    const chairsCount = Math.round(Number(serviceChairs));
     if (cleanName.length < 2 || cleanName.length > 80) {
       setServiceFormError('Enter a service name (at least 2 characters).');
       return;
@@ -395,11 +400,15 @@ export function SalonBookings() {
       setServiceFormError('Enter service duration between 5 and 360 minutes.');
       return;
     }
+    if (!Number.isFinite(chairsCount) || chairsCount < 1 || chairsCount > 20) {
+      setServiceFormError('Enter chairs available for this service between 1 and 20.');
+      return;
+    }
     setServiceFormError(null);
     const nextServices: SalonService[] = editingServiceId
       ? services.map((s) =>
           s.id === editingServiceId
-            ? { ...s, name: cleanName, durationMins: duration, price: 0, active: serviceActive }
+            ? { ...s, name: cleanName, durationMins: duration, chairs: chairsCount, price: 0, active: serviceActive }
             : s
         )
       : [
@@ -408,6 +417,7 @@ export function SalonBookings() {
             id: `srv-${Date.now().toString(36)}`,
             name: cleanName,
             durationMins: duration,
+            chairs: chairsCount,
             price: 0,
             active: serviceActive,
           },
@@ -426,7 +436,7 @@ export function SalonBookings() {
             </span>
             <h1>{configQuery.data.shopName}</h1>
             <p>
-              Hours {configQuery.data.hours?.open || '09:00'}–{configQuery.data.hours?.close || '21:00'} · Every {configQuery.data.settings?.slotStepMins || 30}m · {configQuery.data.settings?.capacity || 2} Chairs
+              Hours {formatTime12(configQuery.data.hours?.open || '09:00')} – {formatTime12(configQuery.data.hours?.close || '21:00')} · Every {configQuery.data.settings?.slotStepMins || 30}m · {configQuery.data.settings?.capacity || 2} Chairs
             </p>
           </div>
         </div>
@@ -847,7 +857,7 @@ export function SalonBookings() {
                 <Scissors size={18} /> Salon Service Menu &amp; Parallel Chairs
               </h2>
               <p style={{ margin: '2px 0 0', fontSize: 12, color: '#64748b' }}>
-                Shop hours ({configQuery.data.hours?.open} – {configQuery.data.hours?.close}) sync automatically from Merchant Profile.
+                Shop hours ({formatTime12(configQuery.data.hours?.open || '09:00')} – {formatTime12(configQuery.data.hours?.close || '21:00')}) sync automatically from Merchant Profile.
               </p>
             </div>
             <button type="button" className="button secondary" onClick={openAddServiceModal}>
@@ -874,7 +884,7 @@ export function SalonBookings() {
                 <div style={{ flex: '1 1 180px', minWidth: 0 }}>
                   <strong style={{ display: 'block', fontSize: 14, color: '#0f172a' }}>{srv.name}</strong>
                   <small style={{ color: '#64748b', fontSize: 12 }}>
-                    {srv.durationMins} mins
+                    {srv.durationMins} mins · {srv.chairs || capacity} {(srv.chairs || capacity) === 1 ? 'Chair' : 'Chairs'}
                   </small>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -968,11 +978,11 @@ export function SalonBookings() {
             </label>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12.5, fontWeight: 700 }}>
               Lunch Break Start (optional)
-              <input type="time" value={breakStart} onChange={(e) => setBreakStart(e.target.value)} />
+              <TimeInput value={breakStart} onChange={setBreakStart} />
             </label>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12.5, fontWeight: 700 }}>
               Lunch Break End (optional)
-              <input type="time" value={breakEnd} onChange={(e) => setBreakEnd(e.target.value)} />
+              <TimeInput value={breakEnd} onChange={setBreakEnd} />
             </label>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12.5, fontWeight: 700 }}>
               Stylists (comma separated)
@@ -1247,7 +1257,7 @@ export function SalonBookings() {
               </label>
               <label style={{ fontSize: 12, fontWeight: 700 }}>
                 New Start Time
-                <input type="time" value={newStartTime} onChange={(e) => setNewStartTime(e.target.value)} />
+                <TimeInput required value={newStartTime} onChange={setNewStartTime} />
               </label>
               <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
                 <button type="button" className="button secondary" style={{ flex: 1 }} onClick={() => setReschedulingBooking(null)}>Cancel</button>
@@ -1334,6 +1344,40 @@ export function SalonBookings() {
                   onChange={(e) => setServiceDuration(e.target.value)}
                   placeholder="Minutes (e.g. 30)"
                 />
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <span style={{ fontSize: 12.5, fontWeight: 700 }}>Chairs for This Service</span>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                  {[1, 2, 3, 4].map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      onClick={() => setServiceChairs(String(c))}
+                      style={{
+                        padding: '5px 10px',
+                        borderRadius: 8,
+                        fontSize: 11.5,
+                        fontWeight: 700,
+                        border: `1px solid ${Number(serviceChairs) === c ? '#059669' : '#cbd5e1'}`,
+                        background: Number(serviceChairs) === c ? '#d1fae5' : '#fff',
+                        color: Number(serviceChairs) === c ? '#065f46' : '#334155',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {c} {c === 1 ? 'Chair' : 'Chairs'}
+                    </button>
+                  ))}
+                  <input
+                    type="number"
+                    min={1}
+                    max={20}
+                    step={1}
+                    value={serviceChairs}
+                    onChange={(e) => setServiceChairs(e.target.value)}
+                    style={{ width: 72 }}
+                    aria-label="Chairs for this service"
+                  />
+                </div>
               </div>
               <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, fontWeight: 700, cursor: 'pointer' }}>
                 <input
