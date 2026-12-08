@@ -43,12 +43,24 @@ function registerDigitalMarketing(app, { auth, db, bcrypt }) {
       }
       const normalizedEmail = String(email).trim().toLowerCase();
       const existing = await usersCol().where('email', '==', normalizedEmail).limit(1).get();
-      if (!existing.empty) {
-        return res.status(409).json({ ok: false, error: 'A user with this email already exists' });
-      }
       const passwordHash = bcrypt ? await bcrypt.hash(String(password), 10) : String(password);
-      const docRef = usersCol().doc();
       const now = new Date().toISOString();
+      if (!existing.empty) {
+        const doc = existing.docs[0];
+        await doc.ref.update({
+          name: String(name).trim(),
+          phone: phone ? String(phone).trim() : (doc.data()?.phone || ''),
+          password: passwordHash,
+          role: 'digital_marketing',
+          active: true,
+          updatedAt: now,
+        });
+        return res.status(200).json({
+          ok: true,
+          staff: { id: doc.id, name: String(name).trim(), email: normalizedEmail, phone: phone ? String(phone).trim() : '', role: 'digital_marketing', active: true, createdAt: doc.data()?.createdAt || now },
+        });
+      }
+      const docRef = usersCol().doc();
       const userDoc = {
         name: String(name).trim(),
         email: normalizedEmail,
