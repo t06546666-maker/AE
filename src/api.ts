@@ -131,15 +131,17 @@ export function queryString(values: Record<string, string | number | undefined>)
 
 export async function downloadExport(path: string) {
   const apiUrl = path.startsWith('/') ? `${API_BASE_URL}${path}` : path;
-  const token = getAccessToken();
-  const response = await fetch(apiUrl, {
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-  });
+  const request=()=>{const token=getAccessToken();return fetch(apiUrl,{headers:token?{Authorization:`Bearer ${token}`}:{}});};
+  let response=await request();
+  if(response.status===401){await renewSession();response=await request();}
   if (!response.ok) {
     const payload = await response.json().catch(() => ({}));
     throw new ApiError(payload.error || 'Export failed', response.status);
   }
+  const contentType=response.headers.get('content-type')||'';
+  if(contentType.includes('text/html')||contentType.includes('application/json'))throw new ApiError('The server did not return a report file. Please sign in again and retry.',502);
   const blob = await response.blob();
+  if(!blob.size)throw new ApiError('The downloaded report is empty. Please retry.',502);
   const disposition = response.headers.get('content-disposition') || '';
   const filename = disposition.match(/filename="?([^";]+)"?/i)?.[1] || 'affiliate-ae-report';
   const url = URL.createObjectURL(blob);
@@ -149,5 +151,5 @@ export async function downloadExport(path: string) {
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();
-  URL.revokeObjectURL(url);
+  window.setTimeout(()=>URL.revokeObjectURL(url),60000);
 }

@@ -113,11 +113,8 @@ function registerExpenses(app,{db,auth,requireAuth,requireRole,notifyProfile,not
   if(req.query.format&&!['json','xlsx'].includes(req.query.format))fail('Invalid report format.');
   const rows=await reportRows(req.query);res.setHeader('Cache-Control','no-store');
   if(req.query.format!=='xlsx')return res.json({claims:rows,total:rows.length});
-  const ExcelJS=require('exceljs');const book=new ExcelJS.Workbook();const sheet=book.addWorksheet('Expense records');
-  sheet.addRow(['Claim ID','Employee','Department','Expense','Expense date','Expense details','Amount INR','Status','Payment method','Payment date','Reference','Cash note','Request type','Request date','Money needed by']);
-  for(const row of rows)sheet.addRow([row.id,row.profiles?.full_name||'',row.department,row.category,row.expense_date,row.reason,(BigInt(row.amount_paise)/100n).toString()+'.'+(BigInt(row.amount_paise)%100n).toString().padStart(2,'0'),row.status,row.payment_method||'',row.payment_date||'',row.payment_reference||'',row.payment_note||'',row.claim_type||'expense',row.requested_on||'',row.needed_by||'']);
-  sheet.getRow(1).font={bold:true};sheet.columns.forEach(column=>column.width=24);
-  res.setHeader('Content-Type','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');res.setHeader('Content-Disposition','attachment; filename="AE-expenses.xlsx"');res.send(Buffer.from(await book.xlsx.writeBuffer()));
+  const bytes=await require('./expense-workbook.cjs').expenseWorkbook(rows,req.query);
+  res.setHeader('Content-Type','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');res.setHeader('Content-Disposition','attachment; filename="AE-accounts-report.xlsx"');res.send(bytes);
  }));
  app.post('/api/accounts/claims/:id/review',...head,wrap(async(req,res)=>{if(!['approve','reject','corrections'].includes(req.body.action))fail('Invalid review action.');res.json(await act(req,req.params.id,req.body.action,{note:text(req.body.note)}));}));
  app.post('/api/accounts/claims/:id/payment',...head,wrap(async(req,res)=>{if(!date(req.body.payment_date)||req.body.payment_date>today()||!['Cash','UPI','Bank Transfer'].includes(req.body.payment_method))fail('Valid payment method and date required.');res.json(await act(req,req.params.id,'pay',{payment_date:req.body.payment_date,payment_method:req.body.payment_method,payment_reference:text(req.body.payment_reference,200),payment_note:text(req.body.payment_note)}));}));

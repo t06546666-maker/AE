@@ -12,10 +12,11 @@ export function AccountsSummary({department,employee,refreshKey}:{department:str
 type ExportRow={id:string;department:string;category:string;expense_date:string;amount_paise:number;status:string;payment_method?:string;payment_date?:string;payment_reference?:string;payment_note?:string;profiles?:{full_name:string}};
 const labels:Record<string,string>={draft:'Draft',submitted:'In review',corrections:'Corrections requested',approved:'Approved',rejected:'Rejected',paid:'Paid'};
 export function AccountsExport({filters}:{filters:string}){
- const [busy,setBusy]=useState(false),[error,setError]=useState('');
+ const [busy,setBusy]=useState(false),[error,setError]=useState(''),[scope,setScope]=useState('view');
+ const exportFilters=new URLSearchParams(filters);exportFilters.delete('page');if(scope==='all'){exportFilters.delete('bucket');exportFilters.delete('status');}
  async function exportFile(pdf=false){setBusy(true);setError('');try{
-  if(!pdf){await downloadExport('/api/accounts/report?'+filters+'&format=xlsx');return;}
-  const report=await apiFetch<{claims:ExportRow[]}>('/api/accounts/report?'+filters);
+  if(!pdf){await downloadExport('/api/accounts/report?'+exportFilters+'&format=xlsx');return;}
+  const report=await apiFetch<{claims:ExportRow[]}>('/api/accounts/report?'+exportFilters);
   const frame=document.createElement('iframe');frame.style.cssText='position:fixed;left:-10000px;width:1000px;height:800px';document.body.appendChild(frame);
   const doc=frame.contentDocument;if(!doc){frame.remove();throw Error('Print preview unavailable');}
   doc.open();doc.write('<!doctype html><html><head><title>AE expense records</title><style>body{font:12px sans-serif;color:#142b4b;padding:24px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccd8e8;padding:8px;text-align:left;overflow-wrap:anywhere}@page{size:A4 landscape;margin:12mm}</style></head><body><h1></h1><p></p><table><thead></thead><tbody></tbody></table></body></html>');doc.close();
@@ -24,5 +25,5 @@ export function AccountsExport({filters}:{filters:string}){
   for(const row of report.claims){const line=doc.createElement('tr');for(const value of [row.profiles?.full_name||'',t(row.department),t(row.category),row.expense_date,inr(String(row.amount_paise)),t(labels[row.status]||row.status),t(row.payment_method||''),row.payment_date||'',row.payment_reference||'',row.payment_note||'']){const cell=doc.createElement('td');cell.textContent=value;line.append(cell);}doc.querySelector('tbody')!.append(line);}
   await doc.fonts.ready;frame.contentWindow?.focus();frame.contentWindow?.print();setTimeout(()=>frame.remove(),60000);
  }catch(e){setError(e instanceof Error?e.message:'Export failed')}finally{setBusy(false)}}
- return <div className="accounts-exports"><button disabled={busy} onClick={()=>void exportFile()}>{t('Download Excel')}</button><button disabled={busy} onClick={()=>void exportFile(true)}>{t('Print / Save PDF')}</button>{error&&<p role="alert">{error}</p>}</div>;
+ return <div className="accounts-exports"><label>{t('Export scope')}<select disabled={busy} value={scope} onChange={e=>setScope(e.target.value)}><option value="view">{t('Current view')}</option><option value="all">{t('All statuses')}</option></select></label><button disabled={busy} onClick={()=>void exportFile()}>{t(busy?'Preparing report...':'Download Excel')}</button><button disabled={busy} onClick={()=>void exportFile(true)}>{t('Print / Save PDF')}</button><span>{t(scope==='all'?'All statuses. Date filters use expense/request dates. Department and employee filters apply.':'Exports every matching record in the current view, not just this page.')}</span>{error&&<p role="alert">{error}</p>}</div>;
 }
