@@ -17,6 +17,7 @@ interface PosterRequest {
 
 export const SalesPosterRequests: React.FC = () => {
   const [requests, setRequests] = useState<PosterRequest[]>([]);
+  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'given_work' | 'accepted'>('all');
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState('Offer');
   const [platforms, setPlatforms] = useState<string[]>(['Instagram', 'WhatsApp']);
@@ -161,12 +162,50 @@ export const SalesPosterRequests: React.FC = () => {
         </form>
 
         <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 overflow-hidden">
-          <div className="px-5 py-4 border-b border-slate-100 font-bold text-slate-900">Submitted Requests</div>
+          <div className="px-5 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+            <span className="font-bold text-slate-900">Submitted Requests</span>
+            <div className="flex gap-1.5 flex-wrap">
+              {[
+                { key: 'all', label: `All (${requests.length})` },
+                { key: 'pending', label: `Pending (${requests.filter((r) => r.status === 'pending').length})` },
+                {
+                  key: 'given_work',
+                  label: `Given Work (${requests.filter((r) => ['assigned', 'in_design', 'admin_review', 'revision_needed'].includes(r.status)).length})`,
+                },
+                { key: 'accepted', label: `Accepted (${requests.filter((r) => r.status === 'approved').length})` },
+              ].map((t) => (
+                <button
+                  key={t.key}
+                  type="button"
+                  onClick={() => setStatusFilter(t.key as any)}
+                  className={`px-2.5 py-1 rounded-full text-xs font-semibold transition ${
+                    statusFilter === t.key ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          </div>
           <div className="divide-y divide-slate-100">
-            {requests.length === 0 ? (
-              <div className="p-8 text-center text-sm text-slate-400">No poster requests submitted yet.</div>
+            {requests
+              .filter((r) => {
+                if (statusFilter === 'pending') return r.status === 'pending';
+                if (statusFilter === 'given_work') return ['assigned', 'in_design', 'admin_review', 'revision_needed'].includes(r.status);
+                if (statusFilter === 'accepted') return r.status === 'approved';
+                return true;
+              })
+              .length === 0 ? (
+              <div className="p-8 text-center text-sm text-slate-400">No poster requests in this tab.</div>
             ) : (
-              requests.map((r) => (
+              requests
+                .filter((r) => {
+                  if (statusFilter === 'pending') return r.status === 'pending';
+                  if (statusFilter === 'given_work') return ['assigned', 'in_design', 'admin_review', 'revision_needed'].includes(r.status);
+                  if (statusFilter === 'accepted') return r.status === 'approved';
+                  return true;
+                })
+                .map((r) => (
                 <div key={r.id} className="p-4 flex items-center justify-between gap-4">
                   <div className="flex items-center gap-3">
                     {r.finalPosterUrl || r.referenceImageUrl ? (

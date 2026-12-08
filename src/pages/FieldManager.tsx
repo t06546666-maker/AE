@@ -537,7 +537,20 @@ export function FieldManager({ user }: { user: UserProfile; onLogout: () => void
     onError: (e) => showToast(e.message, 'error'),
   });
 
-  if (activeTab === 'home') return <div className="dashboard-page"><FieldHome name={user.full_name || user.name || 'Field Manager'} /></div>;
+  if (activeTab === 'home') return (
+    <div className="dashboard-page">
+      <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 12 }}>
+        <button
+          type="button"
+          onClick={() => navigate('/sales/posters')}
+          style={{ background: '#4f46e5', color: '#fff', border: 'none', borderRadius: 10, padding: '8px 14px', fontWeight: 600, fontSize: 13, cursor: 'pointer' }}
+        >
+          Poster Request
+        </button>
+      </div>
+      <FieldHome name={user.full_name || user.name || 'Field Manager'} />
+    </div>
+  );
   if (activeTab === 'attendance') return <div className="dashboard-page"><FieldAttendance name={user.full_name || user.name || 'Field Manager'} /></div>;
   if (merchantsQuery.isPending) return <LoadingState />;
   if (merchantsQuery.isError) {
