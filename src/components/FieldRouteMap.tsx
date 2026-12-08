@@ -8,6 +8,8 @@ export function FieldRouteMap({ merchants }: { merchants: Stop[] }) {
   const stops = useMemo(() => merchants.filter(hasShopLocation), [merchants]);
   const stopSignature = JSON.stringify(stops.map(stop => [stop.id, stop.latitude, stop.longitude]));
   const [chosen, setChosen] = useState<string[]>([]);
+  const [search, setSearch] = useState('');
+  const visibleStops = stops.filter(stop => stop.name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
   const externalRoutes = useMemo(() => { try { return shopRouteLinks(chosen, stops); } catch { return []; } }, [chosen, stops]);
   const [error, setError] = useState('');
   const [ready, setReady] = useState(false);
@@ -52,10 +54,13 @@ export function FieldRouteMap({ merchants }: { merchants: Stop[] }) {
     <p>{uiText('Planned route between selected shops.')}</p>
     <div ref={host} aria-label={uiText('Merchant route map')} style={{ height: 320, borderRadius: 16 }} />
     {merchants.length > stops.length && <p>{merchants.length - stops.length}{uiText(' merchants need valid GPS coordinates before they can be mapped.')}</p>}
-    <div className="route-stop-list">{stops.map(stop => <label key={stop.id}>
+    <label className="field-directory-search">{uiText('Search shops')}<input type="search" aria-label={uiText('Search route shops')} placeholder={uiText('Search by shop name')} value={search} onChange={event=>setSearch(event.target.value)} /></label>
+    <p role="status">{visibleStops.length} / {stops.length} {uiText('shops')} · {chosen.length} {uiText('selected')}</p>
+    <div className="route-stop-list">{visibleStops.map(stop => <label key={stop.id}>
       <input type="checkbox" checked={chosen.includes(stop.id)} onChange={() => toggle(stop.id)} />
       <span>{chosen.includes(stop.id) ? `${chosen.indexOf(stop.id) + 1}. ` : ''}{stop.name}</span>
     </label>)}</div>
+    {!visibleStops.length&&<p>{uiText('No shops match your search.')}</p>}
     {!externalRoutes.length && <p>{uiText('Choose at least two shops to open directions.')}</p>}
     <div className="fm-scope-switch">{externalRoutes.map((section, index) => <a className="button primary" key={section.url} href={section.url} target="_blank" rel="noopener noreferrer">{uiText(externalRoutes.length === 1 ? 'Open route in Google Maps' : 'Open route section {{number}} (stops {{from}}–{{to}})', { number: index + 1, from: section.from, to: section.to })}</a>)}</div>
     {externalRoutes.length > 1 && <p>{uiText('Long routes are split into sections so every selected shop is included on mobile.')}</p>}

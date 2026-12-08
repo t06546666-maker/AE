@@ -38,5 +38,11 @@ function request(role='field_manager',id='m1'){return{auth:{profile:{role,id,ful
  req=request();req.body={...valid,updated_at:'old'};res=response();await routes['PUT /api/shop-visit-tracking/:id'].at(-1)(req,res);assert.equal(res.code,409);assert.equal(writes,0);assert.equal(historyReads,0);
  req=request();req.body={...valid,manager_id:'m2',created_at:'fake'};res=response();await routes['POST /api/shop-visit-tracking'].at(-1)(req,res);assert.equal(res.code,201);assert.equal(res.body.visit.manager_id,'m1');assert.notEqual(res.body.visit.created_at,'fake');assert.equal(writes,2,'Visit and audit history are written together');
  records.push(...Array.from({length:501},(_,i)=>({...records[0],id:'extra-'+i})));req=request('admin');req.query.managerId='m1';res=response();await list(req,res);assert.equal(res.body.visits.length,500);assert.equal(res.body.summary.visits,502);assert.equal(res.body.dailyCounts.reduce((n,d)=>n+d.visits,0),502,'Daily totals must include records beyond the displayed limit');
- console.log('PASS: validation, ownership, spoofed filters, private history, stale-edit prevention and IST date filtering');
+ records.push({...records[0],id:'search-old',name:'Little Oven',address:'Puthunagaram Signal',updated_at:'2020-01-01T00:00:00Z'});
+ records.push({...records[1],id:'search-private',name:'Little Oven',address:'Puthunagaram Signal'});
+ req=request();req.query={search:'  LITTLE   puthunagaram  ',managerId:'m2'};res=response();await list(req,res);
+ assert.deepEqual(res.body.visits.map(row=>row.id),['search-old'],'Search must find older matches before the display limit without leaking another manager’s shops');
+ assert.equal(res.body.summary.visits,1);assert.equal(res.body.total,1);
+ req.query.search='no such shop';res=response();await list(req,res);assert.equal(res.body.total,0);
+ console.log('PASS: ownership, date filters, complete totals, search beyond display limit and private search results');
 })().catch(error=>{console.error(error);process.exitCode=1;});

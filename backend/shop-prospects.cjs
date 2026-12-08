@@ -24,6 +24,8 @@ function registerShopProspects(app,{auth,database}){
    const snap=await query.get();
    let rows=snap.docs.map(doc=>({id:doc.id,...doc.data()}));
    const managers=[...new Map(rows.map(row=>[row.manager_id,{id:row.manager_id,name:row.manager_name}])).values()];
+   const terms=String(req.query.search||'').trim().normalize('NFKC').toLocaleLowerCase().slice(0,160).split(/\s+/).filter(Boolean);
+   if(terms.length)rows=rows.filter(row=>{const value=[row.name,row.address,row.category].filter(Boolean).join(' ').normalize('NFKC').toLocaleLowerCase();return terms.every(term=>value.includes(term));});
    if(req.query.status)rows=rows.filter(row=>row.status===req.query.status);
    if(req.query.from){const start=new Date(String(req.query.from)+'T00:00:00+05:30');if(!Number.isFinite(start.getTime()))return res.status(400).json({error:'Invalid date filter.'});rows=rows.filter(row=>new Date(row.created_at)>=start);}
    if(req.query.to){const end=new Date(String(req.query.to)+'T23:59:59.999+05:30');if(!Number.isFinite(end.getTime()))return res.status(400).json({error:'Invalid date filter.'});rows=rows.filter(row=>new Date(row.created_at)<=end);}
