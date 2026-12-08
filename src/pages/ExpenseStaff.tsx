@@ -5,7 +5,7 @@ import {Users,Code2,Building2,Megaphone,Ellipsis,ShieldCheck,Search,X,Plus,KeyRo
 import {apiFetch} from '../api';
 import {uiText as t} from '../uiText';
 import './expense-staff.css';
-const departments=['Accounts','Developer','Digital Marketing','Sales','HR','Marketing','Other'],groups=departments,icons=[Users,Code2,Building2,Megaphone,Ellipsis];
+const departments=['Accounts','Developer','Digital Marketing','Sales','HR','Marketing','Other'],groups=departments,icons=[Users,Code2,Megaphone,Users,Building2,Megaphone,Ellipsis];
 type Employee={profile_id:string;department:string;active:boolean;profiles:{full_name:string;role:string}};
 const belongs=(e:Employee,g:string)=>e.profiles.role!=='field_manager'&&(g==='Accounts'?e.profiles.role==='account_head'||e.profiles.role==='staff'&&e.department==='Accounts':e.profiles.role==='staff'&&e.department===g);
 const initials=(name:string)=>name.trim().split(/\s+/).map(v=>Array.from(v)[0]).slice(0,2).join('').toUpperCase();
