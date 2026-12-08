@@ -18,6 +18,7 @@ const dailyGreetings = require('./backend/daily-messages.json');
 const customerAds = require('./backend/customer-ads.json');
 const { registerAdBanners, getActiveBannersForAds, calculateDistance } = require('./backend/ad-banners.cjs');
 const { uploadFileToCloudStorage, deleteFileFromCloudStorage, isCloudStorageUrl } = require('./backend/cloud-storage.cjs');
+const { optimizeShopUpload } = require('./backend/shop-image-compression.cjs');
 const { enforcePushTokenExclusivity } = require('./backend/push-exclusivity.cjs');
 const { fieldVisitRecord } = require('./backend/field-visit-record.cjs');
 const { transactionDateBounds } = require('./backend/field-transaction-date.cjs');
@@ -908,6 +909,7 @@ function offerContentType(imagePath) {
 }
 
 async function uploadOfferImage(merchantId, file) {
+  file = await optimizeShopUpload(file);
   const extension = offerImageExtension(file.mimetype) || 'jpg';
   const fileName = `${merchantId}/${crypto.randomUUID()}.${extension}`;
 
@@ -1900,6 +1902,7 @@ const shopImageUpload = multer({
 app.post('/api/field/upload-image', requireAuth, fieldManagerRole, shopImageUpload.single('image'), async (req, res) => {
   try {
     if (!req.file) return res.status(400).json({ success: false, error: 'No image file provided' });
+    req.file = await optimizeShopUpload(req.file);
     const extension = offerImageExtension(req.file.mimetype) || 'jpg';
     const fileName = `shops/${req.auth.profile.id}/${Date.now()}-${crypto.randomUUID().slice(0, 8)}.${extension}`;
 
@@ -4115,7 +4118,8 @@ app.post('/api/admin/merchants/:id/photos', requireAuth, requireRole('admin'), s
 
     const uploadedUrls = [];
     if (Array.isArray(req.files) && req.files.length > 0) {
-      for (const file of req.files) {
+      for (const originalFile of req.files) {
+        const file = await optimizeShopUpload(originalFile);
         if (!file.mimetype || !file.mimetype.startsWith('image/')) continue;
         const extension = offerImageExtension(file.mimetype) || 'jpg';
         const fileName = `shops/${merchantId}/${Date.now()}-${crypto.randomUUID().slice(0, 8)}.${extension}`;

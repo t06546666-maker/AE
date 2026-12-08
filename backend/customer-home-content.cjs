@@ -78,7 +78,8 @@ function registerCustomerHomeContent(app, { auth, adminRole, supabase, uploadMid
       if (!req.file?.buffer) return res.status(400).json({ success: false, error: 'Image file is required' });
       if (!String(req.file.mimetype || '').startsWith('image/')) return res.status(400).json({ success: false, error: 'Only image files are allowed' });
       if (req.file.size > 8 * 1024 * 1024) return res.status(413).json({ success: false, error: 'Image must be 8 MB or smaller' });
-      const ext = (req.file.originalname || '').split('.').pop().toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
+      req.file = await require('./shop-image-compression.cjs').optimizeShopUpload(req.file);
+      const ext = req.file.mimetype === 'image/webp' ? 'webp' : req.file.mimetype === 'image/png' ? 'png' : 'jpg';
       const path = `customer-home/${new Date().toISOString().slice(0, 10)}/${crypto.randomUUID()}.${ext}`;
       const url = await uploadFileToCloudStorage(path, req.file.buffer, req.file.mimetype);
       res.json({ success: true, url, storagePath: path });

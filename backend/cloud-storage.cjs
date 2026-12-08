@@ -54,6 +54,13 @@ function isCloudStorageUrl(url) {
  * Returns the permanent public CDN URL.
  */
 async function uploadFileToCloudStorage(destinationPath, fileBuffer, mimeType) {
+  if (/^(shops|offers|banners|customer-home)\//.test(destinationPath.replace(/^\/+/, ''))) {
+    const { compressShopImage } = require('./shop-image-compression.cjs');
+    const optimized = await compressShopImage(fileBuffer, mimeType);
+    fileBuffer = optimized.buffer;
+    mimeType = optimized.mimeType;
+    if (optimized.changed) destinationPath = destinationPath.replace(/\.[^/.]+$/, '') + '.webp';
+  }
   const bucket = getCloudBucket();
   if (!bucket) {
     throw new Error('Cloud Storage bucket is not available');
