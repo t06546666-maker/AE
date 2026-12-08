@@ -5,17 +5,18 @@
 
 const crypto = require('crypto');
 
-function registerDigitalMarketing(app, { auth, db, bcrypt }) {
-  const col = () => db.collection('poster_requests');
-  const usersCol = () => db.collection('users');
+function registerDigitalMarketing(app, { auth, database, bcrypt }) {
+  // Resolve Firestore only for a request, after Firebase initialization completes.
+  const col = async () => (await database()).collection('poster_requests');
+  const usersCol = async () => (await database()).collection('users');
 
   // 1. List Digital Marketing & Sales staff
   app.get('/api/digital-marketing/staff', auth, async (req, res) => {
     try {
       const [dmSnap, salesSnap, linkedSnap] = await Promise.all([
-        usersCol().where('role', '==', 'digital_marketing').get(),
-        usersCol().where('role', '==', 'sales').get(),
-        usersCol().where('digitalMarketingCategory', 'in', ['digital_marketing', 'sales']).get(),
+        (await usersCol()).where('role', '==', 'digital_marketing').get(),
+        (await usersCol()).where('role', '==', 'sales').get(),
+        (await usersCol()).where('digitalMarketingCategory', 'in', ['digital_marketing', 'sales']).get(),
       ]);
       const byId = new Map();
       [...dmSnap.docs, ...salesSnap.docs, ...linkedSnap.docs].forEach((d) => {
@@ -50,7 +51,7 @@ function registerDigitalMarketing(app, { auth, db, bcrypt }) {
         return res.status(400).json({ ok: false, error: 'Name and email are required' });
       }
       const normalizedEmail = String(email).trim().toLowerCase();
-      const existing = await usersCol().where('email', '==', normalizedEmail).limit(1).get();
+      const existing = await (await usersCol()).where('email', '==', normalizedEmail).limit(1).get();
       const now = new Date().toISOString();
       if (!existing.empty) {
         const doc = existing.docs[0];
@@ -83,7 +84,7 @@ function registerDigitalMarketing(app, { auth, db, bcrypt }) {
         return res.status(400).json({ ok: false, error: 'Password is required for a new staff account' });
       }
       const passwordHash = bcrypt ? await bcrypt.hash(String(password), 10) : String(password);
-      const docRef = usersCol().doc();
+      const docRef = (await usersCol()).doc();
       const userDoc = {
         name: String(name).trim(),
         email: normalizedEmail,
@@ -108,7 +109,7 @@ function registerDigitalMarketing(app, { auth, db, bcrypt }) {
   // 3. List poster requests (role-aware)
   app.get('/api/digital-marketing/requests', auth, async (req, res) => {
     try {
-      const snap = await col().orderBy('createdAt', 'desc').limit(200).get();
+      const snap = await (await col()).orderBy('createdAt', 'desc').limit(200).get();
       let items = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
       const role = req.user?.role;
       const uid = req.user?.id || req.user?.uid;
@@ -162,7 +163,7 @@ function registerDigitalMarketing(app, { auth, db, bcrypt }) {
         createdAt: now,
         updatedAt: now,
       };
-      await col().doc(id).set(doc);
+      await (await col()).doc(id).set(doc);
       res.status(201).json({ ok: true, request: doc });
     } catch (err) {
       res.status(500).json({ ok: false, error: err.message });
@@ -180,7 +181,7 @@ function registerDigitalMarketing(app, { auth, db, bcrypt }) {
         return res.status(400).json({ ok: false, error: 'assignedToUid is required' });
       }
       const now = new Date().toISOString();
-      await col().doc(req.params.id).update({
+      await (await col()).doc(req.params.id).update({
         assignedToUid,
         assignedToName: assignedToName || 'Digital Marketer',
         status: 'assigned',
@@ -200,7 +201,7 @@ function registerDigitalMarketing(app, { auth, db, bcrypt }) {
         return res.status(400).json({ ok: false, error: 'Final poster image is required' });
       }
       const now = new Date().toISOString();
-      await col().doc(req.params.id).update({
+      await (await col()).doc(req.params.id).update({
         finalPosterUrl,
         caption: caption ? String(caption).trim() : '',
         marketerNotes: marketerNotes ? String(marketerNotes).trim() : '',
@@ -224,7 +225,7 @@ function registerDigitalMarketing(app, { auth, db, bcrypt }) {
         return res.status(400).json({ ok: false, error: 'decision must be approved or revision_needed' });
       }
       const now = new Date().toISOString();
-      await col().doc(req.params.id).update({
+      await (await col()).doc(req.params.id).update({
         status: decision,
         adminFeedback: adminFeedback ? String(adminFeedback).trim() : '',
         reviewedBy: req.user?.name || req.user?.email || 'Admin',
