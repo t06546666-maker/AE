@@ -28,7 +28,7 @@ export function ShopVisitTracking({admin=false,managerId,managerName}:{admin?:bo
  const client=useQueryClient();
  const scopedFilters={...filters,managerId:managerId||filters.managerId,search:appliedSearch};
  const q=useQuery({queryKey:['shop-visit-tracking',scopedFilters],queryFn:({signal})=>apiFetch<{visits:Visit[];total:number;managers:{id:string;name:string}[];dailyCounts:({date:string}&VisitSummary)[];summary:VisitSummary}>(`/api/shop-visit-tracking?${new URLSearchParams(scopedFilters)}`,{signal})});
- const rows=q.data?.visits||[],current=rows.find(row=>row.id===selected);
+ const rows=(q.data?.visits||[]).filter(row=>appliedSearch.trim().normalize('NFKC').toLocaleLowerCase().split(/\s+/).filter(Boolean).every(term=>[row.name,row.address,row.category].filter(Boolean).join(' ').normalize('NFKC').toLocaleLowerCase().includes(term))),current=rows.find(row=>row.id===selected);
  const history=useQuery({queryKey:['shop-visit-history',selected],enabled:!!selected,queryFn:()=>apiFetch<{events:Event[]}>(`/api/shop-visit-tracking/${encodeURIComponent(selected)}/history`)});
  const save=useMutation({mutationFn:()=>apiFetch<{visit:Visit}>(edit?`/api/shop-visit-tracking/${encodeURIComponent(edit.id)}`:'/api/shop-visit-tracking',{method:edit?'PUT':'POST',body:JSON.stringify({...draft,...(edit?{updated_at:edit.updated_at}:{})})}),onSuccess:data=>{setForm(false);setPicking(false);setEdit(null);setDraft(blank());setSelected(data.visit.id);setNotice(text('Shop visit saved.','കട സന്ദർശനം സംരക്ഷിച്ചു.'));void client.invalidateQueries({queryKey:['shop-visit-tracking']});void client.invalidateQueries({queryKey:['shop-visit-history']});}});
  function update(key:keyof Draft,value:string){setDraft(d=>({...d,[key]:value}));}
