@@ -9,64 +9,88 @@ function registerDigitalMarketing(app, { auth, db, bcrypt }) {
   const col = () => db.collection('poster_requests');
   const usersCol = () => db.collection('users');
 
-  // 1. List Digital Marketing staff
+  // 1. List Digital Marketing & Sales staff
   app.get('/api/digital-marketing/staff', auth, async (req, res) => {
     try {
-      const snap = await usersCol().where('role', '==', 'digital_marketing').get();
-      const staff = snap.docs.map((d) => {
+      const [dmSnap, salesSnap, linkedSnap] = await Promise.all([
+        usersCol().where('role', '==', 'digital_marketing').get(),
+        usersCol().where('role', '==', 'sales').get(),
+        usersCol().where('digitalMarketingCategory', 'in', ['digital_marketing', 'sales']).get(),
+      ]);
+      const byId = new Map();
+      [...dmSnap.docs, ...salesSnap.docs, ...linkedSnap.docs].forEach((d) => {
+        if (byId.has(d.id)) return;
         const u = d.data() || {};
-        return {
+        byId.set(d.id, {
           id: d.id,
-          name: u.name || u.displayName || 'Digital Marketer',
+          name: u.name || u.displayName || 'Staff',
           email: u.email || '',
           phone: u.phone || '',
           role: u.role,
+          category: u.digitalMarketingCategory || (u.role === 'sales' ? 'sales' : 'digital_marketing'),
           active: u.active !== false,
           createdAt: u.createdAt || null,
-        };
+        });
       });
-      res.json({ ok: true, staff });
+      res.json({ ok: true, staff: Array.from(byId.values()) });
     } catch (err) {
       res.status(500).json({ ok: false, error: err.message });
     }
   });
 
-  // 2. Admin adds a Digital Marketing staff member
+  // 2. Admin adds or links a Digital Marketing / Sales staff member
   app.post('/api/digital-marketing/staff', auth, async (req, res) => {
     try {
       if (req.user?.role !== 'admin') {
         return res.status(403).json({ ok: false, error: 'Admin access required' });
       }
-      const { name, email, phone, password } = req.body || {};
-      if (!name || !email || !password) {
-        return res.status(400).json({ ok: false, error: 'Name, email, and password are required' });
+      const { name, email, phone, password, category } = req.body || {};
+      const staffCategory = category === 'sales' ? 'sales' : 'digital_marketing';
+      if (!name || !email) {
+        return res.status(400).json({ ok: false, error: 'Name and email are required' });
       }
       const normalizedEmail = String(email).trim().toLowerCase();
       const existing = await usersCol().where('email', '==', normalizedEmail).limit(1).get();
-      const passwordHash = bcrypt ? await bcrypt.hash(String(password), 10) : String(password);
       const now = new Date().toISOString();
       if (!existing.empty) {
         const doc = existing.docs[0];
-        await doc.ref.update({
+        const updateData = {
           name: String(name).trim(),
           phone: phone ? String(phone).trim() : (doc.data()?.phone || ''),
-          password: passwordHash,
-          role: 'digital_marketing',
+          digitalMarketingCategory: staffCategory,
           active: true,
           updatedAt: now,
-        });
+        };
+        if (password) {
+          updateData.password = bcrypt ? await bcrypt.hash(String(password), 10) : String(password);
+        }
+        await doc.ref.update(updateData);
         return res.status(200).json({
           ok: true,
-          staff: { id: doc.id, name: String(name).trim(), email: normalizedEmail, phone: phone ? String(phone).trim() : '', role: 'digital_marketing', active: true, createdAt: doc.data()?.createdAt || now },
+          staff: {
+            id: doc.id,
+            name: String(name).trim(),
+            email: normalizedEmail,
+            phone: updateData.phone,
+            role: doc.data()?.role || staffCategory,
+            category: staffCategory,
+            active: true,
+            createdAt: doc.data()?.createdAt || now,
+          },
         });
       }
+      if (!password) {
+        return res.status(400).json({ ok: false, error: 'Password is required for a new staff account' });
+      }
+      const passwordHash = bcrypt ? await bcrypt.hash(String(password), 10) : String(password);
       const docRef = usersCol().doc();
       const userDoc = {
         name: String(name).trim(),
         email: normalizedEmail,
         phone: phone ? String(phone).trim() : '',
         password: passwordHash,
-        role: 'digital_marketing',
+        role: staffCategory,
+        digitalMarketingCategory: staffCategory,
         active: true,
         createdAt: now,
         updatedAt: now,
@@ -74,7 +98,7 @@ function registerDigitalMarketing(app, { auth, db, bcrypt }) {
       await docRef.set(userDoc);
       res.status(201).json({
         ok: true,
-        staff: { id: docRef.id, name: userDoc.name, email: userDoc.email, phone: userDoc.phone, role: userDoc.role, active: true, createdAt: now },
+        staff: { id: docRef.id, name: userDoc.name, email: userDoc.email, phone: userDoc.phone, role: userDoc.role, category: staffCategory, active: true, createdAt: now },
       });
     } catch (err) {
       res.status(500).json({ ok: false, error: err.message });

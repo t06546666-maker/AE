@@ -7,6 +7,7 @@ interface StaffMember {
   name: string;
   email: string;
   phone: string;
+  category?: 'digital_marketing' | 'sales';
   active: boolean;
 }
 
@@ -51,6 +52,7 @@ export const AdminDigitalMarketing: React.FC = () => {
   const [staffEmail, setStaffEmail] = useState('');
   const [staffPhone, setStaffPhone] = useState('');
   const [staffPassword, setStaffPassword] = useState('');
+  const [staffCategory, setStaffCategory] = useState<'digital_marketing' | 'sales'>('digital_marketing');
   const [savingStaff, setSavingStaff] = useState(false);
 
   // Review Modal
@@ -116,7 +118,7 @@ export const AdminDigitalMarketing: React.FC = () => {
 
   const handleAddStaff = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!staffName || !staffEmail || !staffPassword) return;
+    if (!staffName || !staffEmail) return;
     setSavingStaff(true);
     try {
       await apiFetch('/digital-marketing/staff', {
@@ -125,7 +127,8 @@ export const AdminDigitalMarketing: React.FC = () => {
           name: staffName,
           email: staffEmail,
           phone: staffPhone,
-          password: staffPassword,
+          password: staffPassword || undefined,
+          category: staffCategory,
         }),
       });
       setShowAddStaff(false);
@@ -133,6 +136,7 @@ export const AdminDigitalMarketing: React.FC = () => {
       setStaffEmail('');
       setStaffPhone('');
       setStaffPassword('');
+      setStaffCategory('digital_marketing');
       await load();
     } finally {
       setSavingStaff(false);
@@ -370,8 +374,8 @@ export const AdminDigitalMarketing: React.FC = () => {
                   <div className="font-semibold text-slate-900">{s.name}</div>
                   <div className="text-xs text-slate-500">{s.email} {s.phone ? `• ${s.phone}` : ''}</div>
                 </div>
-                <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700">
-                  Digital Marketing
+                <span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${s.category === 'sales' ? 'bg-indigo-100 text-indigo-700' : 'bg-emerald-100 text-emerald-700'}`}>
+                  {s.category === 'sales' ? 'Sales' : 'Digital Marketing'}
                 </span>
               </div>
             ))
@@ -383,7 +387,15 @@ export const AdminDigitalMarketing: React.FC = () => {
       {showAddStaff && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
           <form onSubmit={handleAddStaff} className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4">
-            <h2 className="text-lg font-bold text-slate-900">Add Digital Marketing Staff</h2>
+            <h2 className="text-lg font-bold text-slate-900">Add / Link Staff</h2>
+            <select
+              value={staffCategory}
+              onChange={(e) => setStaffCategory(e.target.value as 'digital_marketing' | 'sales')}
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+            >
+              <option value="digital_marketing">Digital Marketing</option>
+              <option value="sales">Sales</option>
+            </select>
             <input
               value={staffName}
               onChange={(e) => setStaffName(e.target.value)}
@@ -409,8 +421,7 @@ export const AdminDigitalMarketing: React.FC = () => {
               type="password"
               value={staffPassword}
               onChange={(e) => setStaffPassword(e.target.value)}
-              required
-              placeholder="Login Password"
+              placeholder="Password (leave blank to link existing account)"
               className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
             />
             <div className="flex justify-end gap-2">
