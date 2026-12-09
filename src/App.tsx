@@ -460,7 +460,7 @@ export function App() {
 
   if (location.pathname === '/expenses' || location.pathname === '/accounts') return <Suspense fallback={<StartupFallback />}><Expenses user={user} onLogin={setUser} onLogout={logout} accounts={location.pathname==='/accounts'}/></Suspense>;
   if (location.pathname === '/digital-marketing' || (user.role as string) === 'digital_marketing' || (user.role === 'staff' && String((user as any).department || '').toLowerCase().includes('digital'))) {
-    return <LegalGate user={user} onLogout={logout}><Layout user={user} onLogout={logout}><Suspense fallback={<StartupFallback />}><DigitalMarketingWorkspace user={user} /></Suspense></Layout></LegalGate>;
+    return <Suspense fallback={<StartupFallback />}><DigitalMarketingWorkspace user={user} onLogout={logout} /></Suspense>;
   }
   if ((user.role === 'staff' || user.role === 'account_head') && location.pathname !== '/digital-marketing') return <Navigate to={user.role==='account_head'?'/accounts':'/expenses'} replace/>;
   if (location.pathname === '/field' && user.role !== 'field_manager') {

@@ -51,7 +51,7 @@ function formatTime12h(iso?: string | null) {
   return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true });
 }
 
-export const DigitalMarketingWorkspace: React.FC<{ user: any }> = ({ user }) => {
+export const DigitalMarketingWorkspace: React.FC<{ user: any; onLogout?: () => void }> = ({ user, onLogout }) => {
   const [tab, setTab] = useState<TabKey>('dashboard');
   const [requests, setRequests] = useState<PosterRequest[]>([]);
   const [attendance, setAttendance] = useState<AttendanceRecord | null>(null);
@@ -208,9 +208,19 @@ export const DigitalMarketingWorkspace: React.FC<{ user: any }> = ({ user }) => 
             </h1>
             <p className="text-sm text-slate-500">Welcome, {user?.name || user?.email || 'Digital Marketer'}</p>
           </div>
-          <span className="px-3 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-700">
-            Active Staff
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="px-3 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-700">
+              Active Staff
+            </span>
+            {onLogout && (
+              <button
+                onClick={onLogout}
+                className="px-3 py-1 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-100"
+              >
+                Sign out
+              </button>
+            )}
+          </div>
         </div>
 
         {/* 4-GRID DASHBOARD */}
