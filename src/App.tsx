@@ -459,7 +459,7 @@ export function App() {
   }
 
   if (location.pathname === '/expenses' || location.pathname === '/accounts') return <Suspense fallback={<StartupFallback />}><Expenses user={user} onLogin={setUser} onLogout={logout} accounts={location.pathname==='/accounts'}/></Suspense>;
-  if (user.role === 'staff' || user.role === 'account_head') return <Navigate to={user.role==='account_head'?'/accounts':'/expenses'} replace/>;
+  if ((user.role === 'staff' || user.role === 'account_head') && location.pathname !== '/digital-marketing') return <Navigate to={user.role==='account_head'?'/accounts':'/expenses'} replace/>;
   if (location.pathname === '/field' && user.role !== 'field_manager') {
     return <div className="state-panel"><h1>{uiText("Field Manager portal")}</h1><p>{uiText("You are signed in as ")}{user.role}{uiText(". Sign out here to use a field manager account, or open /field in a separate browser profile.")}</p><button className="button primary" onClick={logout}>{uiText("Sign out to Field Manager Login")}</button><button className="button secondary" onClick={() => navigate(user.role === 'customer' ? '/customer/home' : '/dashboard')}>{uiText("Back to my dashboard")}</button></div>;
   }
@@ -500,7 +500,7 @@ export function App() {
       {user.role === 'merchant' && <Suspense fallback={null}><ShopRequestAlert /><MerchantFloatingChat /></Suspense>}
       <PageErrorBoundary key={location.pathname}>
         <Suspense fallback={<RouteFallback />}><Routes>
-          <Route path="/dashboard" element={user.role === 'merchant' ? <MerchantOverview user={user} /> : user.role === 'admin' ? <AdminDashboard user={user} /> : user.role === 'digital_marketing' ? <DigitalMarketingWorkspace user={user} /> : <Dashboard user={user} />} />
+          <Route path="/dashboard" element={user.role === 'merchant' ? <MerchantOverview user={user} /> : user.role === 'admin' ? <AdminDashboard user={user} /> : (user as any).role === 'digital_marketing' ? <DigitalMarketingWorkspace user={user} /> : <Dashboard user={user} />} />
           <Route path="/shop-coupons" element={user.role==='admin'?<AdminShopCoupons/>:user.role==='merchant'?<MerchantShopCoupons/>:<Navigate to="/dashboard" replace/>}/>
           <Route path="/expense-staff" element={<RoleRoute user={user} role="admin"><ExpenseStaff/></RoleRoute>}/>
           <Route path="/add-customer" element={user.role==='merchant'?<PucCustomerEntry user={user} fallback={<MerchantOverview user={user} initialAddCustomer />}/>:<AddCustomer user={user}/>} />
