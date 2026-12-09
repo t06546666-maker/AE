@@ -498,7 +498,7 @@ export function App() {
       {user.role === 'merchant' && <Suspense fallback={null}><ShopRequestAlert /><MerchantFloatingChat /></Suspense>}
       <PageErrorBoundary key={location.pathname}>
         <Suspense fallback={<RouteFallback />}><Routes>
-          <Route path="/dashboard" element={user.role === 'merchant' ? <MerchantOverview user={user} /> : user.role === 'admin' ? <AdminDashboard user={user} /> : <Dashboard user={user} />} />
+          <Route path="/dashboard" element={user.role === 'merchant' ? <MerchantOverview user={user} /> : user.role === 'admin' ? <AdminDashboard user={user} /> : user.role === 'digital_marketing' ? <DigitalMarketingWorkspace user={user} /> : <Dashboard user={user} />} />
           <Route path="/shop-coupons" element={user.role==='admin'?<AdminShopCoupons/>:user.role==='merchant'?<MerchantShopCoupons/>:<Navigate to="/dashboard" replace/>}/>
           <Route path="/expense-staff" element={<RoleRoute user={user} role="admin"><ExpenseStaff/></RoleRoute>}/>
           <Route path="/add-customer" element={user.role==='merchant'?<PucCustomerEntry user={user} fallback={<MerchantOverview user={user} initialAddCustomer />}/>:<AddCustomer user={user}/>} />

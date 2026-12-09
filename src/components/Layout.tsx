@@ -34,6 +34,7 @@ const adminNav = [
   ['/customers', 'nav.customers', Users],
   ['/admin/counter-staff', 'Counter Staff', UserCog],
   ['/field-managers', 'Field Managers', UserCog],
+  ['/admin/digital-marketing', 'Digital Marketing', UserCog],
   ['/expense-staff', 'Staffs', UserCog],
   ['/orders', 'Reports', BarChartIcon],
   ['/feedback', 'Feedback & Reviews', MessageSquare],
