@@ -1,5 +1,7 @@
 const assert = require('node:assert/strict');
 const { registerDigitalMarketing } = require('../backend/digital-marketing.cjs');
+const serverSource = require('node:fs').readFileSync(require('node:path').join(__dirname, '../server.js'), 'utf8');
+assert.match(serverSource, /registerDigitalMarketing\(app, \{[^\n]*database: checkoutBillDatabase/, 'Server registration must use the available lazy database provider');
 (async () => {
   const routes = new Map();
   const app = Object.fromEntries(['get', 'post', 'patch'].map(method => [method, (path, ...handlers) => routes.set(method + path, handlers.at(-1))]));
