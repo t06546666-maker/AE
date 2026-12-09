@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { apiFetch, setAccessToken } from '../api';
 import { Lock, Mail, Sparkles, Eye, EyeOff } from 'lucide-react';
 
 export const DigitalMarketingLogin: React.FC<{ onLogin: (user: any) => void }> = ({ onLogin }) => {
+  const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -19,7 +21,10 @@ export const DigitalMarketingLogin: React.FC<{ onLogin: (user: any) => void }> =
         body: JSON.stringify({ email: email.trim(), password }),
       });
       if (res.accessToken) setAccessToken(res.accessToken, res.refreshToken);
-      if (res.user) onLogin(res.user);
+      if (res.user) {
+        onLogin(res.user);
+        navigate('/digital-marketing', { replace: true });
+      }
     } catch (err: any) {
       setError(err?.message || 'Invalid email or password');
     } finally {
