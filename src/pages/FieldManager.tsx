@@ -319,8 +319,8 @@ export function FieldManager({ user }: { user: UserProfile; onLogout: () => void
     return list.filter((m) => {
       const matchSearch =
         !term ||
-        m.name.toLowerCase().includes(term) ||
-        m.merchant_code.toLowerCase().includes(term) ||
+        (m.name || '').toLowerCase().includes(term) ||
+        (m.merchant_code || '').toLowerCase().includes(term) ||
         (m.phone && m.phone.toLowerCase().includes(term)) ||
         (m.email && m.email.toLowerCase().includes(term)) ||
         (m.address && m.address.toLowerCase().includes(term));
