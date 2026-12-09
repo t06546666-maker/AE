@@ -267,7 +267,7 @@ export function SalonBookings() {
         }),
       }),
     onSuccess: () => {
-      setNotice({ text: 'Salon services & chair slot settings saved.', ok: true });
+      setNotice({ text: 'Salon services & stylist slot settings saved.', ok: true });
       setServiceModalOpen(false);
       invalidateAll();
     },
@@ -401,7 +401,7 @@ export function SalonBookings() {
       return;
     }
     if (!Number.isFinite(chairsCount) || chairsCount < 1 || chairsCount > 20) {
-      setServiceFormError('Enter chairs available for this service between 1 and 20.');
+      setServiceFormError('Enter stylists available for this service between 1 and 20.');
       return;
     }
     setServiceFormError(null);
@@ -457,7 +457,7 @@ export function SalonBookings() {
             className={tab === 'settings' ? 'active' : ''}
             onClick={() => setTab('settings')}
           >
-            <Settings size={15} /> Services &amp; Chairs
+            <Settings size={15} /> Services &amp; Stylists
           </button>
         </div>
       </section>
@@ -476,7 +476,7 @@ export function SalonBookings() {
           <strong className="ae-salon-kpi-value">{dayBookings.filter((b) => b.status !== 'cancelled').length}</strong>
         </div>
         <div className="ae-salon-kpi-card">
-          <span className="ae-salon-kpi-label" style={{ color: 'var(--green, #059669)' }}>Open Chair Slots</span>
+          <span className="ae-salon-kpi-label" style={{ color: 'var(--green, #059669)' }}>Open Stylist Slots</span>
           <strong className="ae-salon-kpi-value" style={{ color: 'var(--green, #059669)' }}>{openChairSlotsCount}</strong>
         </div>
         <div className="ae-salon-kpi-card">
@@ -497,7 +497,7 @@ export function SalonBookings() {
               <div>
                 <h2 style={{ margin: 0, fontSize: 16.5, fontWeight: 800, display: 'flex', alignItems: 'center', gap: 7 }}>
                   <PhoneCall size={17} style={{ color: 'var(--green, #059669)' }} />
-                  Live Chair Slots
+                  Live Stylist Slots
                 </h2>
                 <p style={{ margin: '2px 0 0', fontSize: 12, color: 'var(--muted, #64748b)' }}>
                   Tap <strong>+ Add</strong>, <strong>Call</strong> (with customer mobile), or <strong>Break</strong>. Synced live with Customer App.
@@ -521,7 +521,7 @@ export function SalonBookings() {
             </div>
 
             {slotsQuery.isPending ? (
-              <LoadingState label="Loading live chairs & slots..." />
+              <LoadingState label="Loading live stylists & slots..." />
             ) : slotsQuery.isError ? (
               <ErrorState error={slotsQuery.error} retry={() => void slotsQuery.refetch()} />
             ) : slotsQuery.data?.isOffDay ? (
@@ -854,7 +854,7 @@ export function SalonBookings() {
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
             <div>
               <h2 style={{ margin: 0, fontSize: 17, fontWeight: 800, display: 'flex', alignItems: 'center', gap: 8 }}>
-                <Scissors size={18} /> Salon Service Menu &amp; Parallel Chairs
+                <Scissors size={18} /> Salon Service Menu &amp; Stylists
               </h2>
               <p style={{ margin: '2px 0 0', fontSize: 12, color: '#64748b' }}>
                 Shop hours ({formatTime12(configQuery.data.hours?.open || '09:00')} – {formatTime12(configQuery.data.hours?.close || '21:00')}) sync automatically from Merchant Profile.
@@ -928,10 +928,6 @@ export function SalonBookings() {
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12.5, fontWeight: 700 }}>
-              Parallel Chairs / Concurrent Slots
-              <input type="number" min="1" max="20" value={capacity} onChange={(e) => setCapacity(e.target.value)} />
-            </label>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12.5, fontWeight: 700 }}>
               <span>Time Slot Interval (Any Minutes Chosen)</span>
               <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -1346,7 +1342,7 @@ export function SalonBookings() {
                 />
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                <span style={{ fontSize: 12.5, fontWeight: 700 }}>Chairs for This Service</span>
+                <span style={{ fontSize: 12.5, fontWeight: 700 }}>Stylists for This Service</span>
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
                   {[1, 2, 3, 4].map((c) => (
                     <button
@@ -1364,7 +1360,7 @@ export function SalonBookings() {
                         cursor: 'pointer',
                       }}
                     >
-                      {c} {c === 1 ? 'Chair' : 'Chairs'}
+                      {c} {c === 1 ? 'Stylist' : 'Stylists'}
                     </button>
                   ))}
                   <input
@@ -1375,7 +1371,7 @@ export function SalonBookings() {
                     value={serviceChairs}
                     onChange={(e) => setServiceChairs(e.target.value)}
                     style={{ width: 72 }}
-                    aria-label="Chairs for this service"
+                    aria-label="Stylists for this service"
                   />
                 </div>
               </div>
