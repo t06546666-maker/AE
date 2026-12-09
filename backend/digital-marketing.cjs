@@ -119,11 +119,12 @@ function registerDigitalMarketing(app, { auth, adminRole, database, supabase, bc
     try {
       const snap = await (await col()).orderBy('createdAt', 'desc').limit(200).get();
       let items = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      const role = req.user?.role;
-      const uid = req.user?.id || req.user?.uid;
+      const role = req.auth?.profile?.role || req.user?.role;
+      const uid = req.auth?.user?.id || req.auth?.profile?.id || req.user?.id || req.user?.uid || '';
+      const dept = String(req.auth?.profile?.department || '').toLowerCase();
 
-      if (role === 'digital_marketing') {
-        items = items.filter((r) => !r.assignedToUid || r.assignedToUid === uid || r.source === 'merchant');
+      if (role === 'digital_marketing' || (role === 'staff' && dept.includes('digital'))) {
+        items = items.filter((r) => !r.assignedToUid || r.assignedToUid === uid || r.source === 'merchant' || r.source === 'admin' || r.source === 'sales');
       } else if (role === 'merchant') {
         items = items.filter((r) => r.createdByUid === uid || r.status === 'approved');
       } else if (role !== 'admin') {
@@ -145,7 +146,9 @@ function registerDigitalMarketing(app, { auth, adminRole, database, supabase, bc
       }
       const now = new Date().toISOString();
       const id = `PR-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
-      const role = req.user?.role || 'sales';
+      const role = req.auth?.profile?.role || req.user?.role || 'sales';
+      const uid = req.auth?.user?.id || req.auth?.profile?.id || req.user?.id || req.user?.uid || '';
+      const creatorName = req.auth?.profile?.full_name || req.auth?.user?.email || req.user?.name || req.user?.email || 'Team Member';
       const source = role === 'admin' ? 'admin' : role === 'merchant' ? 'merchant' : 'sales';
       const doc = {
         id,
@@ -156,8 +159,8 @@ function registerDigitalMarketing(app, { auth, adminRole, database, supabase, bc
         deadline: deadline || '',
         referenceImageUrl: referenceImageUrl || '',
         source,
-        createdByUid: req.user?.id || req.user?.uid || '',
-        createdByName: req.user?.name || req.user?.email || 'Team Member',
+        createdByUid: uid,
+        createdByName: creatorName,
         createdByRole: role,
         assignedToUid: assignedToUid || '',
         assignedToName: assignedToName || '',
