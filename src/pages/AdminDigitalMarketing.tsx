@@ -53,6 +53,7 @@ export const AdminDigitalMarketing: React.FC = () => {
   const [staffPhone, setStaffPhone] = useState('');
   const [staffPassword, setStaffPassword] = useState('');
   const [staffCategory, setStaffCategory] = useState<'digital_marketing' | 'sales'>('digital_marketing');
+  const [staffError, setStaffError] = useState('');
   const [savingStaff, setSavingStaff] = useState(false);
 
   // Review Modal
@@ -119,6 +120,7 @@ export const AdminDigitalMarketing: React.FC = () => {
   const handleAddStaff = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!staffName || !staffEmail) return;
+    setStaffError('');
     setSavingStaff(true);
     try {
       await apiFetch('/digital-marketing/staff', {
@@ -138,6 +140,8 @@ export const AdminDigitalMarketing: React.FC = () => {
       setStaffPassword('');
       setStaffCategory('digital_marketing');
       await load();
+    } catch (err: any) {
+      setStaffError(err?.message || 'Failed to create/link staff');
     } finally {
       setSavingStaff(false);
     }
@@ -388,6 +392,11 @@ export const AdminDigitalMarketing: React.FC = () => {
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
           <form onSubmit={handleAddStaff} className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4">
             <h2 className="text-lg font-bold text-slate-900">Add / Link Staff</h2>
+            {staffError && (
+              <div className="rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs px-3 py-2">
+                {staffError}
+              </div>
+            )}
             <select
               value={staffCategory}
               onChange={(e) => setStaffCategory(e.target.value as 'digital_marketing' | 'sales')}

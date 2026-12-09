@@ -55,7 +55,7 @@ export const DigitalMarketingLogin: React.FC<{ onLogin: (user: any) => void }> =
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required
-                placeholder="affiliateae.2026@gmail.com"
+                placeholder="adithya@affiliateinnovations.co.in"
                 className="w-full rounded-xl border border-slate-200 pl-10 pr-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
               />
             </div>
