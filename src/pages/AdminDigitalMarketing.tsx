@@ -65,8 +65,8 @@ export const AdminDigitalMarketing: React.FC = () => {
     setLoading(true);
     try {
       const [sRes, rRes] = await Promise.all([
-        apiFetch<{ staff: StaffMember[] }>('/digital-marketing/staff'),
-        apiFetch<{ requests: PosterRequest[] }>('/digital-marketing/requests'),
+        apiFetch<{ staff: StaffMember[] }>('/api/digital-marketing/staff'),
+        apiFetch<{ requests: PosterRequest[] }>('/api/digital-marketing/requests'),
       ]);
       setStaff(sRes.staff || []);
       setRequests(rRes.requests || []);
@@ -95,7 +95,7 @@ export const AdminDigitalMarketing: React.FC = () => {
     setSavingProject(true);
     try {
       const chosen = staff.find((s) => s.id === assignedToUid);
-      await apiFetch('/digital-marketing/requests', {
+      await apiFetch('/api/digital-marketing/requests', {
         method: 'POST',
         body: JSON.stringify({
           title,
@@ -123,7 +123,7 @@ export const AdminDigitalMarketing: React.FC = () => {
     setStaffError('');
     setSavingStaff(true);
     try {
-      await apiFetch('/digital-marketing/staff', {
+      await apiFetch('/api/digital-marketing/staff', {
         method: 'POST',
         body: JSON.stringify({
           name: staffName,
@@ -151,7 +151,7 @@ export const AdminDigitalMarketing: React.FC = () => {
     if (!reviewItem) return;
     setReviewing(true);
     try {
-      await apiFetch(`/digital-marketing/requests/${reviewItem.id}/review`, {
+      await apiFetch(`/api/digital-marketing/requests/${reviewItem.id}/review`, {
         method: 'PATCH',
         body: JSON.stringify({
           decision,

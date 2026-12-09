@@ -28,7 +28,7 @@ export const SalesPosterRequests: React.FC = () => {
 
   const load = async () => {
     try {
-      const res = await apiFetch<{ requests: PosterRequest[] }>('/digital-marketing/requests');
+      const res = await apiFetch<{ requests: PosterRequest[] }>('/api/digital-marketing/requests');
       setRequests(res.requests || []);
     } catch {
       setRequests([]);
@@ -56,7 +56,7 @@ export const SalesPosterRequests: React.FC = () => {
     if (!title) return;
     setSubmitting(true);
     try {
-      await apiFetch('/digital-marketing/requests', {
+      await apiFetch('/api/digital-marketing/requests', {
         method: 'POST',
         body: JSON.stringify({
           title,

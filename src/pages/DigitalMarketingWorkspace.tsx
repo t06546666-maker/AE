@@ -73,8 +73,8 @@ export const DigitalMarketingWorkspace: React.FC<{ user: any }> = ({ user }) => 
     setLoading(true);
     try {
       const [reqRes, attRes] = await Promise.all([
-        apiFetch<{ requests: PosterRequest[] }>('/digital-marketing/requests'),
-        apiFetch<{ today: AttendanceRecord | null }>('/digital-marketing/attendance').catch(() => ({ today: null })),
+        apiFetch<{ requests: PosterRequest[] }>('/api/digital-marketing/requests'),
+        apiFetch<{ today: AttendanceRecord | null }>('/api/digital-marketing/attendance').catch(() => ({ today: null })),
       ]);
       const list = reqRes.requests || [];
       setRequests(list);
@@ -98,7 +98,7 @@ export const DigitalMarketingWorkspace: React.FC<{ user: any }> = ({ user }) => 
   const handlePunchIn = async () => {
     setAttBusy(true);
     try {
-      const res = await apiFetch<{ today: AttendanceRecord }>('/digital-marketing/attendance/punch-in', { method: 'POST' });
+      const res = await apiFetch<{ today: AttendanceRecord }>('/api/digital-marketing/attendance/punch-in', { method: 'POST' });
       setAttendance(res.today);
     } finally {
       setAttBusy(false);
@@ -108,7 +108,7 @@ export const DigitalMarketingWorkspace: React.FC<{ user: any }> = ({ user }) => 
   const handlePunchOut = async () => {
     setAttBusy(true);
     try {
-      const res = await apiFetch<{ today: AttendanceRecord }>('/digital-marketing/attendance/punch-out', { method: 'POST' });
+      const res = await apiFetch<{ today: AttendanceRecord }>('/api/digital-marketing/attendance/punch-out', { method: 'POST' });
       setAttendance(res.today);
     } finally {
       setAttBusy(false);
@@ -128,7 +128,7 @@ export const DigitalMarketingWorkspace: React.FC<{ user: any }> = ({ user }) => 
     if (!selectedRequestId || !finalPosterUrl) return;
     setSubmitting(true);
     try {
-      await apiFetch(`/digital-marketing/requests/${selectedRequestId}/deliver`, {
+      await apiFetch(`/api/digital-marketing/requests/${selectedRequestId}/deliver`, {
         method: 'PATCH',
         body: JSON.stringify({ finalPosterUrl, caption, marketerNotes }),
       });
@@ -145,7 +145,7 @@ export const DigitalMarketingWorkspace: React.FC<{ user: any }> = ({ user }) => 
   const handleSavePendingNote = async (id: string) => {
     setSavingNoteId(id);
     try {
-      await apiFetch(`/digital-marketing/requests/${id}/pending-note`, {
+      await apiFetch(`/api/digital-marketing/requests/${id}/pending-note`, {
         method: 'PATCH',
         body: JSON.stringify({ pendingNote: pendingNotes[id] || '' }),
       });
