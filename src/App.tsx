@@ -95,6 +95,7 @@ const FieldManagers = lazy(() => import('./pages/FieldManagers').then(m => ({ de
 const ManagerShopTracking = lazy(() => import('./pages/ManagerShopTracking').then(m=>({default:m.ManagerShopTracking})));
 const FieldMerchantVisit = lazy(() => import('./pages/FieldMerchantVisit').then(m => ({ default: m.FieldMerchantVisit })));
 const DigitalMarketingWorkspace = lazy(() => import('./pages/DigitalMarketingWorkspace').then(m => ({ default: m.DigitalMarketingWorkspace })));
+const DigitalMarketingLogin = lazy(() => import('./pages/DigitalMarketingLogin').then(m => ({ default: m.DigitalMarketingLogin })));
 const AdminDigitalMarketing = lazy(() => import('./pages/AdminDigitalMarketing').then(m => ({ default: m.AdminDigitalMarketing })));
 const SalesPosterRequests = lazy(() => import('./pages/SalesPosterRequests').then(m => ({ default: m.SalesPosterRequests })));
 
@@ -440,6 +441,7 @@ export function App() {
         <Route path="/customer/signup" element={<CustomerSignup onLogin={setUser} />} />
         <Route path="/login" element={<Login onLogin={setUser} />} />
         <Route path="/field" element={<Login field onLogin={setUser} />} />
+        <Route path="/digital-marketing" element={<DigitalMarketingLogin onLogin={setUser} />} />
         <Route path="*" element={<Navigate to="/customer/login" replace />} />
       </Routes></Suspense>
     );
