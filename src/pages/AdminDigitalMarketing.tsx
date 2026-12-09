@@ -421,12 +421,6 @@ export const AdminDigitalMarketing: React.FC = () => {
               className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
             />
             <input
-              value={staffPhone}
-              onChange={(e) => setStaffPhone(e.target.value)}
-              placeholder="Phone Number"
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
-            />
-            <input
               type="password"
               value={staffPassword}
               onChange={(e) => setStaffPassword(e.target.value)}
