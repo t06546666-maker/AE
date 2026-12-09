@@ -379,7 +379,7 @@ async function requireAuth(req, res, next) {
 
   req.auth = { user, profile, token };
   const isDigitalMarketingPath = /^\/api\/digital-marketing(\/|$)/.test(req.path);
-  if (['staff', 'account_head'].includes(profile.role) && !isDigitalMarketingPath && !/^\/api\/(expenses|accounts|auth|notifications|push)(\/|$)/.test(req.path) && req.path !== '/api/profile/preferences') {
+  if (['staff', 'account_head'].includes(profile.role) && !isDigitalMarketingPath && !/^\/api\/(expenses|accounts|auth|notifications|push|legal)(\/|$)/.test(req.path) && req.path !== '/api/profile/preferences') {
     return res.status(403).json({ error: 'Use your assigned staff portal.' });
   }
   const passwordRoute = req.path === '/api/auth/change-password'
