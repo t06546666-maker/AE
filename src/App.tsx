@@ -459,8 +459,12 @@ export function App() {
   }
 
   if (location.pathname === '/expenses' || location.pathname === '/accounts') return <Suspense fallback={<StartupFallback />}><Expenses user={user} onLogin={setUser} onLogout={logout} accounts={location.pathname==='/accounts'}/></Suspense>;
-  if (location.pathname === '/digital-marketing' || (user.role as string) === 'digital_marketing' || (user.role === 'staff' && String((user as any).department || '').toLowerCase().includes('digital'))) {
+  const isDigitalMarketer = (user.role as string) === 'digital_marketing' || (user.role === 'staff' && String((user as any).department || '').toLowerCase().includes('digital'));
+  if (isDigitalMarketer) {
     return <Suspense fallback={<StartupFallback />}><DigitalMarketingWorkspace user={user} onLogout={logout} /></Suspense>;
+  }
+  if (location.pathname === '/digital-marketing') {
+    return <div className="state-panel"><h1>{uiText("Digital Marketing Portal")}</h1><p>{uiText("You are signed in as ")}{user.role}{uiText(". Sign out here to sign in with a Digital Marketing account.")}</p><button className="button primary" onClick={logout}>{uiText("Sign out to Digital Marketing Login")}</button><button className="button secondary" onClick={() => navigate(user.role === 'customer' ? '/customer/home' : '/dashboard')}>{uiText("Back to my dashboard")}</button></div>;
   }
   if ((user.role === 'staff' || user.role === 'account_head') && location.pathname !== '/digital-marketing') return <Navigate to={user.role==='account_head'?'/accounts':'/expenses'} replace/>;
   if (location.pathname === '/field' && user.role !== 'field_manager') {
