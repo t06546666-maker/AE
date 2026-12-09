@@ -5,7 +5,8 @@
 
 const crypto = require('crypto');
 
-function registerDigitalMarketing(app, { auth, database, supabase, bcrypt }) {
+function registerDigitalMarketing(app, { auth, adminRole, database, supabase, bcrypt }) {
+  const admin = adminRole ? [auth, adminRole] : [auth];
   // Resolve Firestore only for a request, after Firebase initialization completes.
   const col = async () => (await database()).collection('poster_requests');
   const usersCol = async () => (await database()).collection('users');
@@ -42,11 +43,8 @@ function registerDigitalMarketing(app, { auth, database, supabase, bcrypt }) {
   });
 
   // 2. Admin adds or links a Digital Marketing / Sales staff member
-  app.post('/api/digital-marketing/staff', auth, async (req, res) => {
+  app.post('/api/digital-marketing/staff', ...admin, async (req, res) => {
     try {
-      if (req.user?.role !== 'admin') {
-        return res.status(403).json({ ok: false, error: 'Admin access required' });
-      }
       const { name, email, phone, password, category } = req.body || {};
       const staffCategory = category === 'sales' ? 'sales' : 'digital_marketing';
       if (!name || !email) {
@@ -181,11 +179,8 @@ function registerDigitalMarketing(app, { auth, database, supabase, bcrypt }) {
   });
 
   // 5. Admin assigns project to Digital Marketer
-  app.patch('/api/digital-marketing/requests/:id/assign', auth, async (req, res) => {
+  app.patch('/api/digital-marketing/requests/:id/assign', ...admin, async (req, res) => {
     try {
-      if (req.user?.role !== 'admin') {
-        return res.status(403).json({ ok: false, error: 'Admin access required' });
-      }
       const { assignedToUid, assignedToName } = req.body || {};
       if (!assignedToUid) {
         return res.status(400).json({ ok: false, error: 'assignedToUid is required' });
@@ -225,11 +220,8 @@ function registerDigitalMarketing(app, { auth, database, supabase, bcrypt }) {
   });
 
   // 7. Admin reviews poster (Approve or Request Revision)
-  app.patch('/api/digital-marketing/requests/:id/review', auth, async (req, res) => {
+  app.patch('/api/digital-marketing/requests/:id/review', ...admin, async (req, res) => {
     try {
-      if (req.user?.role !== 'admin') {
-        return res.status(403).json({ ok: false, error: 'Admin access required' });
-      }
       const { decision, adminFeedback } = req.body || {};
       if (!['approved', 'revision_needed'].includes(decision)) {
         return res.status(400).json({ ok: false, error: 'decision must be approved or revision_needed' });
