@@ -1,5 +1,18 @@
 import React, { useEffect, useState } from 'react';
-import { LayoutDashboard, Store, CheckCircle2, User, Upload, Send, Clock, AlertCircle, Image as ImageIcon } from 'lucide-react';
+import {
+  LayoutDashboard,
+  Briefcase,
+  Store,
+  CheckCircle2,
+  User,
+  Upload,
+  Send,
+  Clock,
+  LogIn,
+  LogOut,
+  FileText,
+  Save,
+} from 'lucide-react';
 import { apiFetch } from '../api';
 
 interface PosterRequest {
@@ -17,28 +30,60 @@ interface PosterRequest {
   finalPosterUrl?: string;
   caption?: string;
   marketerNotes?: string;
+  pendingNote?: string;
   status: 'pending' | 'assigned' | 'in_design' | 'admin_review' | 'approved' | 'revision_needed';
   adminFeedback?: string;
   createdAt: string;
 }
 
-type TabKey = 'dashboard' | 'merchant_board' | 'completed' | 'profile';
+interface AttendanceRecord {
+  date: string;
+  punchInAt?: string | null;
+  punchOutAt?: string | null;
+}
+
+type TabKey = 'dashboard' | 'works' | 'merchant_board' | 'completed' | 'profile';
+
+function formatTime12h(iso?: string | null) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true });
+}
 
 export const DigitalMarketingWorkspace: React.FC<{ user: any }> = ({ user }) => {
   const [tab, setTab] = useState<TabKey>('dashboard');
   const [requests, setRequests] = useState<PosterRequest[]>([]);
+  const [attendance, setAttendance] = useState<AttendanceRecord | null>(null);
+  const [attBusy, setAttBusy] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [selected, setSelected] = useState<PosterRequest | null>(null);
+
+  // Works upload form
+  const [selectedRequestId, setSelectedRequestId] = useState('');
   const [finalPosterUrl, setFinalPosterUrl] = useState('');
   const [caption, setCaption] = useState('');
   const [marketerNotes, setMarketerNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
+  // Pending note editing
+  const [pendingNotes, setPendingNotes] = useState<Record<string, string>>({});
+  const [savingNoteId, setSavingNoteId] = useState<string | null>(null);
+
   const load = async () => {
     setLoading(true);
     try {
-      const res = await apiFetch<{ requests: PosterRequest[] }>('/digital-marketing/requests');
-      setRequests(res.requests || []);
+      const [reqRes, attRes] = await Promise.all([
+        apiFetch<{ requests: PosterRequest[] }>('/digital-marketing/requests'),
+        apiFetch<{ today: AttendanceRecord | null }>('/digital-marketing/attendance').catch(() => ({ today: null })),
+      ]);
+      const list = reqRes.requests || [];
+      setRequests(list);
+      setAttendance(attRes.today || null);
+      const notesMap: Record<string, string> = {};
+      list.forEach((r) => {
+        notesMap[r.id] = r.pendingNote || '';
+      });
+      setPendingNotes(notesMap);
     } catch {
       setRequests([]);
     } finally {
@@ -50,6 +95,26 @@ export const DigitalMarketingWorkspace: React.FC<{ user: any }> = ({ user }) => 
     load();
   }, []);
 
+  const handlePunchIn = async () => {
+    setAttBusy(true);
+    try {
+      const res = await apiFetch<{ today: AttendanceRecord }>('/digital-marketing/attendance/punch-in', { method: 'POST' });
+      setAttendance(res.today);
+    } finally {
+      setAttBusy(false);
+    }
+  };
+
+  const handlePunchOut = async () => {
+    setAttBusy(true);
+    try {
+      const res = await apiFetch<{ today: AttendanceRecord }>('/digital-marketing/attendance/punch-out', { method: 'POST' });
+      setAttendance(res.today);
+    } finally {
+      setAttBusy(false);
+    }
+  };
+
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -60,14 +125,14 @@ export const DigitalMarketingWorkspace: React.FC<{ user: any }> = ({ user }) => 
 
   const handleDeliver = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selected || !finalPosterUrl) return;
+    if (!selectedRequestId || !finalPosterUrl) return;
     setSubmitting(true);
     try {
-      await apiFetch(`/digital-marketing/requests/${selected.id}/deliver`, {
+      await apiFetch(`/digital-marketing/requests/${selectedRequestId}/deliver`, {
         method: 'PATCH',
         body: JSON.stringify({ finalPosterUrl, caption, marketerNotes }),
       });
-      setSelected(null);
+      setSelectedRequestId('');
       setFinalPosterUrl('');
       setCaption('');
       setMarketerNotes('');
@@ -77,17 +142,26 @@ export const DigitalMarketingWorkspace: React.FC<{ user: any }> = ({ user }) => 
     }
   };
 
-  const assignedByAdmin = requests.filter((r) => r.status === 'assigned' || r.status === 'revision_needed');
-  const merchantRequests = requests.filter((r) => r.source === 'merchant' || r.source === 'sales');
-  const completedPosters = requests.filter((r) => r.status === 'approved');
-  const pendingReview = requests.filter((r) => r.status === 'admin_review');
+  const handleSavePendingNote = async (id: string) => {
+    setSavingNoteId(id);
+    try {
+      await apiFetch(`/digital-marketing/requests/${id}/pending-note`, {
+        method: 'PATCH',
+        body: JSON.stringify({ pendingNote: pendingNotes[id] || '' }),
+      });
+      await load();
+    } finally {
+      setSavingNoteId(null);
+    }
+  };
 
-  const visibleList =
-    tab === 'merchant_board'
-      ? merchantRequests
-      : tab === 'completed'
-      ? completedPosters
-      : requests.filter((r) => r.status !== 'approved');
+  const isDone = (r: PosterRequest) => r.status === 'approved' || r.status === 'admin_review';
+  const salesRequests = requests.filter((r) => r.source === 'sales' || r.source === 'merchant');
+  const adminRequests = requests.filter((r) => r.source === 'admin');
+  const allCombinedRequests = [...salesRequests, ...adminRequests];
+  const doneWorks = allCombinedRequests.filter(isDone);
+  const pendingWorks = allCombinedRequests.filter((r) => !isDone(r));
+  const completedPosters = requests.filter((r) => r.status === 'approved');
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col md:flex-row">
@@ -99,6 +173,7 @@ export const DigitalMarketingWorkspace: React.FC<{ user: any }> = ({ user }) => 
         </div>
         {[
           { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+          { key: 'works', label: 'Works', icon: Briefcase },
           { key: 'merchant_board', label: 'Merchant Request Board', icon: Store },
           { key: 'completed', label: 'Completed Posters', icon: CheckCircle2 },
           { key: 'profile', label: 'Profile', icon: User },
@@ -126,6 +201,7 @@ export const DigitalMarketingWorkspace: React.FC<{ user: any }> = ({ user }) => 
           <div>
             <h1 className="text-2xl font-bold text-slate-900">
               {tab === 'dashboard' && 'Digital Marketer Dashboard'}
+              {tab === 'works' && 'Works — Sales & Admin Requests'}
               {tab === 'merchant_board' && 'Merchant Request Board'}
               {tab === 'completed' && 'Completed Posters'}
               {tab === 'profile' && 'Digital Marketer Profile'}
@@ -137,7 +213,311 @@ export const DigitalMarketingWorkspace: React.FC<{ user: any }> = ({ user }) => 
           </span>
         </div>
 
-        {tab === 'profile' ? (
+        {/* 4-GRID DASHBOARD */}
+        {tab === 'dashboard' && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {/* Grid 1: Attendance */}
+            <div className="bg-white rounded-2xl border border-slate-200 p-5 flex flex-col justify-between space-y-4">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2 font-bold text-slate-900">
+                  <Clock className="w-5 h-5 text-indigo-600" />
+                  <span>Attendance (Today)</span>
+                </div>
+                <span className="text-xs text-slate-400">{new Date().toLocaleDateString()}</span>
+              </div>
+              <div className="grid grid-cols-2 gap-3 bg-slate-50 rounded-xl p-3 text-sm">
+                <div>
+                  <div className="text-xs text-slate-500">Start Time (Punch In)</div>
+                  <div className="font-bold text-emerald-700 mt-0.5">{formatTime12h(attendance?.punchInAt)}</div>
+                </div>
+                <div>
+                  <div className="text-xs text-slate-500">Ending Time (Punch Out)</div>
+                  <div className="font-bold text-rose-700 mt-0.5">{formatTime12h(attendance?.punchOutAt)}</div>
+                </div>
+              </div>
+              <div className="flex gap-3">
+                <button
+                  onClick={handlePunchIn}
+                  disabled={attBusy || Boolean(attendance?.punchInAt)}
+                  className="flex-1 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 disabled:opacity-50 flex items-center justify-center gap-2"
+                >
+                  <LogIn className="w-4 h-4" />
+                  {attendance?.punchInAt ? 'Punched In' : 'Punch In'}
+                </button>
+                <button
+                  onClick={handlePunchOut}
+                  disabled={attBusy || !attendance?.punchInAt || Boolean(attendance?.punchOutAt)}
+                  className="flex-1 py-2.5 rounded-xl bg-rose-600 text-white text-sm font-semibold hover:bg-rose-700 disabled:opacity-50 flex items-center justify-center gap-2"
+                >
+                  <LogOut className="w-4 h-4" />
+                  {attendance?.punchOutAt ? 'Punched Out' : 'Punch Out'}
+                </button>
+              </div>
+            </div>
+
+            {/* Grid 2: Requests from Sales */}
+            <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+              <div className="flex items-center justify-between">
+                <div className="font-bold text-slate-900">Requests from Sales</div>
+                <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700">
+                  Total: {salesRequests.length}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-3 text-center">
+                <div className="bg-emerald-50 rounded-xl p-2.5">
+                  <div className="text-xs text-emerald-700">Done</div>
+                  <div className="text-xl font-bold text-emerald-700">{salesRequests.filter(isDone).length}</div>
+                </div>
+                <div className="bg-amber-50 rounded-xl p-2.5">
+                  <div className="text-xs text-amber-700">Pending</div>
+                  <div className="text-xl font-bold text-amber-700">{salesRequests.filter((r) => !isDone(r)).length}</div>
+                </div>
+              </div>
+              <div className="space-y-1.5 max-h-28 overflow-y-auto text-xs">
+                {salesRequests.slice(0, 4).map((r) => (
+                  <div key={r.id} className="flex items-center justify-between py-1 border-b border-slate-100">
+                    <span className="truncate font-medium text-slate-700">{r.title}</span>
+                    <span className="text-slate-500 shrink-0 ml-2">{r.status.replace('_', ' ')}</span>
+                  </div>
+                ))}
+                {salesRequests.length === 0 && <div className="text-slate-400">No sales requests yet.</div>}
+              </div>
+            </div>
+
+            {/* Grid 3: Requests from Admin / Developer */}
+            <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+              <div className="flex items-center justify-between">
+                <div className="font-bold text-slate-900">Requests from Admin / Developer</div>
+                <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700">
+                  Total: {adminRequests.length}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-3 text-center">
+                <div className="bg-emerald-50 rounded-xl p-2.5">
+                  <div className="text-xs text-emerald-700">Done</div>
+                  <div className="text-xl font-bold text-emerald-700">{adminRequests.filter(isDone).length}</div>
+                </div>
+                <div className="bg-amber-50 rounded-xl p-2.5">
+                  <div className="text-xs text-amber-700">Pending</div>
+                  <div className="text-xl font-bold text-amber-700">{adminRequests.filter((r) => !isDone(r)).length}</div>
+                </div>
+              </div>
+              <div className="space-y-1.5 max-h-28 overflow-y-auto text-xs">
+                {adminRequests.slice(0, 4).map((r) => (
+                  <div key={r.id} className="flex items-center justify-between py-1 border-b border-slate-100">
+                    <span className="truncate font-medium text-slate-700">{r.title}</span>
+                    <span className="text-slate-500 shrink-0 ml-2">{r.status.replace('_', ' ')}</span>
+                  </div>
+                ))}
+                {adminRequests.length === 0 && <div className="text-slate-400">No admin requests yet.</div>}
+              </div>
+            </div>
+
+            {/* Grid 4: Works */}
+            <div className="bg-white rounded-2xl border border-slate-200 p-5 flex flex-col justify-between space-y-4">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2 font-bold text-slate-900">
+                  <Briefcase className="w-5 h-5 text-indigo-600" />
+                  <span>Works</span>
+                </div>
+                <span className="text-xs text-slate-500">All Sales + Admin</span>
+              </div>
+              <div className="grid grid-cols-3 gap-2 text-center">
+                <div className="bg-slate-50 rounded-xl p-2.5">
+                  <div className="text-xs text-slate-500">Total</div>
+                  <div className="text-xl font-bold text-slate-900">{allCombinedRequests.length}</div>
+                </div>
+                <div className="bg-emerald-50 rounded-xl p-2.5">
+                  <div className="text-xs text-emerald-700">Done</div>
+                  <div className="text-xl font-bold text-emerald-700">{doneWorks.length}</div>
+                </div>
+                <div className="bg-amber-50 rounded-xl p-2.5">
+                  <div className="text-xs text-amber-700">Pending</div>
+                  <div className="text-xl font-bold text-amber-700">{pendingWorks.length}</div>
+                </div>
+              </div>
+              <button
+                onClick={() => setTab('works')}
+                className="w-full py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700 flex items-center justify-center gap-2"
+              >
+                <Upload className="w-4 h-4" />
+                Open Works & Upload
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* WORKS PAGE */}
+        {tab === 'works' && (
+          <div className="space-y-6">
+            {/* Auto-generated counts */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="bg-white rounded-2xl border border-slate-200 p-4">
+                <div className="text-xs text-slate-500">Total Requests (Sales + Admin)</div>
+                <div className="text-2xl font-bold text-slate-900 mt-1">{allCombinedRequests.length}</div>
+              </div>
+              <div className="bg-white rounded-2xl border border-slate-200 p-4">
+                <div className="text-xs text-slate-500">Work Done</div>
+                <div className="text-2xl font-bold text-emerald-600 mt-1">{doneWorks.length}</div>
+              </div>
+              <div className="bg-white rounded-2xl border border-slate-200 p-4">
+                <div className="text-xs text-slate-500">Pending Works</div>
+                <div className="text-2xl font-bold text-amber-600 mt-1">{pendingWorks.length}</div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              {/* Upload Work Done with Dropdown */}
+              <form onSubmit={handleDeliver} className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+                <h2 className="font-bold text-slate-900">Upload Completed Work</h2>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Select Sales or Admin Request *</label>
+                  <select
+                    value={selectedRequestId}
+                    onChange={(e) => setSelectedRequestId(e.target.value)}
+                    required
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                  >
+                    <option value="">-- Choose Request --</option>
+                    {allCombinedRequests.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        [{r.source === 'admin' ? 'Admin' : 'Sales'}] {r.title} ({r.status.replace('_', ' ')})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Upload Final Poster / File *</label>
+                  <input type="file" accept="image/*" onChange={handleFileChange} className="text-xs" required={!finalPosterUrl} />
+                  {finalPosterUrl && <img src={finalPosterUrl} alt="Preview" className="mt-2 max-h-36 rounded-xl border" />}
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Caption / Details</label>
+                  <textarea
+                    value={caption}
+                    onChange={(e) => setCaption(e.target.value)}
+                    rows={2}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                    placeholder="Caption or hashtags..."
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Notes for Admin</label>
+                  <input
+                    value={marketerNotes}
+                    onChange={(e) => setMarketerNotes(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                    placeholder="Optional notes..."
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={submitting || !selectedRequestId || !finalPosterUrl}
+                  className="w-full py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700 disabled:opacity-50 flex items-center justify-center gap-2"
+                >
+                  <Send className="w-4 h-4" />
+                  {submitting ? 'Uploading...' : 'Submit Work Done'}
+                </button>
+              </form>
+
+              {/* Pending Works & Notes */}
+              <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 overflow-hidden">
+                <div className="px-5 py-4 border-b border-slate-100 font-bold text-slate-900 flex items-center gap-2">
+                  <FileText className="w-4 h-4 text-amber-600" />
+                  <span>Pending Works (Sales & Admin)</span>
+                </div>
+                {loading ? (
+                  <div className="p-8 text-center text-sm text-slate-400">Loading...</div>
+                ) : pendingWorks.length === 0 ? (
+                  <div className="p-8 text-center text-sm text-slate-400">All Sales & Admin requests are done!</div>
+                ) : (
+                  <div className="divide-y divide-slate-100">
+                    {pendingWorks.map((r) => (
+                      <div key={r.id} className="p-4 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <div>
+                            <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 mr-2">
+                              {r.source === 'admin' ? 'Admin' : 'Sales'}
+                            </span>
+                            <span className="font-semibold text-sm text-slate-900">{r.title}</span>
+                          </div>
+                          <span className="text-xs px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 font-semibold">
+                            {r.status.replace('_', ' ')}
+                          </span>
+                        </div>
+                        {r.details && <p className="text-xs text-slate-500">{r.details}</p>}
+                        <div className="flex gap-2">
+                          <textarea
+                            rows={2}
+                            value={pendingNotes[r.id] || ''}
+                            onChange={(e) => setPendingNotes((prev) => ({ ...prev, [r.id]: e.target.value }))}
+                            placeholder="Type pending work update / reason..."
+                            className="flex-1 rounded-xl border border-slate-200 px-3 py-1.5 text-xs"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleSavePendingNote(r.id)}
+                            disabled={savingNoteId === r.id}
+                            className="px-3 py-1.5 rounded-xl bg-slate-800 text-white text-xs font-semibold hover:bg-slate-900 flex items-center gap-1 self-end"
+                          >
+                            <Save className="w-3.5 h-3.5" />
+                            {savingNoteId === r.id ? 'Saving...' : 'Save'}
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* MERCHANT REQUEST BOARD */}
+        {tab === 'merchant_board' && (
+          <div className="bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100">
+            {salesRequests.length === 0 ? (
+              <div className="p-8 text-center text-sm text-slate-400">No merchant/sales requests yet.</div>
+            ) : (
+              salesRequests.map((r) => (
+                <div key={r.id} className="p-4 flex items-center justify-between gap-4">
+                  <div>
+                    <div className="font-semibold text-slate-900 text-sm">{r.title}</div>
+                    <div className="text-xs text-slate-500">{r.details || 'No details'}</div>
+                  </div>
+                  <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-slate-100 text-slate-700">
+                    {r.status.replace('_', ' ')}
+                  </span>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+
+        {/* COMPLETED POSTERS */}
+        {tab === 'completed' && (
+          <div className="bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100">
+            {completedPosters.length === 0 ? (
+              <div className="p-8 text-center text-sm text-slate-400">No completed posters yet.</div>
+            ) : (
+              completedPosters.map((r) => (
+                <div key={r.id} className="p-4 flex items-center justify-between gap-4">
+                  <div className="flex items-center gap-3">
+                    {r.finalPosterUrl && <img src={r.finalPosterUrl} alt={r.title} className="w-14 h-14 rounded-xl object-cover border" />}
+                    <div>
+                      <div className="font-semibold text-slate-900 text-sm">{r.title}</div>
+                      <div className="text-xs text-slate-500">{r.caption || 'Approved'}</div>
+                    </div>
+                  </div>
+                  <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700">Approved</span>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+
+        {/* PROFILE */}
+        {tab === 'profile' && (
           <div className="bg-white rounded-2xl border border-slate-200 p-6 max-w-xl space-y-4">
             <div className="flex items-center gap-4">
               <div className="w-14 h-14 rounded-full bg-indigo-100 text-indigo-700 flex items-center justify-center font-bold text-xl">
@@ -159,160 +539,8 @@ export const DigitalMarketingWorkspace: React.FC<{ user: any }> = ({ user }) => 
               </div>
             </div>
           </div>
-        ) : (
-          <>
-            {/* KPIs */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="bg-white rounded-2xl border border-slate-200 p-4">
-                <div className="text-xs text-slate-500">Assigned Projects</div>
-                <div className="text-2xl font-bold text-indigo-600 mt-1">{assignedByAdmin.length}</div>
-              </div>
-              <div className="bg-white rounded-2xl border border-slate-200 p-4">
-                <div className="text-xs text-slate-500">Merchant Requests</div>
-                <div className="text-2xl font-bold text-slate-900 mt-1">{merchantRequests.length}</div>
-              </div>
-              <div className="bg-white rounded-2xl border border-slate-200 p-4">
-                <div className="text-xs text-slate-500">Pending Admin Review</div>
-                <div className="text-2xl font-bold text-amber-600 mt-1">{pendingReview.length}</div>
-              </div>
-              <div className="bg-white rounded-2xl border border-slate-200 p-4">
-                <div className="text-xs text-slate-500">Completed Posters</div>
-                <div className="text-2xl font-bold text-emerald-600 mt-1">{completedPosters.length}</div>
-              </div>
-            </div>
-
-            {/* List */}
-            <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
-              <div className="px-5 py-4 border-b border-slate-100 font-semibold text-slate-800">
-                {tab === 'completed' ? 'Approved & Completed Posters' : 'Assigned Projects & Requests'}
-              </div>
-              {loading ? (
-                <div className="p-8 text-center text-slate-400 text-sm">Loading requests...</div>
-              ) : visibleList.length === 0 ? (
-                <div className="p-8 text-center text-slate-400 text-sm">No poster requests found.</div>
-              ) : (
-                <div className="divide-y divide-slate-100">
-                  {visibleList.map((req) => (
-                    <div key={req.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-slate-50">
-                      <div className="flex items-start gap-4">
-                        {req.finalPosterUrl || req.referenceImageUrl ? (
-                          <img
-                            src={req.finalPosterUrl || req.referenceImageUrl}
-                            alt={req.title}
-                            className="w-16 h-16 rounded-xl object-cover border border-slate-200 bg-slate-100"
-                          />
-                        ) : (
-                          <div className="w-16 h-16 rounded-xl bg-slate-100 flex items-center justify-center text-slate-400">
-                            <ImageIcon className="w-6 h-6" />
-                          </div>
-                        )}
-                        <div>
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="font-semibold text-slate-900">{req.title}</span>
-                            <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">{req.category}</span>
-                            <span className="text-xs px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 capitalize">{req.source}</span>
-                          </div>
-                          <p className="text-xs text-slate-500 mt-1 line-clamp-2">{req.details || 'No extra details'}</p>
-                          <div className="flex items-center gap-3 text-xs text-slate-400 mt-1">
-                            <span>By: {req.createdByName}</span>
-                            {req.deadline && (
-                              <span className="flex items-center gap-1">
-                                <Clock className="w-3 h-3" /> {req.deadline}
-                              </span>
-                            )}
-                          </div>
-                          {req.status === 'revision_needed' && req.adminFeedback && (
-                            <div className="mt-2 text-xs text-amber-700 bg-amber-50 px-2.5 py-1 rounded-lg flex items-center gap-1.5">
-                              <AlertCircle className="w-3.5 h-3.5" />
-                              <span>Admin Feedback: {req.adminFeedback}</span>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-slate-100 text-slate-700">
-                          {req.status.replace('_', ' ')}
-                        </span>
-                        {req.status !== 'approved' && (
-                          <button
-                            onClick={() => {
-                              setSelected(req);
-                              setFinalPosterUrl(req.finalPosterUrl || '');
-                              setCaption(req.caption || '');
-                              setMarketerNotes(req.marketerNotes || '');
-                            }}
-                            className="px-3 py-1.5 rounded-xl bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 flex items-center gap-1.5"
-                          >
-                            <Upload className="w-3.5 h-3.5" />
-                            Upload Final Poster
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </>
         )}
       </main>
-
-      {/* Deliver Modal */}
-      {selected && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <form onSubmit={handleDeliver} className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-lg font-bold text-slate-900">Deliver Final Poster — {selected.title}</h2>
-              <button type="button" onClick={() => setSelected(null)} className="text-slate-400 hover:text-slate-600 text-sm">
-                Close
-              </button>
-            </div>
-            {selected.referenceImageUrl && (
-              <div>
-                <div className="text-xs font-medium text-slate-500 mb-1">Sales Reference Image</div>
-                <img src={selected.referenceImageUrl} alt="Reference" className="max-h-36 rounded-xl border border-slate-200" />
-              </div>
-            )}
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Upload Final Poster *</label>
-              <input type="file" accept="image/*" onChange={handleFileChange} className="text-xs" required={!finalPosterUrl} />
-              {finalPosterUrl && <img src={finalPosterUrl} alt="Preview" className="mt-2 max-h-40 rounded-xl border border-slate-200" />}
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Caption / Hashtags</label>
-              <textarea
-                value={caption}
-                onChange={(e) => setCaption(e.target.value)}
-                rows={2}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
-                placeholder="Write post caption..."
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Notes for Admin</label>
-              <input
-                value={marketerNotes}
-                onChange={(e) => setMarketerNotes(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
-                placeholder="Optional notes..."
-              />
-            </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setSelected(null)} className="px-4 py-2 rounded-xl border text-sm">
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={submitting || !finalPosterUrl}
-                className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700 disabled:opacity-50 flex items-center gap-1.5"
-              >
-                <Send className="w-4 h-4" />
-                {submitting ? 'Sending...' : 'Send for Admin Review'}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
     </div>
   );
 };

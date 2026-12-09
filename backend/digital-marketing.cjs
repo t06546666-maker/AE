@@ -239,6 +239,77 @@ function registerDigitalMarketing(app, { auth, database, bcrypt }) {
       res.status(500).json({ ok: false, error: err.message });
     }
   });
+
+  // 8. Save pending work note on a request
+  app.patch('/api/digital-marketing/requests/:id/pending-note', auth, async (req, res) => {
+    try {
+      const { pendingNote } = req.body || {};
+      const now = new Date().toISOString();
+      await (await col()).doc(req.params.id).update({
+        pendingNote: pendingNote ? String(pendingNote).trim() : '',
+        updatedAt: now,
+      });
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  // 9. Attendance: Get today's punch-in / punch-out
+  app.get('/api/digital-marketing/attendance', auth, async (req, res) => {
+    try {
+      const uid = req.user?.id || req.user?.uid || 'unknown';
+      const today = new Date().toISOString().slice(0, 10);
+      const attCol = (await database()).collection('dm_attendance');
+      const doc = await attCol.doc(`${uid}_${today}`).get();
+      res.json({ ok: true, today: doc.exists ? { id: doc.id, ...doc.data() } : null });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  // 10. Attendance: Punch In (start time)
+  app.post('/api/digital-marketing/attendance/punch-in', auth, async (req, res) => {
+    try {
+      const uid = req.user?.id || req.user?.uid || 'unknown';
+      const today = new Date().toISOString().slice(0, 10);
+      const now = new Date().toISOString();
+      const attCol = (await database()).collection('dm_attendance');
+      const ref = attCol.doc(`${uid}_${today}`);
+      const existing = await ref.get();
+      if (existing.exists && existing.data()?.punchInAt) {
+        return res.json({ ok: true, today: { id: existing.id, ...existing.data() } });
+      }
+      const record = {
+        uid,
+        name: req.user?.name || req.user?.email || 'Digital Marketer',
+        date: today,
+        punchInAt: now,
+        punchOutAt: null,
+        updatedAt: now,
+      };
+      await ref.set(record, { merge: true });
+      res.json({ ok: true, today: { id: ref.id, ...record } });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  // 11. Attendance: Punch Out (ending time)
+  app.post('/api/digital-marketing/attendance/punch-out', auth, async (req, res) => {
+    try {
+      const uid = req.user?.id || req.user?.uid || 'unknown';
+      const today = new Date().toISOString().slice(0, 10);
+      const now = new Date().toISOString();
+      const attCol = (await database()).collection('dm_attendance');
+      const ref = attCol.doc(`${uid}_${today}`);
+      await ref.set({ punchOutAt: now, updatedAt: now }, { merge: true });
+      const updated = await ref.get();
+      res.json({ ok: true, today: { id: updated.id, ...updated.data() } });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
 }
 
 module.exports = { registerDigitalMarketing };
