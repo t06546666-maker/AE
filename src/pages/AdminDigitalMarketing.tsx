@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { UserPlus, Send, CheckCircle2, RotateCcw, Eye, Users, FolderKanban, Image as ImageIcon, Upload, Download, Trash2, Megaphone } from 'lucide-react';
 import { apiFetch } from '../api';
 import { uploadDigitalMarketingMedia, isVideoUrl } from '../utils/dmUpload';
+import { DigitalMarketingWorkspace } from './DigitalMarketingWorkspace';
 
 interface StaffMember {
   id: string;
@@ -579,46 +580,22 @@ export const AdminDigitalMarketing: React.FC = () => {
         </div>
       )}
 
-      {/* Staff Profile Detail Modal */}
+      {/* Full Staff Dashboard View */}
       {selectedStaff && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-3xl w-full p-6 space-y-5 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between">
-              <div>
-                <h2 className="text-lg font-bold text-slate-900">{selectedStaff.name} — Profile &amp; Activity</h2>
-                <p className="text-xs text-slate-500">{selectedStaff.email}</p>
-              </div>
-              <button onClick={() => setSelectedStaff(null)} className="text-sm text-slate-400 hover:text-slate-600">
-                Close
-              </button>
+        <div className="fixed inset-0 bg-slate-50 z-50 overflow-y-auto">
+          <div className="bg-white border-b border-slate-200 px-6 py-3 flex items-center justify-between sticky top-0 z-10">
+            <div className="text-sm font-bold text-slate-900">
+              Viewing Dashboard: {selectedStaff.name} ({selectedStaff.email})
             </div>
-            <div className="space-y-2">
-              <div className="text-xs font-bold uppercase text-slate-500">Attendance Logs</div>
-              <div className="border rounded-xl divide-y max-h-40 overflow-y-auto">
-                {attendanceLogs.slice(0, 10).map((a) => (
-                  <div key={a.id} className="p-2.5 flex justify-between text-xs">
-                    <span>{a.date} ({a.name})</span>
-                    <span>
-                      In: {a.punchInAt ? new Date(a.punchInAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true }) : '—'} • Out: {a.punchOutAt ? new Date(a.punchOutAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true }) : '—'}
-                    </span>
-                  </div>
-                ))}
-                {attendanceLogs.length === 0 && <div className="p-3 text-xs text-slate-400">No attendance records yet.</div>}
-              </div>
-            </div>
-            <div className="space-y-2">
-              <div className="text-xs font-bold uppercase text-slate-500">Meta Ads &amp; Leads ({metaAds.length})</div>
-              <div className="border rounded-xl divide-y max-h-52 overflow-y-auto">
-                {metaAds.map((ad) => (
-                  <div key={ad.id} className="p-3 flex items-center justify-between text-xs">
-                    <span className="font-semibold text-slate-800">{ad.adName}</span>
-                    <span>Leads: {ad.leadsCount} • Budget: ₹{ad.budget}</span>
-                  </div>
-                ))}
-                {metaAds.length === 0 && <div className="p-3 text-xs text-slate-400">No Meta Ads logged yet.</div>}
-              </div>
-            </div>
+            <button
+              type="button"
+              onClick={() => setSelectedStaff(null)}
+              className="px-4 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800"
+            >
+              ← Back to Admin
+            </button>
           </div>
+          <DigitalMarketingWorkspace user={{ id: selectedStaff.id, name: selectedStaff.name, email: selectedStaff.email }} />
         </div>
       )}
 
