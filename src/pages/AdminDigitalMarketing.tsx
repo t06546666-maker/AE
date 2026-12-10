@@ -515,19 +515,61 @@ export const AdminDigitalMarketing: React.FC = () => {
                       </div>
                     </div>
                     {ad.postUrl && (
-                      isVideoUrl(ad.postUrl) ? (
-                        <video src={ad.postUrl} controls className="max-h-40 rounded-xl border w-full" />
-                      ) : (
-                        <img src={ad.postUrl} alt={ad.adName} className="max-h-36 rounded-xl border" />
-                      )
+                      <div className="space-y-1">
+                        {isVideoUrl(ad.postUrl) ? (
+                          <video src={ad.postUrl} controls className="max-h-40 rounded-xl border w-full" />
+                        ) : (
+                          <img src={ad.postUrl} alt={ad.adName} className="max-h-36 rounded-xl border" />
+                        )}
+                        <a
+                          href={ad.postUrl}
+                          download={`${ad.adName.replace(/[^a-z0-9]/gi, '_')}_post`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 text-xs font-semibold hover:bg-indigo-100"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          Download Ad Post
+                        </a>
+                      </div>
                     )}
                     {ad.leadsText && (
-                      <pre className="text-xs bg-slate-50 p-2.5 rounded-xl border border-slate-100 whitespace-pre-wrap max-h-28 overflow-y-auto">
-                        {ad.leadsText}
-                      </pre>
+                      <div className="space-y-1">
+                        <pre className="text-xs bg-slate-50 p-2.5 rounded-xl border border-slate-100 whitespace-pre-wrap max-h-28 overflow-y-auto">
+                          {ad.leadsText}
+                        </pre>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const blob = new Blob([ad.leadsText || ''], { type: 'text/csv;charset=utf-8;' });
+                            const url = URL.createObjectURL(blob);
+                            const a = document.createElement('a');
+                            a.href = url;
+                            a.download = `${ad.adName.replace(/[^a-z0-9]/gi, '_')}_leads.csv`;
+                            a.click();
+                            URL.revokeObjectURL(url);
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 text-xs font-semibold hover:bg-emerald-100"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          Download Leads CSV
+                        </button>
+                      </div>
                     )}
                     {ad.screenshotUrl && (
-                      <img src={ad.screenshotUrl} alt="Leads Screenshot" className="max-h-32 rounded-xl border" />
+                      <div className="space-y-1">
+                        <img src={ad.screenshotUrl} alt="Leads Screenshot" className="max-h-32 rounded-xl border" />
+                        <a
+                          href={ad.screenshotUrl}
+                          download={`${ad.adName.replace(/[^a-z0-9]/gi, '_')}_screenshot`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 text-xs font-semibold hover:bg-slate-200"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          Download Screenshot
+                        </a>
+                      </div>
                     )}
                   </div>
                 ))
