@@ -14,6 +14,7 @@ import {
   Save,
 } from 'lucide-react';
 import { apiFetch } from '../api';
+import { uploadDigitalMarketingMedia, isVideoUrl } from '../utils/dmUpload';
 
 interface PosterRequest {
   id: string;
@@ -64,6 +65,8 @@ export const DigitalMarketingWorkspace: React.FC<{ user: any; onLogout?: () => v
   const [caption, setCaption] = useState('');
   const [marketerNotes, setMarketerNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [uploadingFile, setUploadingFile] = useState(false);
+  const [uploadError, setUploadError] = useState('');
 
   // Pending note editing
   const [pendingNotes, setPendingNotes] = useState<Record<string, string>>({});
@@ -115,12 +118,19 @@ export const DigitalMarketingWorkspace: React.FC<{ user: any; onLogout?: () => v
     }
   };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => setFinalPosterUrl(String(reader.result || ''));
-    reader.readAsDataURL(file);
+    setUploadError('');
+    setUploadingFile(true);
+    try {
+      const url = await uploadDigitalMarketingMedia(file);
+      setFinalPosterUrl(url);
+    } catch (err: any) {
+      setUploadError(err?.message || 'Upload failed');
+    } finally {
+      setUploadingFile(false);
+    }
   };
 
   const handleDeliver = async (e: React.FormEvent) => {
@@ -397,9 +407,20 @@ export const DigitalMarketingWorkspace: React.FC<{ user: any; onLogout?: () => v
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Upload Final Poster / File *</label>
-                  <input type="file" accept="image/*" onChange={handleFileChange} className="text-xs" required={!finalPosterUrl} />
-                  {finalPosterUrl && <img src={finalPosterUrl} alt="Preview" className="mt-2 max-h-36 rounded-xl border" />}
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Upload Final Poster / Video (Max 20 MB) *</label>
+                  <label className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-50 text-indigo-700 border border-indigo-200 text-xs font-semibold cursor-pointer hover:bg-indigo-100">
+                    <Upload className="w-4 h-4" />
+                    <span>{uploadingFile ? 'Uploading...' : 'Choose Image / Video'}</span>
+                    <input type="file" accept="image/*,video/*" onChange={handleFileChange} className="hidden" />
+                  </label>
+                  {uploadError && <div className="text-xs text-rose-600 mt-1">{uploadError}</div>}
+                  {finalPosterUrl && (
+                    isVideoUrl(finalPosterUrl) ? (
+                      <video src={finalPosterUrl} controls className="mt-2 max-h-40 rounded-xl border w-full" />
+                    ) : (
+                      <img src={finalPosterUrl} alt="Preview" className="mt-2 max-h-36 rounded-xl border" />
+                    )
+                  )}
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">Caption / Details</label>

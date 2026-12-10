@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { UserPlus, Send, CheckCircle2, RotateCcw, Eye, Users, FolderKanban, Image as ImageIcon } from 'lucide-react';
+import { UserPlus, Send, CheckCircle2, RotateCcw, Eye, Users, FolderKanban, Image as ImageIcon, Upload, Download } from 'lucide-react';
 import { apiFetch } from '../api';
+import { uploadDigitalMarketingMedia, isVideoUrl } from '../utils/dmUpload';
 
 interface StaffMember {
   id: string;
@@ -44,6 +45,7 @@ export const AdminDigitalMarketing: React.FC = () => {
   const [details, setDetails] = useState('');
   const [deadline, setDeadline] = useState('');
   const [referenceImageUrl, setReferenceImageUrl] = useState('');
+  const [uploadingRef, setUploadingRef] = useState(false);
   const [savingProject, setSavingProject] = useState(false);
 
   // Add Staff Modal
@@ -81,12 +83,16 @@ export const AdminDigitalMarketing: React.FC = () => {
     load();
   }, []);
 
-  const handleRefFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleRefFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => setReferenceImageUrl(String(reader.result || ''));
-    reader.readAsDataURL(file);
+    setUploadingRef(true);
+    try {
+      const url = await uploadDigitalMarketingMedia(file);
+      setReferenceImageUrl(url);
+    } finally {
+      setUploadingRef(false);
+    }
   };
 
   const handleCreateProject = async (e: React.FormEvent) => {
@@ -269,9 +275,19 @@ export const AdminDigitalMarketing: React.FC = () => {
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Reference Image</label>
-              <input type="file" accept="image/*" onChange={handleRefFile} className="text-xs" />
-              {referenceImageUrl && <img src={referenceImageUrl} alt="Ref" className="mt-2 max-h-28 rounded-xl border" />}
+              <label className="block text-xs font-medium text-slate-700 mb-1">Reference Image / Video (Max 20 MB)</label>
+              <label className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-50 text-indigo-700 border border-indigo-200 text-xs font-semibold cursor-pointer hover:bg-indigo-100">
+                <Upload className="w-4 h-4" />
+                <span>{uploadingRef ? 'Uploading...' : 'Choose Image / Video'}</span>
+                <input type="file" accept="image/*,video/*" onChange={handleRefFile} className="hidden" />
+              </label>
+              {referenceImageUrl && (
+                isVideoUrl(referenceImageUrl) ? (
+                  <video src={referenceImageUrl} controls className="mt-2 max-h-32 rounded-xl border w-full" />
+                ) : (
+                  <img src={referenceImageUrl} alt="Ref" className="mt-2 max-h-28 rounded-xl border" />
+                )
+              )}
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1">Instructions & Poster Details</label>
@@ -458,9 +474,27 @@ export const AdminDigitalMarketing: React.FC = () => {
                 )}
               </div>
               <div className="border rounded-xl p-3 space-y-2">
-                <div className="text-xs font-semibold text-slate-500 uppercase">Digital Marketer Final Poster</div>
+                <div className="flex items-center justify-between">
+                  <div className="text-xs font-semibold text-slate-500 uppercase">Digital Marketer Final Media</div>
+                  {reviewItem.finalPosterUrl && (
+                    <a
+                      href={reviewItem.finalPosterUrl}
+                      download={`${reviewItem.title.replace(/[^a-z0-9]/gi, '_')}_final`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 text-xs font-semibold hover:bg-indigo-100"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      Download Original
+                    </a>
+                  )}
+                </div>
                 {reviewItem.finalPosterUrl ? (
-                  <img src={reviewItem.finalPosterUrl} alt="Final Poster" className="rounded-xl max-h-60 object-contain border" />
+                  isVideoUrl(reviewItem.finalPosterUrl) ? (
+                    <video src={reviewItem.finalPosterUrl} controls className="rounded-xl max-h-60 w-full border" />
+                  ) : (
+                    <img src={reviewItem.finalPosterUrl} alt="Final Poster" className="rounded-xl max-h-60 object-contain border" />
+                  )
                 ) : (
                   <div className="text-xs text-slate-400 py-8 text-center">Not uploaded yet</div>
                 )}

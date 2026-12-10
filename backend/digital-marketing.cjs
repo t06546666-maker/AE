@@ -4,6 +4,7 @@
  */
 
 const crypto = require('crypto');
+const express = require('express');
 
 function registerDigitalMarketing(app, { auth, adminRole, database, supabase, bcrypt }) {
   const admin = adminRole ? [auth, adminRole] : [auth];
@@ -123,7 +124,7 @@ function registerDigitalMarketing(app, { auth, adminRole, database, supabase, bc
       const uid = req.auth?.user?.id || req.auth?.profile?.id || req.user?.id || req.user?.uid || '';
       const dept = String(req.auth?.profile?.department || '').toLowerCase();
 
-      if (role === 'digital_marketing' || (role === 'staff' && dept.includes('digital'))) {
+      if (role === 'digital_marketing' || role === 'staff') {
         items = items.filter((r) => !r.assignedToUid || r.assignedToUid === uid || r.source === 'merchant' || r.source === 'admin' || r.source === 'sales');
       } else if (role === 'merchant') {
         items = items.filter((r) => r.createdByUid === uid || r.status === 'approved');
@@ -307,8 +308,47 @@ function registerDigitalMarketing(app, { auth, adminRole, database, supabase, bc
       const attCol = (await database()).collection('dm_attendance');
       const ref = attCol.doc(`${uid}_${today}`);
       await ref.set({ punchOutAt: now, updatedAt: now }, { merge: true });
-      const updated = await ref.get();
       res.json({ ok: true, today: { id: updated.id, ...updated.data() } });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  // 12. Upload Image or Video (up to 20 MB) to Supabase Storage for exact-quality download
+  app.post('/api/digital-marketing/upload', express.json({ limit: '28mb' }), auth, async (req, res) => {
+    try {
+      const { dataUrl, fileName, mimeType } = req.body || {};
+      if (!dataUrl || typeof dataUrl !== 'string' || !dataUrl.includes(',')) {
+        return res.status(400).json({ ok: false, error: 'Invalid file payload' });
+      }
+      const [meta, b64] = dataUrl.split(',');
+      const detectedMime = mimeType || (meta.match(/data:([^;]+)/) || [])[1] || 'application/octet-stream';
+      if (!detectedMime.startsWith('image/') && !detectedMime.startsWith('video/')) {
+        return res.status(400).json({ ok: false, error: 'Only image and video files are allowed' });
+      }
+      const buffer = Buffer.from(b64, 'base64');
+      if (buffer.length > 20 * 1024 * 1024) {
+        return res.status(413).json({ ok: false, error: 'File exceeds 20 MB limit' });
+      }
+      if (!supabase?.storage) {
+        if (buffer.length <= 700 * 1024) {
+          return res.json({ ok: true, url: dataUrl, mimeType: detectedMime, size: buffer.length });
+        }
+        return res.status(503).json({ ok: false, error: 'Storage is not configured for large files' });
+      }
+      const bucket = 'digital-marketing';
+      await supabase.storage.createBucket(bucket, { public: true }).catch(() => {});
+      const ext = (String(fileName || '').split('.').pop() || detectedMime.split('/')[1] || 'bin').replace(/[^a-z0-9]/gi, '').slice(0, 8);
+      const path = `${Date.now()}-${crypto.randomBytes(4).toString('hex')}.${ext}`;
+      const { error: upErr } = await supabase.storage.from(bucket).upload(path, buffer, {
+        contentType: detectedMime,
+        upsert: false,
+      });
+      if (upErr) {
+        return res.status(500).json({ ok: false, error: upErr.message });
+      }
+      const { data: pub } = supabase.storage.from(bucket).getPublicUrl(path);
+      res.json({ ok: true, url: pub.publicUrl, mimeType: detectedMime, size: buffer.length });
     } catch (err) {
       res.status(500).json({ ok: false, error: err.message });
     }

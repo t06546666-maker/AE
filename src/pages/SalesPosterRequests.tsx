@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Send, Image as ImageIcon } from 'lucide-react';
+import { Send, Image as ImageIcon, Upload } from 'lucide-react';
 import { apiFetch } from '../api';
+import { uploadDigitalMarketingMedia, isVideoUrl } from '../utils/dmUpload';
 
 interface PosterRequest {
   id: string;
@@ -24,6 +25,7 @@ export const SalesPosterRequests: React.FC = () => {
   const [details, setDetails] = useState('');
   const [deadline, setDeadline] = useState('');
   const [referenceImageUrl, setReferenceImageUrl] = useState('');
+  const [uploading, setUploading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   const load = async () => {
@@ -43,12 +45,16 @@ export const SalesPosterRequests: React.FC = () => {
     setPlatforms((prev) => (prev.includes(p) ? prev.filter((x) => x !== p) : [...prev, p]));
   };
 
-  const handleFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => setReferenceImageUrl(String(reader.result || ''));
-    reader.readAsDataURL(file);
+    setUploading(true);
+    try {
+      const url = await uploadDigitalMarketingMedia(file);
+      setReferenceImageUrl(url);
+    } finally {
+      setUploading(false);
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -128,9 +134,19 @@ export const SalesPosterRequests: React.FC = () => {
             </div>
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">Reference Image</label>
-            <input type="file" accept="image/*" onChange={handleFile} className="text-xs" />
-            {referenceImageUrl && <img src={referenceImageUrl} alt="Ref" className="mt-2 max-h-28 rounded-xl border" />}
+            <label className="block text-xs font-medium text-slate-700 mb-1">Reference Image / Video (Max 20 MB)</label>
+            <label className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-50 text-indigo-700 border border-indigo-200 text-xs font-semibold cursor-pointer hover:bg-indigo-100">
+              <Upload className="w-4 h-4" />
+              <span>{uploading ? 'Uploading...' : 'Choose Image / Video'}</span>
+              <input type="file" accept="image/*,video/*" onChange={handleFile} className="hidden" />
+            </label>
+            {referenceImageUrl && (
+              isVideoUrl(referenceImageUrl) ? (
+                <video src={referenceImageUrl} controls className="mt-2 max-h-32 rounded-xl border w-full" />
+              ) : (
+                <img src={referenceImageUrl} alt="Ref" className="mt-2 max-h-28 rounded-xl border" />
+              )
+            )}
           </div>
           <div>
             <label className="block text-xs font-medium text-slate-700 mb-1">Poster Copy & Details</label>
