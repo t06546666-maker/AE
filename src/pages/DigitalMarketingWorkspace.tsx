@@ -12,10 +12,8 @@ import {
   LogOut,
   FileText,
   Save,
-  MessageSquare,
 } from 'lucide-react';
 import { apiFetch } from '../api';
-import { DigitalMarketingChat } from '../components/DigitalMarketingChat';
 
 interface PosterRequest {
   id: string;
@@ -44,7 +42,7 @@ interface AttendanceRecord {
   punchOutAt?: string | null;
 }
 
-type TabKey = 'dashboard' | 'works' | 'merchant_board' | 'completed' | 'chat' | 'profile';
+type TabKey = 'dashboard' | 'works' | 'merchant_board' | 'completed' | 'profile';
 
 function formatTime12h(iso?: string | null) {
   if (!iso) return '—';
@@ -178,7 +176,6 @@ export const DigitalMarketingWorkspace: React.FC<{ user: any; onLogout?: () => v
           { key: 'works', label: 'Works', icon: Briefcase },
           { key: 'merchant_board', label: 'Merchant Request Board', icon: Store },
           { key: 'completed', label: 'Completed Posters', icon: CheckCircle2 },
-          { key: 'chat', label: 'Team Chat', icon: MessageSquare },
           { key: 'profile', label: 'Profile', icon: User },
         ].map((item) => {
           const Icon = item.icon;
@@ -207,7 +204,6 @@ export const DigitalMarketingWorkspace: React.FC<{ user: any; onLogout?: () => v
               {tab === 'works' && 'Works — Sales & Admin Requests'}
               {tab === 'merchant_board' && 'Merchant Request Board'}
               {tab === 'completed' && 'Completed Posters'}
-              {tab === 'chat' && 'Team Chat (Sales & Admin)'}
               {tab === 'profile' && 'Digital Marketer Profile'}
             </h1>
             <p className="text-sm text-slate-500">Welcome, {user?.name || user?.email || 'Digital Marketer'}</p>
@@ -529,9 +525,6 @@ export const DigitalMarketingWorkspace: React.FC<{ user: any; onLogout?: () => v
             )}
           </div>
         )}
-
-        {/* TEAM CHAT */}
-        {tab === 'chat' && <DigitalMarketingChat />}
 
         {/* PROFILE */}
         {tab === 'profile' && (

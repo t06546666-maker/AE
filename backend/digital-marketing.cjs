@@ -313,50 +313,6 @@ function registerDigitalMarketing(app, { auth, adminRole, database, supabase, bc
       res.status(500).json({ ok: false, error: err.message });
     }
   });
-
-  // 12. Team Chat: List messages (Digital Marketing <-> Sales <-> Admin)
-  app.get('/api/digital-marketing/chat', auth, async (req, res) => {
-    try {
-      const channel = String(req.query?.channel || 'all');
-      const chatCol = (await database()).collection('dm_team_chat');
-      const snap = await chatCol.orderBy('createdAt', 'desc').limit(100).get();
-      let messages = snap.docs.map((d) => ({ id: d.id, ...d.data() })).reverse();
-      if (channel === 'sales' || channel === 'admin') {
-        messages = messages.filter((m) => m.channel === channel || m.channel === 'all');
-      }
-      res.json({ ok: true, messages });
-    } catch (err) {
-      res.status(500).json({ ok: false, error: err.message });
-    }
-  });
-
-  // 13. Team Chat: Send message
-  app.post('/api/digital-marketing/chat', auth, async (req, res) => {
-    try {
-      const { text, channel } = req.body || {};
-      if (!text || !String(text).trim()) {
-        return res.status(400).json({ ok: false, error: 'Message text is required' });
-      }
-      const now = new Date().toISOString();
-      const role = req.auth?.profile?.role || req.user?.role || 'staff';
-      const senderName = req.auth?.profile?.full_name || req.auth?.user?.email || req.user?.name || 'Team Member';
-      const chatCol = (await database()).collection('dm_team_chat');
-      const docRef = chatCol.doc();
-      const msg = {
-        id: docRef.id,
-        text: String(text).trim(),
-        channel: ['sales', 'admin', 'all'].includes(channel) ? channel : 'all',
-        senderUid: req.auth?.user?.id || req.auth?.profile?.id || '',
-        senderName,
-        senderRole: role,
-        createdAt: now,
-      };
-      await docRef.set(msg);
-      res.status(201).json({ ok: true, message: msg });
-    } catch (err) {
-      res.status(500).json({ ok: false, error: err.message });
-    }
-  });
 }
 
 module.exports = { registerDigitalMarketing };
