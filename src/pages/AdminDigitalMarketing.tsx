@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { UserPlus, Send, CheckCircle2, RotateCcw, Eye, Users, FolderKanban, Image as ImageIcon, Upload, Download } from 'lucide-react';
+import { UserPlus, Send, CheckCircle2, RotateCcw, Eye, Users, FolderKanban, Image as ImageIcon, Upload, Download, Trash2 } from 'lucide-react';
 import { apiFetch } from '../api';
 import { uploadDigitalMarketingMedia, isVideoUrl } from '../utils/dmUpload';
 
@@ -344,6 +344,18 @@ export const AdminDigitalMarketing: React.FC = () => {
                         className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold hover:bg-slate-50"
                       >
                         View
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (!window.confirm(`Delete "${r.title}"?`)) return;
+                          await apiFetch(`/api/digital-marketing/requests/${r.id}`, { method: 'DELETE' });
+                          await load();
+                        }}
+                        className="p-1.5 rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50"
+                        title="Delete request"
+                      >
+                        <Trash2 className="w-4 h-4" />
                       </button>
                     </div>
                   </div>

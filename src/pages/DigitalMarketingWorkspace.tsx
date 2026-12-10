@@ -12,6 +12,7 @@ import {
   LogOut,
   FileText,
   Save,
+  Trash2,
 } from 'lucide-react';
 import { apiFetch } from '../api';
 import { uploadDigitalMarketingMedia, isVideoUrl } from '../utils/dmUpload';
@@ -475,6 +476,18 @@ export const DigitalMarketingWorkspace: React.FC<{ user: any; onLogout?: () => v
                           <span className="text-xs px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 font-semibold">
                             {r.status.replace('_', ' ')}
                           </span>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              if (!window.confirm(`Delete "${r.title}"?`)) return;
+                              await apiFetch(`/api/digital-marketing/requests/${r.id}`, { method: 'DELETE' });
+                              await load();
+                            }}
+                            className="p-1 rounded-lg text-rose-600 hover:bg-rose-50"
+                            title="Delete request"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
                         </div>
                         {r.details && <p className="text-xs text-slate-500">{r.details}</p>}
                         <div className="flex gap-2">

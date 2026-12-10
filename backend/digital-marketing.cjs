@@ -353,6 +353,16 @@ function registerDigitalMarketing(app, { auth, adminRole, database, supabase, bc
       res.status(500).json({ ok: false, error: err.message });
     }
   });
+
+  // 13. Delete / Cancel a poster request
+  app.delete('/api/digital-marketing/requests/:id', auth, async (req, res) => {
+    try {
+      await (await col()).doc(req.params.id).delete();
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
 }
 
 module.exports = { registerDigitalMarketing };
