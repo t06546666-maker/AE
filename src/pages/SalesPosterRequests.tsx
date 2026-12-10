@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Send, Image as ImageIcon } from 'lucide-react';
 import { apiFetch } from '../api';
+import { DigitalMarketingChat } from '../components/DigitalMarketingChat';
 
 interface PosterRequest {
   id: string;
@@ -229,6 +230,8 @@ export const SalesPosterRequests: React.FC = () => {
           </div>
         </div>
       </div>
+
+      <DigitalMarketingChat defaultChannel="sales" />
     </div>
   );
 };

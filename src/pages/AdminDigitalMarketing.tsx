@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { UserPlus, Send, CheckCircle2, RotateCcw, Eye, Users, FolderKanban, Image as ImageIcon } from 'lucide-react';
+import { UserPlus, Send, CheckCircle2, RotateCcw, Eye, Users, FolderKanban, Image as ImageIcon, MessageSquare } from 'lucide-react';
 import { apiFetch } from '../api';
+import { DigitalMarketingChat } from '../components/DigitalMarketingChat';
 
 interface StaffMember {
   id: string;
@@ -32,7 +33,7 @@ interface PosterRequest {
 }
 
 export const AdminDigitalMarketing: React.FC = () => {
-  const [tab, setTab] = useState<'assign' | 'review' | 'staff'>('assign');
+  const [tab, setTab] = useState<'assign' | 'review' | 'staff' | 'chat'>('assign');
   const [staff, setStaff] = useState<StaffMember[]>([]);
   const [requests, setRequests] = useState<PosterRequest[]>([]);
   const [loading, setLoading] = useState(true);
@@ -213,6 +214,15 @@ export const AdminDigitalMarketing: React.FC = () => {
           <Users className="w-4 h-4" />
           Digital Marketing Staff ({staff.length})
         </button>
+        <button
+          onClick={() => setTab('chat')}
+          className={`px-4 py-2 rounded-xl text-sm font-semibold flex items-center gap-2 ${
+            tab === 'chat' ? 'bg-indigo-50 text-indigo-700' : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <MessageSquare className="w-4 h-4" />
+          Team Chat
+        </button>
       </div>
 
       {tab === 'assign' && (
@@ -386,6 +396,8 @@ export const AdminDigitalMarketing: React.FC = () => {
           )}
         </div>
       )}
+
+      {tab === 'chat' && <DigitalMarketingChat defaultChannel="admin" />}
 
       {/* Add Staff Modal */}
       {showAddStaff && (
