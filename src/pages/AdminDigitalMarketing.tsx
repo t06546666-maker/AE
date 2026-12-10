@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { UserPlus, Send, CheckCircle2, RotateCcw, Eye, Users, FolderKanban, Image as ImageIcon, Upload, Download, Trash2 } from 'lucide-react';
+import { UserPlus, Send, CheckCircle2, RotateCcw, Eye, Users, FolderKanban, Image as ImageIcon, Upload, Download, Trash2, Megaphone } from 'lucide-react';
 import { apiFetch } from '../api';
 import { uploadDigitalMarketingMedia, isVideoUrl } from '../utils/dmUpload';
 
@@ -32,10 +32,35 @@ interface PosterRequest {
   createdAt: string;
 }
 
+interface AttendanceLog {
+  id: string;
+  uid: string;
+  name: string;
+  date: string;
+  punchInAt?: string | null;
+  punchOutAt?: string | null;
+}
+
+interface MetaAd {
+  id: string;
+  adName: string;
+  postUrl?: string;
+  budget: number;
+  leadsCount: number;
+  leadsText?: string;
+  screenshotUrl?: string;
+  createdByUid?: string;
+  createdByName?: string;
+  createdAt: string;
+}
+
 export const AdminDigitalMarketing: React.FC = () => {
-  const [tab, setTab] = useState<'assign' | 'review' | 'staff'>('assign');
+  const [tab, setTab] = useState<'assign' | 'review' | 'staff' | 'meta_ads'>('assign');
   const [staff, setStaff] = useState<StaffMember[]>([]);
   const [requests, setRequests] = useState<PosterRequest[]>([]);
+  const [attendanceLogs, setAttendanceLogs] = useState<AttendanceLog[]>([]);
+  const [metaAds, setMetaAds] = useState<MetaAd[]>([]);
+  const [selectedStaff, setSelectedStaff] = useState<StaffMember | null>(null);
   const [loading, setLoading] = useState(true);
 
   // Assign Project Form
@@ -66,12 +91,16 @@ export const AdminDigitalMarketing: React.FC = () => {
   const load = async () => {
     setLoading(true);
     try {
-      const [sRes, rRes] = await Promise.all([
+      const [sRes, rRes, attRes, adsRes] = await Promise.all([
         apiFetch<{ staff: StaffMember[] }>('/api/digital-marketing/staff'),
         apiFetch<{ requests: PosterRequest[] }>('/api/digital-marketing/requests'),
+        apiFetch<{ records: AttendanceLog[] }>('/api/digital-marketing/attendance/all').catch(() => ({ records: [] })),
+        apiFetch<{ ads: MetaAd[] }>('/api/digital-marketing/meta-ads').catch(() => ({ ads: [] })),
       ]);
       setStaff(sRes.staff || []);
       setRequests(rRes.requests || []);
+      setAttendanceLogs(attRes.records || []);
+      setMetaAds(adsRes.ads || []);
     } catch {
       // ignore
     } finally {
@@ -218,6 +247,15 @@ export const AdminDigitalMarketing: React.FC = () => {
         >
           <Users className="w-4 h-4" />
           Digital Marketing Staff ({staff.length})
+        </button>
+        <button
+          onClick={() => setTab('meta_ads')}
+          className={`px-4 py-2 rounded-xl text-sm font-semibold flex items-center gap-2 ${
+            tab === 'meta_ads' ? 'bg-indigo-50 text-indigo-700' : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <Megaphone className="w-4 h-4" />
+          Meta Ads &amp; Attendance ({metaAds.length})
         </button>
       </div>
 
@@ -401,17 +439,144 @@ export const AdminDigitalMarketing: React.FC = () => {
             <div className="p-8 text-center text-sm text-slate-400">No Digital Marketing staff added yet.</div>
           ) : (
             staff.map((s) => (
-              <div key={s.id} className="p-4 flex items-center justify-between">
+              <div
+                key={s.id}
+                onClick={() => setSelectedStaff(s)}
+                className="p-4 flex items-center justify-between cursor-pointer hover:bg-slate-50"
+              >
                 <div>
                   <div className="font-semibold text-slate-900">{s.name}</div>
                   <div className="text-xs text-slate-500">{s.email} {s.phone ? `• ${s.phone}` : ''}</div>
                 </div>
-                <span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${s.category === 'sales' ? 'bg-indigo-100 text-indigo-700' : 'bg-emerald-100 text-emerald-700'}`}>
-                  {s.category === 'sales' ? 'Sales' : 'Digital Marketing'}
-                </span>
+                <div className="flex items-center gap-2">
+                  <span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${s.category === 'sales' ? 'bg-indigo-100 text-indigo-700' : 'bg-emerald-100 text-emerald-700'}`}>
+                    {s.category === 'sales' ? 'Sales' : 'Digital Marketing'}
+                  </span>
+                  <span className="text-xs font-semibold text-indigo-600">View Profile →</span>
+                </div>
               </div>
             ))
           )}
+        </div>
+      )}
+
+      {tab === 'meta_ads' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-100 font-bold text-slate-900">
+              Staff Attendance ({attendanceLogs.length})
+            </div>
+            <div className="divide-y divide-slate-100 max-h-[500px] overflow-y-auto">
+              {attendanceLogs.length === 0 ? (
+                <div className="p-6 text-center text-xs text-slate-400">No attendance logs yet.</div>
+              ) : (
+                attendanceLogs.map((a) => (
+                  <div key={a.id} className="p-3.5 flex items-center justify-between text-xs">
+                    <div>
+                      <div className="font-semibold text-slate-900">{a.name}</div>
+                      <div className="text-slate-400">{a.date}</div>
+                    </div>
+                    <div className="text-right">
+                      <div className="text-emerald-700 font-semibold">
+                        In: {a.punchInAt ? new Date(a.punchInAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true }) : '—'}
+                      </div>
+                      <div className="text-rose-700 font-semibold">
+                        Out: {a.punchOutAt ? new Date(a.punchOutAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true }) : '—'}
+                      </div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+
+          <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-100 font-bold text-slate-900">
+              Meta Ads &amp; Leads ({metaAds.length})
+            </div>
+            <div className="divide-y divide-slate-100 max-h-[500px] overflow-y-auto">
+              {metaAds.length === 0 ? (
+                <div className="p-6 text-center text-xs text-slate-400">No Meta Ads logged yet.</div>
+              ) : (
+                metaAds.map((ad) => (
+                  <div key={ad.id} className="p-4 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <div className="font-bold text-slate-900 text-sm">{ad.adName}</div>
+                        <div className="text-xs text-slate-400">By {ad.createdByName || 'Digital Marketer'}</div>
+                      </div>
+                      <div className="flex items-center gap-2 text-xs">
+                        <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold">
+                          Leads: {ad.leadsCount}
+                        </span>
+                        <span className="px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-semibold">
+                          Budget: ₹{ad.budget}
+                        </span>
+                      </div>
+                    </div>
+                    {ad.postUrl && (
+                      isVideoUrl(ad.postUrl) ? (
+                        <video src={ad.postUrl} controls className="max-h-40 rounded-xl border w-full" />
+                      ) : (
+                        <img src={ad.postUrl} alt={ad.adName} className="max-h-36 rounded-xl border" />
+                      )
+                    )}
+                    {ad.leadsText && (
+                      <pre className="text-xs bg-slate-50 p-2.5 rounded-xl border border-slate-100 whitespace-pre-wrap max-h-28 overflow-y-auto">
+                        {ad.leadsText}
+                      </pre>
+                    )}
+                    {ad.screenshotUrl && (
+                      <img src={ad.screenshotUrl} alt="Leads Screenshot" className="max-h-32 rounded-xl border" />
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Staff Profile Detail Modal */}
+      {selectedStaff && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-3xl w-full p-6 space-y-5 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">{selectedStaff.name} — Profile &amp; Activity</h2>
+                <p className="text-xs text-slate-500">{selectedStaff.email}</p>
+              </div>
+              <button onClick={() => setSelectedStaff(null)} className="text-sm text-slate-400 hover:text-slate-600">
+                Close
+              </button>
+            </div>
+            <div className="space-y-2">
+              <div className="text-xs font-bold uppercase text-slate-500">Attendance Logs</div>
+              <div className="border rounded-xl divide-y max-h-40 overflow-y-auto">
+                {attendanceLogs.slice(0, 10).map((a) => (
+                  <div key={a.id} className="p-2.5 flex justify-between text-xs">
+                    <span>{a.date} ({a.name})</span>
+                    <span>
+                      In: {a.punchInAt ? new Date(a.punchInAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true }) : '—'} • Out: {a.punchOutAt ? new Date(a.punchOutAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true }) : '—'}
+                    </span>
+                  </div>
+                ))}
+                {attendanceLogs.length === 0 && <div className="p-3 text-xs text-slate-400">No attendance records yet.</div>}
+              </div>
+            </div>
+            <div className="space-y-2">
+              <div className="text-xs font-bold uppercase text-slate-500">Meta Ads &amp; Leads ({metaAds.length})</div>
+              <div className="border rounded-xl divide-y max-h-52 overflow-y-auto">
+                {metaAds.map((ad) => (
+                  <div key={ad.id} className="p-3 flex items-center justify-between text-xs">
+                    <span className="font-semibold text-slate-800">{ad.adName}</span>
+                    <span>Leads: {ad.leadsCount} • Budget: ₹{ad.budget}</span>
+                  </div>
+                ))}
+                {metaAds.length === 0 && <div className="p-3 text-xs text-slate-400">No Meta Ads logged yet.</div>}
+              </div>
+            </div>
+          </div>
         </div>
       )}
 

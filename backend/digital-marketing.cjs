@@ -363,6 +363,70 @@ function registerDigitalMarketing(app, { auth, adminRole, database, supabase, bc
       res.status(500).json({ ok: false, error: err.message });
     }
   });
+
+  // 14. Admin: List all Digital Marketer attendance records
+  app.get('/api/digital-marketing/attendance/all', ...admin, async (req, res) => {
+    try {
+      const attCol = (await database()).collection('dm_attendance');
+      const snap = await attCol.orderBy('date', 'desc').limit(60).get();
+      const records = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      res.json({ ok: true, records });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  // 15. Meta Ads: List all Meta Ads
+  app.get('/api/digital-marketing/meta-ads', auth, async (req, res) => {
+    try {
+      const adsCol = (await database()).collection('dm_meta_ads');
+      const snap = await adsCol.orderBy('createdAt', 'desc').limit(100).get();
+      const ads = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      res.json({ ok: true, ads });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  // 16. Meta Ads: Create / Log a Meta Ad (post, budget, leads, screenshot)
+  app.post('/api/digital-marketing/meta-ads', auth, async (req, res) => {
+    try {
+      const { adName, postUrl, budget, leadsCount, leadsText, screenshotUrl, notes } = req.body || {};
+      if (!adName) {
+        return res.status(400).json({ ok: false, error: 'Ad name is required' });
+      }
+      const now = new Date().toISOString();
+      const adsCol = (await database()).collection('dm_meta_ads');
+      const docRef = adsCol.doc();
+      const ad = {
+        id: docRef.id,
+        adName: String(adName).trim(),
+        postUrl: postUrl || '',
+        budget: Number(budget) || 0,
+        leadsCount: Number(leadsCount) || 0,
+        leadsText: leadsText ? String(leadsText).trim() : '',
+        screenshotUrl: screenshotUrl || '',
+        notes: notes ? String(notes).trim() : '',
+        createdByUid: req.auth?.user?.id || req.auth?.profile?.id || '',
+        createdByName: req.auth?.profile?.full_name || req.auth?.user?.email || 'Digital Marketer',
+        createdAt: now,
+      };
+      await docRef.set(ad);
+      res.status(201).json({ ok: true, ad });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  // 17. Meta Ads: Delete a Meta Ad
+  app.delete('/api/digital-marketing/meta-ads/:id', auth, async (req, res) => {
+    try {
+      await (await database()).collection('dm_meta_ads').doc(req.params.id).delete();
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
 }
 
 module.exports = { registerDigitalMarketing };
