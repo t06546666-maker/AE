@@ -459,7 +459,7 @@ export function App() {
   }
 
   if (location.pathname === '/expenses' || location.pathname === '/accounts') return <Suspense fallback={<StartupFallback />}><Expenses user={user} onLogin={setUser} onLogout={logout} accounts={location.pathname==='/accounts'}/></Suspense>;
-  const isDigitalMarketer = (user.role as string) === 'digital_marketing' || (user.role === 'staff' && String((user as any).department || '').toLowerCase().includes('digital'));
+  const isDigitalMarketer = (user.role as string) === 'digital_marketing' || (user.role === 'staff' && (location.pathname === '/digital-marketing' || String((user as any).department || '').toLowerCase().includes('digital')));
   if (isDigitalMarketer) {
     return <Suspense fallback={<StartupFallback />}><DigitalMarketingWorkspace user={user} onLogout={logout} /></Suspense>;
   }
