@@ -9,6 +9,7 @@ import type { RewardSettings, UserProfile } from '../types';
 import { formatPoints } from '../utils';
 import { useToast } from '../toast';
 import './reward-settings.css';
+import { SubscriptionCatalog } from '../components/SubscriptionCatalog';
 
 export function RewardSettingsPage({ user }: { user: UserProfile }) {
   const { t } = useTranslation();
@@ -99,6 +100,7 @@ export function RewardSettingsPage({ user }: { user: UserProfile }) {
   return (
     <>
       <PageHeader title={t('reward.title', 'Reward Settings')} subtitle={t('reward.subtitle', 'Configure point rules')} />
+      {user.role === 'admin' && <section className="panel"><SubscriptionCatalog admin/></section>}
       <section className="panel settings-panel">
         <div className="panel-heading">
           <div>

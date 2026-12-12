@@ -1,0 +1,36 @@
+const assert = require('node:assert/strict');
+const { DEFAULT_PLANS, validatePlans, registerSubscriptionCatalog } = require('../backend/subscription-catalog.cjs');
+assert.deepEqual(DEFAULT_PLANS.map(p => p.monthly), [199,299,349,499]);
+assert.throws(() => validatePlans([DEFAULT_PLANS[0],DEFAULT_PLANS[0]]));
+assert.throws(() => validatePlans([{...DEFAULT_PLANS[0],monthly:-1}]));
+assert.throws(() => validatePlans([{...DEFAULT_PLANS[0],paymentUrl:'https://example.org/pay'}]));
+assert.equal(validatePlans([{...DEFAULT_PLANS[0],paymentUrl:'https://rzp.io/test'}])[0].paymentUrl,'https://rzp.io/test');
+const routes = {};
+const auth=()=>{}, adminRole=()=>{};
+const app={get(path,...args){routes[`GET ${path}`]=args;},put(path,...args){routes[`PUT ${path}`]=args;}};
+registerSubscriptionCatalog(app,{db:{},auth,adminRole});
+assert.equal(routes['PUT /api/subscription-catalog'][0],auth);
+assert.equal(routes['PUT /api/subscription-catalog'][1],adminRole);
+console.log('PASS: four monthly defaults, unique IDs, price validation, trusted payment links and admin-only writes');
+async function testRoutes() {
+  let saved;
+  const database = async () => ({ collection: () => ({ doc: () => ({ get: async () => ({ exists: Boolean(saved), data: () => saved }), set: async value => { saved = value; } }) }) });
+  const db = { from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { merchant_categories: { name: 'Grocery' } } }) }) }) }) };
+  registerSubscriptionCatalog(app, { db, database, auth, adminRole });
+  const response = () => ({ code: 200, set() {}, status(code) { this.code = code; return this; }, json(body) { this.body = body; return this; } });
+  let res = response();
+  await routes['GET /api/subscription-catalog'].at(-1)({ auth: { profile: { role: 'merchant', merchant_id: 'shop' } } }, res);
+  assert.deepEqual(res.body.plans.map(p => p.monthly), [199,299]);
+  res = response();
+  await routes['PUT /api/subscription-catalog'].at(-1)({ auth: { profile: { id: 'admin' } }, body: { plans: DEFAULT_PLANS.map(p => ({ ...p, benefits: ['CRM'], monthly: p.monthly + 1 })) } }, res);
+  assert.equal(res.code,200);
+  res = response();
+  await routes['GET /api/subscription-catalog'].at(-1)({ auth: { profile: { role: 'admin' } } }, res);
+  assert.equal(res.body.plans[0].monthly,200);
+  assert.deepEqual(res.body.plans[0].benefits,['CRM']);
+  res = response();
+  await routes['GET /api/subscription-catalog'].at(-1)({ auth: { profile: { role: 'field_manager' } } }, res);
+  assert.equal(res.code,403);
+  console.log('PASS: category eligibility, persisted admin edits, benefits and role access');
+}
+testRoutes().catch(error => { console.error(error); process.exitCode = 1; });

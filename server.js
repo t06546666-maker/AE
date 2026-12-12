@@ -7066,6 +7066,8 @@ app.get('/api/dashboard', requireAuth, async (req, res) => {
   });
 });
 
+require('./backend/subscription-catalog.cjs').registerSubscriptionCatalog(app, { db: supabaseAdmin, database: checkoutBillDatabase, auth: requireAuth, adminRole: requireRole('admin') });
+
 app.get('/api/settings/reward', requireAuth, async (req, res) => {
   try {
     const adminConfig = await getAdminRewardConfig();
