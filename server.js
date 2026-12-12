@@ -262,7 +262,7 @@ const WA_CUSTOMER_ORDER_STATUS_TEMPLATE = cleanText(
   process.env.WA_CUSTOMER_ORDER_STATUS_TEMPLATE || 'customer_order_status_v1',
   512,
 );
-const WA_SALON_CONFIRM_TEMPLATE = cleanText(process.env.WA_SALON_CONFIRM_TEMPLATE || '', 512);
+const WA_SALON_CONFIRM_TEMPLATE = cleanText(process.env.WA_SALON_CONFIRM_TEMPLATE || 'ae_salon_booking_confirmation', 512);
 const WA_OTP_TEMPLATE = cleanText(process.env.WA_OTP_TEMPLATE || 'customer_login_otp', 512);
 const WA_MILESTONE_TEMPLATE = cleanText(process.env.WA_MILESTONE_TEMPLATE || 'ae_milestone_reward_v1', 512);
 // Keep WhatsApp limited to onboarding when the app uses Firebase push notifications
