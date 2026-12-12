@@ -22,17 +22,17 @@ function validatePlans(plans) {
   });
 }
 
-function registerSubscriptionCatalog(app, { db, database, auth, adminRole }) {
-  async function read() {
+async function readCatalog(database) {
     const store = await database();
     const snapshot = await store.collection('ae_server_settings').doc(KEY).get();
     return snapshot.exists ? validatePlans(snapshot.data().plans) : DEFAULT_PLANS;
-  }
+}
+function registerSubscriptionCatalog(app, { db, database, auth, adminRole }) {
   app.get('/api/subscription-catalog', auth, async (req, res) => {
     res.set('Cache-Control', 'no-store');
     if (!['admin', 'merchant'].includes(req.auth.profile.role)) return res.status(403).json({ error: 'Merchant or admin access required.' });
     try {
-      let plans = await read();
+      let plans = await readCatalog(database);
       if (req.auth.profile.role !== 'admin') {
         const shop = await db.from('active_merchants').select('merchant_categories(name)').eq('id', req.auth.profile.merchant_id).maybeSingle();
         if (shop.error) throw Error('Could not load the shop category.');
@@ -52,4 +52,4 @@ function registerSubscriptionCatalog(app, { db, database, auth, adminRole }) {
     } catch { res.status(503).json({ error: 'Could not save subscription plans. Please retry.' }); }
   });
 }
-module.exports = { KEY, DEFAULT_PLANS, validatePlans, registerSubscriptionCatalog };
+module.exports = { KEY, DEFAULT_PLANS, validatePlans, readCatalog, registerSubscriptionCatalog };
