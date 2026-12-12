@@ -10,7 +10,7 @@ function loadCheckout() {
     script.onload = () => resolve(); script.onerror = () => { checkoutScript = undefined; script.remove(); reject(Error('Could not open payment. Please retry.')); }; document.head.append(script);
   });
 }
-export function PucSubscriptionPlan() {
+export function PucSubscriptionPlan({ compact = false }: { compact?: boolean }) {
   const client = useQueryClient();
   const [busy, setBusy] = useState(false), [notice, setNotice] = useState('');
   const q = useQuery({ queryKey: ['puc-subscription'], queryFn: () => apiFetch<Plan>('/api/merchant/puc/subscription'), staleTime: 0, refetchOnMount: 'always' });
@@ -32,10 +32,10 @@ export function PucSubscriptionPlan() {
   if (q.isError) return <p role="alert">{q.error.message}</p>;
   const plan = q.data;
   return <div style={{ textAlign: 'left', padding: '16px 0' }}>
-    <h3 style={{ fontSize: 24, margin: '0 0 10px' }}>{plan.planName}</h3>
+    {!compact && <><h3 style={{ fontSize: 24, margin: '0 0 10px' }}>{plan.planName}</h3>
     <p style={{ color: 'var(--muted)', fontSize: 12 }}>Monthly plan · tax included</p>
     <p><strong style={{ fontSize: 36 }}>₹{plan.amount.toLocaleString('en-IN')}</strong> / month</p>
-    {plan.benefits.length > 0 && <ul>{plan.benefits.map((text, i) => <li key={i}>{text}</li>)}</ul>}
+    {plan.benefits.length > 0 && <ul>{plan.benefits.map((text, i) => <li key={i}>{text}</li>)}</ul>}</>}
     {plan.active ? <p role="status">Plan active{plan.expiresAt ? ` until ${new Date(plan.expiresAt).toLocaleDateString('en-IN')}` : ''}. Your existing mandate retains its agreed price.</p> : <>
       <button className="button primary" disabled={busy || !plan.autopayAvailable} onClick={() => void subscribe()}>{busy ? 'Opening secure payment…' : plan.autopayAvailable ? `Subscribe · ₹${plan.amount}/month` : 'AutoPay activation pending'}</button>
       <p style={{ fontSize: 12, color: 'var(--muted)' }}>Review the monthly price and authorize your mandate in Razorpay before AutoPay starts.</p>

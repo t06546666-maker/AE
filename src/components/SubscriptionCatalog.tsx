@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '../api';
+import { PucSubscriptionPlan } from './PucDynamicSubscriptionPlan';
 
 type Plan = { id: string; name: string; monthly: number; active: boolean; benefits: string[]; categories: string[]; paymentUrl: string };
 type Catalog = { plans: Plan[] };
 
-export function SubscriptionCatalog({ admin = false }: { admin?: boolean }) {
+export function SubscriptionCatalog({ admin = false, puc = false }: { admin?: boolean; puc?: boolean }) {
   const client = useQueryClient();
   const query = useQuery({ queryKey: ['subscription-catalog', admin], queryFn: ({ signal }) => apiFetch<Catalog>('/api/subscription-catalog', { signal }), staleTime: 0, refetchOnMount: 'always' });
   const [draft, setDraft] = useState<Plan[] | null>(null);
@@ -31,7 +32,7 @@ export function SubscriptionCatalog({ admin = false }: { admin?: boolean }) {
           <strong style={{ fontSize: 17 }}>{plan.name}</strong>
           <p style={{ margin: '12px 0' }}><strong style={{ fontSize: 32 }}>₹{plan.monthly.toLocaleString('en-IN')}</strong><span style={{ color: 'var(--muted)' }}> / month</span></p>
           {plan.benefits.length ? <ul style={{ paddingLeft: 20, lineHeight: 1.8 }}>{plan.benefits.map((benefit, i) => <li key={i}>{benefit}</li>)}</ul> : <p style={{ color: 'var(--muted)', fontSize: 13 }}>Plan benefits will be announced soon.</p>}
-          {plan.paymentUrl ? <a className="button primary" href={plan.paymentUrl} target="_blank" rel="noopener noreferrer">Continue to payment</a> : <p style={{ fontSize: 12, color: 'var(--muted)' }}>Subscription activation coming soon</p>}
+          {puc && plan.id === 'automation' ? <PucSubscriptionPlan compact/> : plan.paymentUrl ? <a className="button primary" href={plan.paymentUrl} target="_blank" rel="noopener noreferrer">Continue to payment</a> : <p style={{ fontSize: 12, color: 'var(--muted)' }}>Subscription activation coming soon</p>}
         </>}
       </section>)}
     </div>

@@ -25,5 +25,8 @@ const razorpay = { plans: { create: async value => { const plan = { ...value, id
   await assert.rejects(readPucPlan(database,'Grocery'));
   provider.get(second.id).item.amount=1;
   await assert.rejects(ensureProviderPlan(database,razorpay,changed));
+  const concurrent = { ...initial, name: 'Concurrent setup' };
+  const results = await Promise.all([ensureProviderPlan(database,razorpay,concurrent),ensureProviderPlan(database,razorpay,concurrent)]);
+  for(const result of results) assert.equal(await verifyCatalogSubscription(database,{plan_id:result.id,notes:{ae_catalog_version:result.version,monthly_amount_paise:'34900'}}),true);
   console.log('PASS: ₹349 default, editable name/price, cached provider plans, immutable existing terms, category checks and mismatched payment rejection');
 })().catch(e=>{console.error(e);process.exitCode=1;});

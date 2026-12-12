@@ -20,15 +20,22 @@ async function ensureProviderPlan(database, razorpay, plan) {
     id = provider.id;
   }
   if (!/^plan_[A-Za-z0-9]+$/.test(id || '') || Number(provider.item?.amount) !== Math.round(plan.monthly * 100) || provider.item?.currency !== 'INR' || provider.period !== 'monthly' || Number(provider.interval) !== 1) throw Object.assign(Error('The payment plan does not match the displayed monthly price. No checkout was opened.'), { status: 409 });
-  if (!snapshot.exists) await ref.set({ providerPlanId: id, catalogPlanId: plan.id, name: plan.name, amount: Math.round(plan.monthly * 100), createdAt: new Date().toISOString() });
+  if (!snapshot.exists) {
+    const record = { providerPlanId: id, catalogPlanId: plan.id, version: planKey(plan), name: plan.name, amount: Math.round(plan.monthly * 100), createdAt: new Date().toISOString() };
+    // Each created provider plan remains verifiable even when concurrent sign-ups provision the same version.
+    await store.collection('ae_razorpay_plan_versions').doc(id).set(record);
+    await ref.set(record);
+  }
   return { id, version: planKey(plan) };
 }
 async function verifyCatalogSubscription(database, details) {
   const version = String(details.notes?.ae_catalog_version || '');
   if (!/^[a-f0-9]{64}$/.test(version)) return false;
   const store = await database();
-  const snapshot = await store.collection('ae_razorpay_plan_versions').doc(version).get();
+  if (!/^plan_[A-Za-z0-9]+$/.test(details.plan_id || '')) return false;
+  let snapshot = await store.collection('ae_razorpay_plan_versions').doc(details.plan_id).get();
+  if (!snapshot.exists) snapshot = await store.collection('ae_razorpay_plan_versions').doc(version).get();
   const record = snapshot.exists ? snapshot.data() : null;
-  return Boolean(record && record.catalogPlanId === 'automation' && record.providerPlanId === details.plan_id && Number(record.amount) === Number(details.notes?.monthly_amount_paise));
+  return Boolean(record && record.catalogPlanId === 'automation' && (!record.version || record.version === version) && record.providerPlanId === details.plan_id && Number(record.amount) === Number(details.notes?.monthly_amount_paise));
 }
 module.exports = { readPucPlan, ensureProviderPlan, verifyCatalogSubscription, planKey };
