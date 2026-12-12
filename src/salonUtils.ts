@@ -7,6 +7,7 @@ export type SalonService = {
   name: string;
   durationMins: number;
   chairs?: number;
+  stylistNames?: string[];
   price: number;
   active: boolean;
 };

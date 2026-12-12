@@ -1,0 +1,13 @@
+const assert = require('node:assert/strict');
+const { availableStylists } = require('../backend/salon-bookings.cjs');
+const settings = { stylists: ['Ravi', 'Meera'] };
+const hair = { id: 'hair', stylistNames: ['Ravi', 'Meera'] };
+const beard = { id: 'beard', stylistNames: ['Ravi'] };
+const facial = { id: 'facial', stylistNames: ['Ravi'] };
+const bookings = { one: { startMin: 600, endMin: 645, serviceIds: ['hair', 'beard'], stylistName: 'Ravi' } };
+assert.deepEqual(availableStylists(settings, [facial], bookings, 615, 660), []);
+assert.deepEqual(availableStylists(settings, [hair], bookings, 615, 660), ['Meera']);
+assert.deepEqual(availableStylists(settings, [hair, beard], bookings, 645, 690), ['Ravi']);
+assert.deepEqual(availableStylists(settings, [hair], bookings, 615, 660, 'Ravi'), []);
+assert.deepEqual(availableStylists(settings, [hair], {old:{startMin:600,endMin:645}}, 615, 660), []);
+console.log('PASS: cross-service stylist conflicts, combined-service eligibility, adjacent appointments and legacy reservation safety');

@@ -139,6 +139,7 @@ export function CustomerBookings() {
 
                 <div className="text-xs text-gray-600 bg-gray-50 rounded-xl p-2.5">
                   <div><strong>{uiText('Services:')}</strong> {(b.services || []).map((s) => s.name).join(', ')}</div>
+                  {b.stylistPreference && <div><strong>{uiText('Stylist:')}</strong> {b.stylistPreference}</div>}
                   <div className="mt-0.5 text-[11px] text-gray-500">
                     {b.totalDurationMins} min
                     {b.pointsAwarded ? ` · +${b.pointsAwarded} AE Pts Earned` : ''}

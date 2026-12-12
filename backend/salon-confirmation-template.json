@@ -1,0 +1,10 @@
+{
+  "name": "ae_salon_booking_confirmation",
+  "language": "en",
+  "category": "UTILITY",
+  "components": [{
+    "type": "BODY",
+    "text": "Hello {{1}}, this message confirms the salon appointment you requested.\n\nSalon name: {{2}}\nAppointment date: {{3}}\nAppointment start time: {{4}}\nBooked services: {{5}}\nBooking reference number: {{6}}\n\nPlease check these appointment details and keep your booking reference for your visit. If you need to change or cancel this appointment, please contact the salon directly. This is a confirmation of your existing booking, not a payment receipt.",
+    "example": {"body_text": [["Anu", "Sample Salon", "20-12-2026", "10:00 AM", "Haircut and Beard Trim", "AE123456"]]}
+  }]
+}

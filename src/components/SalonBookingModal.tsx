@@ -67,10 +67,10 @@ export function SalonBookingModal({
   const totalDurationMins = chosenServices.reduce((sum, s) => sum + Number(s.durationMins || 30), 0) || 30;
 
   const availQuery = useQuery({
-    queryKey: ['customer-salon-availability', merchantId, date, totalDurationMins, selectedServiceIds.join(',')],
+    queryKey: ['customer-salon-availability', merchantId, date, totalDurationMins, selectedServiceIds.join(','), stylistPreference],
     queryFn: ({ signal }) =>
       apiFetch<AvailabilityResponse>(
-        `/api/customer/salons/${encodeURIComponent(merchantId)}/availability?date=${encodeURIComponent(date)}&durationMins=${totalDurationMins}&serviceIds=${encodeURIComponent(selectedServiceIds.join(','))}`,
+        `/api/customer/salons/${encodeURIComponent(merchantId)}/availability?date=${encodeURIComponent(date)}&durationMins=${totalDurationMins}&serviceIds=${encodeURIComponent(selectedServiceIds.join(','))}&stylistPreference=${encodeURIComponent(stylistPreference)}`,
         { signal }
       ),
     refetchInterval: 15000,
@@ -78,7 +78,7 @@ export function SalonBookingModal({
 
   useEffect(() => {
     setStartTime('');
-  }, [date, totalDurationMins]);
+  }, [date, totalDurationMins, stylistPreference, selectedServiceIds.join(',')]);
 
   const settings = availQuery.data?.settings || prelimQuery.data?.settings;
   const merchantPhone = availQuery.data?.merchant?.phone || prelimQuery.data?.merchant?.phone || '';
@@ -225,7 +225,7 @@ export function SalonBookingModal({
                         <div>
                           <div className="text-[13.5px] font-bold text-gray-900">{srv.name}</div>
                           <div className="text-[11px] text-gray-500">
-                            {srv.durationMins} mins · {srvChairs} {srvChairs === 1 ? uiText('chair') : uiText('chairs')}
+                            {srv.durationMins} mins · {srvChairs} {srvChairs === 1 ? uiText('stylist') : uiText('stylists')}
                           </div>
                         </div>
                         <div className="flex items-center gap-2.5">
@@ -286,14 +286,14 @@ export function SalonBookingModal({
                       const effChairs = chosenServices.length
                         ? Math.min(...chosenServices.map((s) => s.chairs || availQuery.data!.settings.capacity))
                         : availQuery.data.settings.capacity;
-                      return `${effChairs} ${effChairs === 1 ? uiText('chair') : uiText('chairs')}`;
+                      return `${effChairs} ${effChairs === 1 ? uiText('stylist') : uiText('stylists')}`;
                     })()}
                   </span>
                 )}
               </div>
 
               {availQuery.isPending ? (
-                <p className="text-xs text-gray-400 py-4 text-center">{uiText('Checking live chair availability...')}</p>
+                <p className="text-xs text-gray-400 py-4 text-center">{uiText('Checking live stylist availability...')}</p>
               ) : availQuery.data?.isOffDay ? (
                 <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-800 font-semibold text-center">
                   {uiText('Salon is closed on this day. Please pick another date.')}

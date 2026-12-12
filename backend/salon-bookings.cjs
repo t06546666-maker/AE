@@ -126,6 +126,7 @@ function sanitizeSettings(raw) {
         chairs: Number.isInteger(chairsNum) && chairsNum >= 1 && chairsNum <= 20 ? chairsNum : capacity,
         price: Number.isFinite(price) && price >= 0 && price <= 100000 ? Math.round(price) : 0,
         active: s?.active !== false,
+        stylistNames: Array.isArray(s?.stylistNames) ? [...new Set(s.stylistNames.map(n => String(n).trim().slice(0, 50)).filter(Boolean))] : [],
       };
     });
 
@@ -192,6 +193,7 @@ function bookingEntriesFromDocs(docs = []) {
       startMin,
       endMin,
       serviceIds: Array.isArray(b.services) ? b.services.map((s) => String(s.id || '')) : [],
+      stylistName: b.stylistName || b.stylistPreference || '',
     };
   }
   return map;
@@ -213,6 +215,15 @@ function countOverlappingForService({ activeBookings, startMin, endMin, serviceI
   return count;
 }
 
+function availableStylists(settings, services, bookings, startMin, endMin, preferred = '') {
+  const names = settings.stylists.filter(name => services.every(s => !s.stylistNames?.length || s.stylistNames.includes(name)));
+  return names.filter(name => (!preferred || name === preferred) && !Object.values(bookings || {}).some(b => {
+    if (!(Number(b.startMin) < endMin && Number(b.endMin) > startMin)) return false;
+    // Legacy reservations without an assigned person cannot safely share a named stylist.
+    return !b.stylistName || b.stylistName === name;
+  }));
+}
+
 function buildDaySlots({
   date,
   settings,
@@ -221,6 +232,7 @@ function buildDaySlots({
   blockedBreaks = {},
   activeBookings = null,
   selectedServices = [],
+  preferredStylist = '',
   durationMins = settings.slotStepMins,
   alignToDuration = false,
   now = new Date(),
@@ -297,7 +309,10 @@ function buildDaySlots({
       remainingForDuration = Math.max(0, settings.capacity - maxBookedInSpan);
     }
 
-    const remainingAtStart = Math.max(0, serviceCap - bookedAtStart);
+    if (settings.stylists.length) {
+      remainingForDuration = availableStylists(settings, selectedServices, activeBookings, t, endCheckMin, preferredStylist).length;
+    }
+    const remainingAtStart = settings.stylists.length ? remainingForDuration : Math.max(0, serviceCap - bookedAtStart);
     const endTimeStr = fromMinutes(endCheckMin);
     const isAvailable = !isBreak && !spansBreak && !exceedsClose && !isPast && remainingForDuration > 0;
 
@@ -470,6 +485,12 @@ function registerSalonBookings(app, { auth, customerAuth, merchantRole, database
       const usage = { ...(usageData.slots || {}) };
       const activeBookings = { ...(usageData.bookings || {}) };
       const blockedBreaks = usageData.blockedBreaks || {};
+      if (settings.stylists.length) {
+        const selected = availableStylists(settings, bookingPayload.services || [], activeBookings, startMin, endMin, bookingPayload.stylistPreference || '')[0];
+        if (!selected) throw Object.assign(Error('The selected stylist is unavailable for these services and time. Choose another stylist or time.'), { status: 409 });
+        record.stylistName = selected;
+        record.stylistPreference = selected;
+      }
       for (const slotKey of covered) {
         if (blockedBreaks[slotKey]) {
           throw Object.assign(
@@ -522,6 +543,7 @@ function registerSalonBookings(app, { auth, customerAuth, merchantRole, database
         startMin,
         endMin,
         serviceIds: chosenServiceIds,
+        stylistName: record.stylistName || '',
       };
       tx.set(usageRef, { merchantId: shop.id, date: bookingPayload.date, slots: usage, bookings: activeBookings, updatedAt: nowIso }, { merge: true });
       tx.set(bookingRef, record);
@@ -574,6 +596,7 @@ function registerSalonBookings(app, { auth, customerAuth, merchantRole, database
       blockedBreaks,
       activeBookings,
       selectedServices,
+      preferredStylist: String(req.query.stylistPreference || '').trim(),
       durationMins,
       alignToDuration: selectedServices.length > 0,
       now: currentNow,
@@ -1028,10 +1051,15 @@ function registerSalonBookings(app, { auth, customerAuth, merchantRole, database
           }
           newUsage[k] = cur + 1;
         }
+        const assignedStylist = b.stylistName || b.stylistPreference || '';
+        if (settings.stylists.length && !availableStylists(settings, b.services || [], newBookings, win.startMin, win.endMin, assignedStylist).length) {
+          throw Object.assign(Error('This stylist is unavailable at the new time.'), { status: 409 });
+        }
         newBookings[b.id] = {
           startMin: win.startMin,
           endMin: win.endMin,
           serviceIds: Array.isArray(b.services) ? b.services.map((s) => String(s.id || '')) : [],
+          stylistName: assignedStylist,
         };
 
         if (newDate === b.date) {
@@ -1138,4 +1166,5 @@ module.exports = {
   coveredSlotKeys,
   DEFAULT_SERVICES,
   DEFAULT_SETTINGS,
+  availableStylists,
 };

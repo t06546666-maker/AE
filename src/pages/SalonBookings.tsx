@@ -105,6 +105,7 @@ export function SalonBookings() {
   const [serviceDuration, setServiceDuration] = useState('30');
   const [serviceChairs, setServiceChairs] = useState('2');
   const [serviceActive, setServiceActive] = useState(true);
+  const [serviceStylistNames, setServiceStylistNames] = useState<string[]>([]);
   const [serviceFormError, setServiceFormError] = useState<string | null>(null);
 
   // Settings State
@@ -284,7 +285,7 @@ export function SalonBookings() {
       <section className="panel" style={{ maxWidth: 640, margin: '20px auto' }}>
         <h2>Salon Category Required</h2>
         <p style={{ color: '#64748b' }}>
-          Appointment scheduling &amp; chair blocking are enabled for merchants in Beauty &amp; Salon categories.
+          Appointment scheduling &amp; stylist availability are enabled for merchants in Beauty &amp; Salon categories.
         </p>
         <Link to="/dashboard" className="button primary" style={{ marginTop: 12, display: 'inline-block' }}>
           Back to Dashboard
@@ -373,6 +374,7 @@ export function SalonBookings() {
     setServiceDuration(slotStepMins || '30');
     setServiceChairs(capacity || '2');
     setServiceActive(true);
+    setServiceStylistNames([]);
     setServiceFormError(null);
     setServiceModalOpen(true);
   }
@@ -383,6 +385,7 @@ export function SalonBookings() {
     setServiceDuration(String(srv.durationMins || 30));
     setServiceChairs(String(srv.chairs || capacity || 2));
     setServiceActive(srv.active !== false);
+    setServiceStylistNames(srv.stylistNames || []);
     setServiceFormError(null);
     setServiceModalOpen(true);
   }
@@ -391,7 +394,11 @@ export function SalonBookings() {
     e.preventDefault();
     const cleanName = serviceName.trim();
     const duration = Math.round(Number(serviceDuration));
-    const chairsCount = Math.round(Number(serviceChairs));
+    const chairsCount = serviceStylistNames.length || Math.round(Number(serviceChairs));
+    if (!serviceStylistNames.length) {
+      setServiceFormError('Add stylist names in settings, then select at least one stylist for this service.');
+      return;
+    }
     if (cleanName.length < 2 || cleanName.length > 80) {
       setServiceFormError('Enter a service name (at least 2 characters).');
       return;
@@ -408,7 +415,7 @@ export function SalonBookings() {
     const nextServices: SalonService[] = editingServiceId
       ? services.map((s) =>
           s.id === editingServiceId
-            ? { ...s, name: cleanName, durationMins: duration, chairs: chairsCount, price: 0, active: serviceActive }
+            ? { ...s, name: cleanName, durationMins: duration, chairs: chairsCount, stylistNames: serviceStylistNames, price: 0, active: serviceActive }
             : s
         )
       : [
@@ -418,6 +425,7 @@ export function SalonBookings() {
             name: cleanName,
             durationMins: duration,
             chairs: chairsCount,
+            stylistNames: serviceStylistNames,
             price: 0,
             active: serviceActive,
           },
@@ -436,7 +444,7 @@ export function SalonBookings() {
             </span>
             <h1>{configQuery.data.shopName}</h1>
             <p>
-              Hours {formatTime12(configQuery.data.hours?.open || '09:00')} – {formatTime12(configQuery.data.hours?.close || '21:00')} · Every {configQuery.data.settings?.slotStepMins || 30}m · {configQuery.data.settings?.capacity || 2} Chairs
+              Hours {formatTime12(configQuery.data.hours?.open || '09:00')} – {formatTime12(configQuery.data.hours?.close || '21:00')} · Every {configQuery.data.settings?.slotStepMins || 30}m · {configQuery.data.settings?.capacity || 2} Stylists
             </p>
           </div>
         </div>
@@ -800,6 +808,7 @@ export function SalonBookings() {
                         </div>
                         <div style={{ fontSize: 12.5, color: '#475569' }}>
                           <strong>Services:</strong> {(b.services || []).map((s) => s.name).join(', ')}
+                          {b.stylistPreference && <div><strong>Stylist:</strong> {b.stylistPreference}</div>}
                           {b.notes && ` · Note: ${b.notes}`}
                         </div>
                       </div>
@@ -884,7 +893,7 @@ export function SalonBookings() {
                 <div style={{ flex: '1 1 180px', minWidth: 0 }}>
                   <strong style={{ display: 'block', fontSize: 14, color: '#0f172a' }}>{srv.name}</strong>
                   <small style={{ color: '#64748b', fontSize: 12 }}>
-                    {srv.durationMins} mins · {srv.chairs || capacity} {(srv.chairs || capacity) === 1 ? 'Chair' : 'Chairs'}
+                    {srv.durationMins} mins · {srv.chairs || capacity} {(srv.chairs || capacity) === 1 ? 'Stylist' : 'Stylists'}
                   </small>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -1343,6 +1352,8 @@ export function SalonBookings() {
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 <span style={{ fontSize: 12.5, fontWeight: 700 }}>Stylists for This Service</span>
+                <p>Select the named stylists who perform this service. An empty selection allows every configured stylist.</p>
+                {stylistsText.split(',').map(n => n.trim()).filter(Boolean).map(name => <label key={name}><input type="checkbox" checked={serviceStylistNames.includes(name)} onChange={e => setServiceStylistNames(previous => e.target.checked ? [...previous, name] : previous.filter(n => n !== name))} />{name}</label>)}
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
                   {[1, 2, 3, 4].map((c) => (
                     <button
