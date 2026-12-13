@@ -27,6 +27,7 @@ const adminNav = [
   ['/dashboard', 'nav.dashboard', LayoutDashboard],
   ['/merchants', 'nav.merchants', Building2],
   ['/shop-coupons', 'Shop Coupons', Ticket],
+  ['/reward-settings', 'Reward Settings', Settings2],
   ['/admin/banners', 'Ad Banners', ImagePlus],
   ['/admin/customer-ui', 'Customer UI Editor', Settings2],
   ['/admin/notifications', 'Push Notifications', Bell],
