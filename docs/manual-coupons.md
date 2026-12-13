@@ -9,3 +9,7 @@ The coupon is bound to the original customer and shop and is one-time use. The m
 Manual links remain available to their authenticated recipients independently of automatic-campaign visibility. Use the updated customer and counter app to test links before sending widely. Subscription restrictions remain off during internal testing.
 
 Counter checkout rules now expose No discount (earn points only), including for staff permitted by the merchant to edit rules. Percentage and flat discounts remain available; normal no-discount checkout does not redeem reward points. A separately issued manual coupon can still supply its own discount.
+
+
+## Staff-entered bill flow (v138)
+Admin-issued coupons open a QR/code presentation screen, not a customer amount form. Customers scan the usual shop QR (or show their customer QR). Merchant/staff enters the actual bill. In the existing checkout, Redeem coupon scans or accepts the coupon code. Counter attachment is revision-checked and does not consume the coupon; final checkout revalidates and atomically redeems it. Coupons can be removed before confirmation. A customer sparkle popup is triggered only for an observed available/processing → redeemed transition, never just for receiving or verifying a coupon. Existing legacy manual checkout endpoints remain for older clients. The new counter coupon route must be deployed before testing that part of v138.

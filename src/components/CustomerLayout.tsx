@@ -1,3 +1,4 @@
+import { CouponClaimedPopup } from './CouponClaimedPopup';
 import { uiText } from '../uiText';
 import { useEffect, useState, type ReactNode } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
@@ -33,7 +34,7 @@ export function CustomerLayout({ user, onLogout, children }: { user: UserProfile
   return (
     <div className="app-shell theme-green customer-glass">
       <CustomerBillPopup key={user.id} customerId={user.id} onVisibilityChange={setBillVisible} />
-      <CustomerCouponPopup key={user.id} customerId={user.id} paused={billVisible} />
+      <CouponClaimedPopup key={'claim-'+user.id} customerId={user.id} paused={billVisible}/><CustomerCouponPopup key={user.id} customerId={user.id} paused={billVisible} />
       <header className="topbar hidden md:flex">
         <div className="topbar-left">
           <button className="icon-button mobile-menu" title={uiText("Open menu")} onClick={() => setSidebarOpen(true)}><Menu /></button>
