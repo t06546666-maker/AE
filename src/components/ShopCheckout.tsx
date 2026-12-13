@@ -14,8 +14,9 @@ import { Share } from '@capacitor/share';
 import './merchant-shop-qr.css';
 import './customer-scanner.css';
 import QrScanner from './QrScanner';
+import {ManualCouponCheckout,ManualCouponShopConfirm} from './ManualCoupons';
 
-type Request = {id:string;customerCode:string;merchantName:string;action:'earn'|'combined';status:string;expiresAt:number;counterFlow?:boolean;awaitingStaffAmount?:boolean;staffAmountFlow?:boolean;amount?:number;revision?:number;reason?:string;quote?:{discountAmount:number;payable:number;pointsToEarn:number;pointsToRedeem:number}};
+type Request = {id:string;customerCode:string;merchantName:string;action:'earn'|'combined';status:string;expiresAt:number;manualCoupon?:boolean;counterFlow?:boolean;awaitingStaffAmount?:boolean;staffAmountFlow?:boolean;amount?:number;revision?:number;reason?:string;quote?:{discountAmount:number;payable:number;pointsToEarn:number;pointsToRedeem:number}};
 // Foreground fallback for web users or delayed FCM. React Query pauses it in
 // background tabs; push still invalidates this query immediately on phones.
 const REQUEST_POLL_MS = 1500;
@@ -35,7 +36,7 @@ export function MerchantShopCheckout() {
     {!id&&!scan&&<><div className="ae-shop-qr-card"><h2>{profile.data?.data.name||uiText('Your Store')}</h2><span className="ae-shop-badge">{uiText('Merchant QR')}</span>{qr?<img className="ae-shop-code" src={qr} alt="AE shop QR"/>:<p role="status">{uiText(token.isError?'Shop QR unavailable':'Loading shop QR…')}</p>}<h3>{uiText('Let customers scan your shop QR')}</h3><p>{uiText('Confirm the bill before issuing or redeeming points.')}</p><div className="ae-shop-actions"><a href={qr||undefined} download="AE-shop-QR.png" aria-disabled={!qr} onClick={e=>{if(!qr)e.preventDefault();}}><Download size={18}/>{uiText('Download QR')}</a><button disabled={!qr} onClick={()=>void shareQr()}><Share2 size={18}/>{uiText('Share QR')}</button></div></div><Link className="ae-shop-scan" to="/shop-checkout?scan=1"><ScanLine/>{uiText('Scan Customer QR')}</Link></>}
     {scan&&<><Link to="/shop-checkout">{uiText('Back to Shop QR')}</Link>{settings.data&&<QrScanner settings={settings.data} mode="earn"/>}</>}
     {id&&!selected&&<p role="status">{requests.isPending?uiText('Loading request…'):uiText('This request is no longer pending. Check your transaction history before retrying.')}</p>}
-    {selected&&settings.data&&<QrScanner key={selected.id} settings={settings.data} shopRequest={selected} mode={selected.action==='combined'?'redeem':'earn'}/>}
+    {selected?.manualCoupon?<ManualCouponShopConfirm requestId={selected.id}/>:selected&&settings.data&&<QrScanner key={selected.id} settings={settings.data} shopRequest={selected} mode={selected.action==='combined'?'redeem':'earn'}/>}
     {!id&&!scan&&<div className="ae-shop-requests"><h2>{uiText('Pending requests')} <span>{requests.data?.requests.length??'—'}</span></h2>{requests.data?.requests.map(row=><Link key={row.id} to={'/shop-checkout?request='+row.id}><User size={22}/><span>{uiText('Customer')} {row.customerCode.slice(0,3)}***</span><small className={row.action==='combined'?'redeem':''}>{uiText(row.action==='combined'?'Redeem + Earn':'Issue Points')}</small><ChevronRight size={18}/></Link>)}{requests.isPending&&<p>{uiText('Loading requests…')}</p>}{requests.data?.requests.length===0&&<p>{uiText('No pending requests')}</p>}</div>}
     <footer>{uiText('Points change only after your confirmation.')}</footer>
   </section>;
@@ -46,7 +47,8 @@ export function ShopRequestAlert() {
   const row=query.data?.requests.find(item=>!hidden.includes(item.id));
   return <>{row&&<div className="modal-backdrop"><section className="modal" role="dialog" aria-modal="true" aria-label={uiText('Customer checkout request')}><h2>{uiText('Customer checkout request')}</h2><p>{uiText(row.action==='combined'?'Redeem + Earn':'Issue points')}</p><Link className="button primary" to={'/shop-checkout?request='+row.id} onClick={()=>setHidden(items=>[...items,row.id])}>{uiText('Open checkout')}</Link><button className="button secondary" onClick={()=>setHidden(items=>[...items,row.id])}>{uiText('Later')}</button></section></div>}</>;
 }
-export function CustomerShopScan({user}: {user:UserProfile}) {
+export function CustomerShopScan({user}: {user:UserProfile}) {const [params]=useSearchParams();const code=params.get('coupon');return code?<ManualCouponCheckout code={code}/>:<RegularCustomerShopScan user={user}/>;}
+function RegularCustomerShopScan({user}: {user:UserProfile}) {
   const [params,setParams]=useSearchParams();
   const [billAmount,setBillAmount]=useState('');
   const [showQr,setShowQr]=useState(false),[qr,setQr]=useState('');

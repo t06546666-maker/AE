@@ -1,4 +1,5 @@
 import './shop-coupons.css';
+import {AdminManualCoupons} from './ManualCoupons';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import { Ticket, Search, CheckCircle2, AlertCircle, Loader2, Gift, Plus, Minus, Store, Check, X } from 'lucide-react';
@@ -40,7 +41,8 @@ export function AdminShopCoupons(){
  return <main className="ac-coupons ac-admin">
   <header className="ac-title"><span className="ac-icon"><Gift/></span><div><h1>Coupon campaign</h1><p>Choose where customers earn coupons and where they can use them.</p></div><span className={'ac-status '+(query.data?.settings.issuanceEnabled?'ac-live':'')}>{query.data?.settings.issuanceEnabled?'Active':query.data?.settings.active?'Setup needed':'Inactive'}</span></header>
   <section className="panel" style={{padding:20,marginBottom:20}}><label className="ac-activation"><span><strong>Show coupon features</strong><small>Show My Coupons, scratch popup and checkout coupon redemption. Other app screens stay unchanged. Supported apps refresh within 30 seconds.</small></span><input type="checkbox" role="switch" aria-label="Show coupon features" checked={visibility.data?.visible===true} disabled={visibility.isPending||visibility.isError||toggleVisibility.isPending} onChange={e=>toggleVisibility.mutate(e.target.checked)}/></label>{(visibility.isError||toggleVisibility.isError)&&<p role="alert">Could not update coupon visibility. Please retry.</p>}</section>
-  <div className="ac-rules"><span>₹100 per coupon</span><span>1 per customer</span><span>Valid for 7 days</span><span>Never at the purchase shop</span></div>
+  <AdminManualCoupons merchants={merchants}/>
+  <div className="ac-rules"><span>Automatic campaign: ₹100 per coupon</span><span>1 per customer</span><span>Valid for 7 days</span><span>Never at the purchase shop</span></div>
   <div className="ac-campaign-layout"><div className="ac-picker-sections">
    {query.isPending?<section className="panel ac-picker"><p role="status">Loading shops…</p></section>:query.isError?<section className="panel ac-picker"><p role="alert">{query.error.message}</p><button className="button secondary" onClick={()=>void query.refetch()}>Retry</button></section>:<>
     <CouponShopPicker kind="purchase" title="Purchase shops" description="Only completed purchases at these shops trigger a coupon. Set each shop’s maximum allowance." merchants={merchants} selected={triggerShops} onChange={rows=>{setTriggerShops(rows);setMessage('');}} busy={busy}/>

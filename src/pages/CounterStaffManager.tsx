@@ -8,7 +8,7 @@ import {apiFetch} from '../api';
 import {uiText} from '../uiText';
 import {CounterHistoryDialog} from '../components/CounterHistory';
 import './counter-staff.css';
-type Policy={enabled:boolean;pointsPer100:number;discountType:'flat'|'percentage';discountValue:number;minimumBillAmount:number};
+type Policy={enabled:boolean;pointsPer100:number;discountType:'flat'|'percentage'|'none';discountValue:number;minimumBillAmount:number};
 type PolicyDraft=Omit<Policy,'pointsPer100'|'minimumBillAmount'> & {pointsPer100:number|string;minimumBillAmount:number|string};
 type Staff={id:string;name:string;phone:string;enabled:boolean;mustChangePassword:boolean;canEditRules:boolean};
 export function CounterStaffManager(){
