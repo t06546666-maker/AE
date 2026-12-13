@@ -15,7 +15,7 @@ async function call(method,path,req){const res={code:200,set(){},status(code){th
 const admin={auth:{profile:{id:'admin'}},body:{phone:'9876543210',amount:250,merchantId:shopId,validDays:7},get:()=> 'coupon-issue-key-1234567890'};
 const customer={customer:{id:'customer',name:'Customer',customer_code:'C001'}};
 (async()=>{
-  let r=await call('POST','/api/admin/manual-coupons',admin);assert.equal(r.code,200);const c=r.body.coupon;assert.equal(c.value,250);assert.equal(c.merchantId,shopId);assert.equal(c.revealed,true);assert.equal(pushes,1);
+  let r=await call('POST','/api/admin/manual-coupons',admin);assert.equal(r.code,200);const c=r.body.coupon;assert.equal(c.value,250);assert.equal(c.merchantId,shopId);assert.equal(c.revealed,false);assert.equal(pushes,1);
   r=await call('POST','/api/admin/manual-coupons',admin);assert.equal(r.body.coupon.code,c.code);assert.equal(pushes,1,'retries do not send twice');
   assert.equal([...docs.keys()].some(k=>k.startsWith('ae_shop_coupons/')),false,'automatic coupon is not overwritten');
   await assert.rejects(inspect({database,code:c.code,merchantId:otherId,customerId:'customer',bill:500,discount:0}));
@@ -23,6 +23,11 @@ const customer={customer:{id:'customer',name:'Customer',customer_code:'C001'}};
   await assert.rejects(inspect({database,code:c.code,merchantId:shopId,customerId:'customer',bill:100,discount:0}));
   r=await call('GET','/api/customer/manual-coupons/:code',{...customer,params:{code:c.code}});assert.equal(r.code,200);assert.equal([...docs.keys()].some(k=>k.startsWith('ae_shop_requests/')),false,'opening coupon does not submit checkout');
   r=await call('GET','/api/customer/manual-coupons/:code',{customer:{id:'other-customer'},params:{code:c.code}});assert.equal(r.code,404);
+  await assert.rejects(inspect({database,code:c.code,merchantId:shopId,customerId:'customer',bill:500,discount:0}),/scratch and reveal/);
+  r=await call('POST','/api/customer/manual-coupons/:code/reveal',{customer:{id:'other-customer'},params:{code:c.code}});assert.equal(r.code,404);
+  r=await call('POST','/api/customer/manual-coupons/:code/reveal',{...customer,params:{code:c.code}});assert.equal(r.code,200);assert.equal(r.body.coupon.revealed,true);assert.equal(r.body.coupon.status,'available','scratch reveals without redeeming');assert.equal(checkouts,0);
+  const revealTime=docs.get('ae_customer_manual_coupons/customer/coupons/'+c.code).revealedAt;
+  r=await call('POST','/api/customer/manual-coupons/:code/reveal',{...customer,params:{code:c.code}});assert.equal(r.code,200);assert.equal(docs.get('ae_customer_manual_coupons/customer/coupons/'+c.code).revealedAt,revealTime,'repeat reveal is idempotent');
   r=await call('POST','/api/customer/manual-coupons/:code/checkout',{...customer,params:{code:c.code},body:{amount:500,merchantId:otherId}});assert.equal(r.code,200);const request=r.body.request;assert.equal(request.merchantId,shopId,'request cannot redirect coupon to a different shop');assert.equal(request.quote.discountAmount,250);assert.equal(request.quote.payable,250);
   r=await call('POST','/api/customer/manual-coupons/:code/checkout',{...customer,params:{code:c.code},body:{amount:500}});assert.equal(r.body.request.id,request.id,'double click reuses the pending request');
   r=await call('POST','/api/merchant/manual-coupon-requests/:id/confirm',{auth:{profile:{merchant_id:otherId}},params:{id:request.id}});assert.equal(r.code,404);assert.equal(checkouts,0);
@@ -30,10 +35,15 @@ const customer={customer:{id:'customer',name:'Customer',customer_code:'C001'}};
   r=await call('POST','/api/merchant/manual-coupon-requests/:id/confirm',merchantReq);assert.equal(r.code,200);assert.equal(r.body.discount,250);assert.equal(checkouts,1);
   r=await call('POST','/api/merchant/manual-coupon-requests/:id/confirm',merchantReq);assert.equal(r.code,200);assert.equal(checkouts,1,'coupon cannot repeat a purchase');
   await assert.rejects(inspect({database,code:c.code,merchantId:shopId,customerId:'customer',bill:500,discount:0}));
+  r=await call('POST','/api/customer/manual-coupons/:code/reveal',{...customer,params:{code:c.code}});assert.equal(r.code,409,'redeemed coupons cannot reveal again');
+  r=await call('POST','/api/admin/manual-coupons',{...admin,get:()=> 'expired-coupon-key-1234567890'});const expired=r.body.coupon;
+  write('ae_customer_manual_coupons/customer/coupons/'+expired.code,{...expired,expiresAt:new Date(0).toISOString()});
+  r=await call('POST','/api/customer/manual-coupons/:code/reveal',{...customer,params:{code:expired.code}});assert.equal(r.code,409);
   ambiguous=true;r=await call('POST','/api/admin/manual-coupons',{...admin,get:()=> 'new-coupon-key-1234567890'});assert.equal(r.code,409);
   ambiguous=false;
   const staffId='a'.repeat(64);write('ae_counter_settings/'+shopId,{enabled:true,pointsPer100:10,discountType:'none',discountValue:0,minimumBillAmount:10});write('ae_counter_staff/'+staffId,{merchantId:shopId,enabled:true,version:1,mustChangePassword:false});
   r=await call('POST','/api/admin/manual-coupons',{...admin,body:{...admin.body,amount:75},get:()=> 'counter-coupon-key-1234567890'});const counterCoupon=r.body.coupon;
+  await call('POST','/api/customer/manual-coupons/:code/reveal',{...customer,params:{code:counterCoupon.code}});
   r=await call('POST','/api/customer/manual-coupons/:code/checkout',{...customer,params:{code:counterCoupon.code},body:{amount:500}});const counterRequest=r.body.request;assert.equal(counterRequest.counterFlow,true);assert.equal(counterRequest.quote.payable,425);
   const counterRoutes={};const app={};for(const method of ['get','post','put','patch','delete'])app[method]=(path,...handlers)=>{counterRoutes[method+' '+path]=handlers.at(-1);};
   require('../backend/counter-staff.cjs').registerCounterStaff(app,{database,supabase,auth,merchantRole,customerAuth,normalizePhone:v=>v,signingSecret:()=> 'x'.repeat(64),discount:()=>({amount:0}),points:()=>50,pushCustomer:async()=>{},sendPush:async()=>{},background:()=>{},checkout:async row=>{

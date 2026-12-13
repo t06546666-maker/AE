@@ -13,3 +13,6 @@ Counter checkout rules now expose No discount (earn points only), including for 
 
 ## Staff-entered bill flow (v138)
 Admin-issued coupons open a QR/code presentation screen, not a customer amount form. Customers scan the usual shop QR (or show their customer QR). Merchant/staff enters the actual bill. In the existing checkout, Redeem coupon scans or accepts the coupon code. Counter attachment is revision-checked and does not consume the coupon; final checkout revalidates and atomically redeems it. Coupons can be removed before confirmation. A customer sparkle popup is triggered only for an observed available/processing → redeemed transition, never just for receiving or verifying a coupon. Existing legacy manual checkout endpoints remain for older clients. The new counter coupon route must be deployed before testing that part of v138.
+
+## Manual scratch cards (v139)
+New admin-issued coupons begin unrevealed. The owner-only idempotent reveal endpoint checks expiry/status and never redeems or submits checkout. My Coupons and notification links use the same scratch card as automatic coupons, with the configured amount. Existing revealed coupons stay revealed. The empty state waits for both coupon sources and is omitted whenever either contains a coupon.

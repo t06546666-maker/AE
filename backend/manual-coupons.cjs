@@ -14,14 +14,19 @@ function registerManualCoupons(app,{auth,adminRole,merchantRole,customerAuth,dat
   const fingerprint=crypto.createHash('sha256').update(JSON.stringify([customer.id,merchant.id,value,days])).digest('hex'),db=await database(),audit=db.collection('ae_manual_coupon_issues').doc(crypto.createHash('sha256').update(req.auth.profile.id+':'+key).digest('hex'));
   const result=await db.runTransaction(async tx=>{
    const prior=await tx.get(audit);if(prior.exists){if(prior.data().fingerprint!==fingerprint)fail('This submission changed. Refresh the form.',409);return{...prior.data(),replay:true};}
-   const code=crypto.randomBytes(16).toString('hex'),now=Date.now(),coupon={code,customerId:customer.id,customerName:customer.name,merchantId:merchant.id,merchantName:merchant.name,value,status:'available',revealed:true,manual:true,issuedAt:new Date(now).toISOString(),expiresAt:new Date(now+days*86400000).toISOString(),issuedBy:req.auth.profile.id};
+   const code=crypto.randomBytes(16).toString('hex'),now=Date.now(),coupon={code,customerId:customer.id,customerName:customer.name,merchantId:merchant.id,merchantName:merchant.name,value,status:'available',revealed:false,manual:true,issuedAt:new Date(now).toISOString(),expiresAt:new Date(now+days*86400000).toISOString(),issuedBy:req.auth.profile.id};
    tx.create(db.collection('ae_coupon_codes').doc(code),{customerId:customer.id,manualCouponId:code});tx.create(db.collection('ae_customer_manual_coupons').doc(customer.id).collection('coupons').doc(code),coupon);tx.set(audit,{fingerprint,...coupon});return coupon;
   });
-  let notificationAccepted=false;if(!result.replay){try{notificationAccepted=Boolean(await pushCustomer(customer.id,'Your ₹'+value+' coupon is ready','Use your coupon only at '+merchant.name+'. Show the coupon QR or code to shop staff at checkout.',{type:'manual_coupon',url:'/customer/shop-scan?coupon='+result.code,code:result.code,merchantId:merchant.id}));}catch{}}
+  let notificationAccepted=false;if(!result.replay){try{notificationAccepted=Boolean(await pushCustomer(customer.id,'You have a new gift from AE','Scratch to reveal your coupon. Show the revealed coupon to shop staff at checkout.',{type:'manual_coupon',url:'/customer/shop-scan?coupon='+result.code,code:result.code,merchantId:merchant.id}));}catch{}}
   res.json({success:true,coupon:result,notificationAccepted,replay:!!result.replay});
  }));
  app.get('/api/customer/manual-coupons',customerAuth,wrap(async(req,res)=>{const db=await database(),docs=await db.collection('ae_customer_manual_coupons').doc(req.customer.id).collection('coupons').orderBy('issuedAt','desc').limit(50).get();res.json({coupons:docs.docs.map(d=>({...d.data(),checkoutUrl:'/customer/shop-scan?coupon='+d.id}))});}));
  app.get('/api/customer/manual-coupons/:code',customerAuth,wrap(async(req,res)=>{const {coupon}=await owned(req,req.params.code);res.json({coupon});}));
+ app.post('/api/customer/manual-coupons/:code/reveal',customerAuth,wrap(async(req,res)=>{
+  const {db,ref}=await owned(req,req.params.code);
+  const coupon=await db.runTransaction(async tx=>{const doc=await tx.get(ref),row=doc.data();if(!doc.exists||row.customerId!==req.customer.id)fail('Coupon not found.',404);if(row.status!=='available'||!Number.isFinite(Date.parse(row.expiresAt))||Date.parse(row.expiresAt)<=Date.now())fail('This coupon is no longer available.',409);if(!row.revealed)tx.update(ref,{revealed:true,revealedAt:new Date().toISOString()});return{...row,revealed:true};});
+  res.json({coupon});
+ }));
  app.post('/api/customer/manual-coupons/:code/checkout',customerAuth,wrap(async(req,res)=>{
   const {code,coupon,db}=await owned(req,req.params.code),bill=amount(req.body.amount),merchant=await shop(coupon.merchantId);await subscriptionAccess(merchant.id,'/api/checkouts');await subscriptionAccess(merchant.id,'/api/merchant/shop-coupons');
   await inspect({database,code,merchantId:merchant.id,customerId:req.customer.id,bill,discount:0});
