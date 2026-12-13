@@ -1,9 +1,9 @@
 const KEY = 'merchant_subscription_catalog';
 const DEFAULT_PLANS = [
-  { id: 'basic', name: 'Basic', monthly: 199 },
+  { id: 'basic', name: 'Auto', monthly: 199 },
   { id: 'plus', name: 'Plus', monthly: 299 },
-  { id: 'automation', name: 'AE Automation', monthly: 349 },
-  { id: 'extreme', name: 'Extreme Premium', monthly: 499 },
+  { id: 'automation', name: 'Automation', monthly: 349 },
+  { id: 'extreme', name: 'Automation Plus', monthly: 499 },
 ].map(plan => ({ ...plan, active: true, benefits: [], categories: ['automation', 'extreme'].includes(plan.id) ? ['Polution Testing centre', 'Beauty & Salon', 'Beauty Care And Makeup Studio'] : [], paymentUrl: '' }));
 
 function validatePlans(plans) {
@@ -18,14 +18,15 @@ function validatePlans(plans) {
     if (paymentUrl && !/^https:\/\/(rzp\.io|rzp\.to|razorpay\.com)(\/|$)/i.test(paymentUrl)) throw Error('Use an HTTPS Razorpay payment link.');
     ids.add(id);
     const list = value => Array.isArray(value) ? [...new Set(value.map(x => String(x).trim()).filter(Boolean))].slice(0, 40) : [];
-    return { id, name, monthly: Math.round(monthly * 100) / 100, active: plan.active !== false, benefits: list(plan.benefits), categories: list(plan.categories), paymentUrl };
+    const features = Array.isArray(plan.features) ? list(plan.features).filter(f => ['crm', 'sales', 'promotions', 'coupons', 'reports', 'automation'].includes(f)) : ['crm', 'sales', 'promotions', 'coupons', 'reports', ...(['automation','extreme'].includes(id) ? ['automation'] : [])];
+    return { id, name, monthly: Math.round(monthly * 100) / 100, active: plan.active !== false, benefits: list(plan.benefits), categories: list(plan.categories), paymentUrl, features };
   });
 }
 
 async function readCatalog(database) {
     const store = await database();
     const snapshot = await store.collection('ae_server_settings').doc(KEY).get();
-    return snapshot.exists ? validatePlans(snapshot.data().plans) : DEFAULT_PLANS;
+    return validatePlans(snapshot.exists ? snapshot.data().plans : DEFAULT_PLANS);
 }
 function registerSubscriptionCatalog(app, { db, database, auth, adminRole }) {
   app.get('/api/subscription-catalog', auth, async (req, res) => {

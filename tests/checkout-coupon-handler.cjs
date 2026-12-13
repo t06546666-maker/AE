@@ -1,12 +1,12 @@
 const assert=require('node:assert/strict'),fs=require('node:fs');
 const source=fs.readFileSync('server.js','utf8');
 const functionSource=source.slice(source.indexOf('async function runMerchantCheckout('),source.indexOf("app.post('/api/checkouts', requireAuth, requireRole('merchant'), runMerchantCheckout)"));
-const code='b'.repeat(32),records=new Map();let calls=0;
+const code='b'.repeat(32),records=new Map();let calls=0,locked=false;
 const snapshot=key=>({exists:records.has(key),data:()=>structuredClone(records.get(key))});
 const database={collection:name=>({doc:id=>({key:name+'/'+id,get:async()=>snapshot(name+'/'+id)})}),runTransaction:async fn=>fn({get:async ref=>snapshot(ref.key),set:(ref,value)=>records.set(ref.key,value),update:(ref,value)=>records.set(ref.key,{...records.get(ref.key),...value})})};
 const supabaseAdmin={from:table=>({select(){return this;},eq(){return this;},maybeSingle:async()=>({data:table==='customers'?{id:'customer',reward_points:500}:table==='active_merchants'?{name:'Test shop'}:{reward_points:500}})})};
-const handler=new Function('deps',`const {require,cleanText,supabaseAdmin,redemptionMinimumBill,getMerchantRewardSettings,redemptionDiscount,checkoutBillDatabase,processPurchase,pushToCustomer,pushToMerchant,pushToRole}=deps;${functionSource};return runMerchantCheckout;`)({
- require:()=>require('../backend/checkout-coupon.cjs'),cleanText:v=>String(v||''),supabaseAdmin,redemptionMinimumBill:async()=>10,getMerchantRewardSettings:async()=>({redeem_discount_per_100:5}),
+const handler=new Function('deps',`const {merchantBilling,require,cleanText,supabaseAdmin,redemptionMinimumBill,getMerchantRewardSettings,redemptionDiscount,checkoutBillDatabase,processPurchase,pushToCustomer,pushToMerchant,pushToRole}=deps;${functionSource};return runMerchantCheckout;`)({
+ merchantBilling:{authorize:async()=>{if(locked)throw Object.assign(Error('Subscription expired'),{status:402,code:'SUBSCRIPTION_REQUIRED'});}},require:()=>require('../backend/checkout-coupon.cjs'),cleanText:v=>String(v||''),supabaseAdmin,redemptionMinimumBill:async()=>10,getMerchantRewardSettings:async()=>({redeem_discount_per_100:5}),
  redemptionDiscount:(bill,type,value)=>({type,value,amount:Math.min(bill,type==='flat'?value:bill*value/100),percentage:type==='flat'?value/bill*100:value}),checkoutBillDatabase:async()=>database,
  processPurchase:async(params,key,redemption,atomic)=>{calls++;assert.equal(params.p_amount,500);assert.equal(!!atomic,!!key.startsWith('coupon-'));return {data:[{order_id:'test-order',customer_id:'customer',points_earned:50}],error:null,redemption:redemption?{id:'test-redemption'}:null};},
  pushToCustomer:async()=>{},pushToMerchant:async()=>{},pushToRole:async()=>{},
@@ -20,5 +20,6 @@ async function checkout(body={}){const req={body:{customerCode:'C001',amount:500
  }
  reset();const normal=await checkout({pointsToRedeem:100,discountType:'percentage',discountValue:5});assert.equal(normal.body.discountAmount,25);assert.equal(records.get('ae_checkout_bills/test-order').payable,475);assert.equal(records.get('ae_shop_coupons/customer').status,'available');
  reset();records.get('ae_shop_coupons/customer').merchantId='other';assert.equal((await checkout({couponCode:code})).statusCode,400);assert.equal(calls,0);
+ reset();locked=true;const blocked=await checkout();assert.equal(blocked.statusCode,402);assert.equal(blocked.body.code,'SUBSCRIPTION_REQUIRED');assert.equal(calls,0,'expired subscriptions must not record a checkout');
  console.log('PASS: real checkout handler preserves no-discount, percentage and flat flows; coupon stacks into customer bill; retries do not repeat purchase');
 })().catch(error=>{console.error(error);process.exitCode=1;});

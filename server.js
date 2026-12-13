@@ -290,6 +290,8 @@ const supabaseAdmin = SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY
   })
   : null;
 
+const merchantBilling = require('./backend/merchant-subscriptions.cjs').createMerchantSubscriptions({ db: supabaseAdmin, database: checkoutBillDatabase, razorpay, publicKey: process.env.RAZORPAY_KEY_ID || '' });
+merchantBilling.register(app, { auth: requireAuth, merchantRole: requireRole('merchant'), adminRole: requireRole('admin') });
 const { LIVE_PUC_TEST_ID, isHiddenLiveMerchant, excludeHiddenLiveMerchant } = require('./backend/live-puc-test.cjs');
 const privatePucTests = require('./backend/private-puc-test.cjs').privatePucTest({
   database: checkoutBillDatabase, signingKey: SUPABASE_SERVICE_ROLE_KEY,
@@ -390,6 +392,10 @@ async function requireAuth(req, res, next) {
       code: 'PASSWORD_CHANGE_REQUIRED',
       error: 'Change the temporary password before continuing',
     });
+  }
+  if (profile.role === 'merchant') {
+    try { await merchantBilling.authorize(profile.merchant_id, req.path); }
+    catch (error) { return res.status(error.status || 503).json({ error: error.status ? error.message : 'Subscription access could not be checked. Please retry.', code: error.code || '', subscription: error.subscription }); }
   }
   next();
 }
@@ -5932,6 +5938,8 @@ app.delete(['/api/customers/:id', '/api/admin/customers/:id'], requireAuth, requ
 });
 
 async function onboardShopCustomer(req, res) {
+  try { if(req.auth?.profile?.role !== 'admin') await merchantBilling.authorize(req.auth?.profile?.merchant_id, '/api/customers'); }
+  catch(error){return res.status(error.status||503).json({error:error.message,code:error.code||''});}
   const name = cleanText(req.body.name, 100);
   const phone = normalizePhone(req.body.phone);
   const email = cleanText(req.body.email, 254).toLowerCase();
@@ -6058,9 +6066,9 @@ async function resolvePucReminderTemplate(shop) {
   return { name: 'ae_puc_partner_expiry_reminder_v1', language: 'en' };
 }
 require('./backend/puc-reminders.cjs').registerPucReminders(app, { db: supabaseAdmin, database: checkoutBillDatabase, auth: requireAuth, merchantRole: requireRole('merchant'), send: sendWhatsAppTemplate, resolveTemplate: resolvePucReminderTemplate, pushCustomer: pushToCustomer });
-require('./backend/puc-subscription.cjs').registerPucSubscription(app, { db: supabaseAdmin, database: checkoutBillDatabase, auth: requireAuth, merchantRole: requireRole('merchant'), razorpay, publicKey: process.env.RAZORPAY_KEY_ID || '' });
+require('./backend/puc-subscription.cjs').registerPucSubscription(app, { db: supabaseAdmin, database: checkoutBillDatabase, billing: merchantBilling, auth: requireAuth, merchantRole: requireRole('merchant'), razorpay, publicKey: process.env.RAZORPAY_KEY_ID || '' });
 require('./backend/puc-register.cjs').registerPuc(app, { db: supabaseAdmin, database: checkoutBillDatabase, auth: requireAuth, merchantRole: requireRole('merchant'), rewards: getAdminRewardConfig, billingAvailable: Boolean(razorpay && process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET && process.env.RAZORPAY_PUC_MONTHLY_PLAN_ID && process.env.RAZORPAY_PUC_WEBHOOK_SECRET), onboard: async (req, value, key) => { let status = 200, body; await onboardShopCustomer({ ...req, body: { name: value.name, phone: value.phone, amount: value.amount, rewardPercentage: value.rate, location: 'PUC vehicle test' }, get: header => header.toLowerCase() === 'idempotency-key' ? key : req.get(header) }, { status(code) { status = code; return this; }, json(data) { body = data; return this; } }); return { status, body }; } });
-require('./backend/salon-bookings.cjs').registerSalonBookings(app, { auth: requireAuth, customerAuth: requireCustomerAuth, merchantRole: requireRole('merchant'), database: checkoutBillDatabase, supabase: supabaseAdmin, pushCustomer: pushToCustomer, pushMerchant: pushToMerchant, sendWhatsApp: (WA_TOKEN && WA_PHONE_ID && WA_SALON_CONFIRM_TEMPLATE) ? ({ customerId, merchantId, recipient, components }) => sendWhatsAppTemplate({ customerId, merchantId, messageType: 'salon_confirmation', recipient, templateName: WA_SALON_CONFIRM_TEMPLATE, components, languageCode: WA_TEMPLATE_LANGUAGE }) : null, onboard: async (req, value, key) => { let status = 200, body; await onboardShopCustomer({ ...req, body: { name: value.name, phone: value.phone, amount: value.amount, rewardPercentage: value.rate, location: value.location || 'Salon Appointment' }, get: header => header.toLowerCase() === 'idempotency-key' ? key : req.get(header) }, { status(code) { status = code; return this; }, json(data) { body = data; return this; } }); return { status, body }; } });
+require('./backend/salon-bookings.cjs').registerSalonBookings(app, { subscriptionAccess: merchantBilling.authorize, auth: requireAuth, customerAuth: requireCustomerAuth, merchantRole: requireRole('merchant'), database: checkoutBillDatabase, supabase: supabaseAdmin, pushCustomer: pushToCustomer, pushMerchant: pushToMerchant, sendWhatsApp: (WA_TOKEN && WA_PHONE_ID && WA_SALON_CONFIRM_TEMPLATE) ? ({ customerId, merchantId, recipient, components }) => sendWhatsAppTemplate({ customerId, merchantId, messageType: 'salon_confirmation', recipient, templateName: WA_SALON_CONFIRM_TEMPLATE, components, languageCode: WA_TEMPLATE_LANGUAGE }) : null, onboard: async (req, value, key) => { let status = 200, body; await onboardShopCustomer({ ...req, body: { name: value.name, phone: value.phone, amount: value.amount, rewardPercentage: value.rate, location: value.location || 'Salon Appointment' }, get: header => header.toLowerCase() === 'idempotency-key' ? key : req.get(header) }, { status(code) { status = code; return this; }, json(data) { body = data; return this; } }); return { status, body }; } });
 require('./backend/shop-chat.cjs').registerShopChat(app, { auth: requireAuth, customerAuth: requireCustomerAuth, merchantRole: requireRole('merchant'), database: checkoutBillDatabase, supabase: supabaseAdmin, pushCustomer: pushToCustomer, pushMerchant: pushToMerchant, cleanText });
 require('./backend/digital-marketing.cjs').registerDigitalMarketing(app, { auth: requireAuth, adminRole: requireRole('admin'), database: checkoutBillDatabase, supabase: supabaseAdmin, bcrypt: null });
 
@@ -6136,7 +6144,7 @@ app.post('/api/customer/checkout-bills/:id/dismiss', requireCustomerAuth, async 
   } catch { return res.status(404).json({ error: 'Could not close bill' }); }
 });
 
-const counterStaffAccess = require('./backend/counter-staff.cjs').registerCounterStaff(app, { database: checkoutBillDatabase, supabase: supabaseAdmin, auth: requireAuth, merchantRole: requireRole('merchant'), customerAuth: requireCustomerAuth, normalizePhone, signingSecret: () => process.env.COUNTER_STAFF_JWT_SECRET || process.env.CUSTOMER_JWT_SECRET, discount: redemptionDiscount, points: calculateFixedPurchasePoints, pushCustomer: pushToCustomer, merchantPush: pushToMerchant, sendPush: sendPushNotification, background: scheduleBackground, checkout: async args => { let status = 200, body; await runMerchantCheckout({ auth: { profile: { merchant_id: args.merchantId } }, body: { customerCode: args.customerCode, amount: args.amount, rewardPercentage: args.quote.pointsPer100, pointsToRedeem: args.quote.pointsToRedeem, discountType: args.quote.discountType, discountValue: args.quote.discountValue, paymentMode: 'pilot_app_only', location: 'Counter Staff: ' + args.staffName }, get: name => name.toLowerCase() === 'idempotency-key' ? 'counter-' + args.requestId : undefined }, { status(code) { status = code; return this; }, json(data) { body = data; return this; } }); return { status, body }; } });
+const counterStaffAccess = require('./backend/counter-staff.cjs').registerCounterStaff(app, { database: checkoutBillDatabase, supabase: supabaseAdmin, auth: requireAuth, merchantRole: requireRole('merchant'), customerAuth: requireCustomerAuth, normalizePhone, subscriptionAccess: merchantBilling.authorize, signingSecret: () => process.env.COUNTER_STAFF_JWT_SECRET || process.env.CUSTOMER_JWT_SECRET, discount: redemptionDiscount, points: calculateFixedPurchasePoints, pushCustomer: pushToCustomer, merchantPush: pushToMerchant, sendPush: sendPushNotification, background: scheduleBackground, checkout: async args => { let status = 200, body; await runMerchantCheckout({ auth: { profile: { merchant_id: args.merchantId } }, body: { customerCode: args.customerCode, amount: args.amount, rewardPercentage: args.quote.pointsPer100, pointsToRedeem: args.quote.pointsToRedeem, discountType: args.quote.discountType, discountValue: args.quote.discountValue, paymentMode: 'pilot_app_only', location: 'Counter Staff: ' + args.staffName }, get: name => name.toLowerCase() === 'idempotency-key' ? 'counter-' + args.requestId : undefined }, { status(code) { status = code; return this; }, json(data) { body = data; return this; } }); return { status, body }; } });
 require('./backend/counter-customers.cjs').registerCounterCustomers(app, { ...counterStaffAccess, database: checkoutBillDatabase, onboard: async value => { const db = await checkoutBillDatabase(), doc = await db.collection('ae_counter_settings').doc(value.merchantId).get(); const rate = doc.exists ? Number(doc.data().pointsPer100) : 10; let status = 200, body; await onboardShopCustomer({ auth: { profile: { role: 'merchant', merchant_id: value.merchantId } }, body: { name: value.name, phone: value.phone, amount: value.amount, rewardPercentage: rate, location: 'Counter Staff: ' + value.staffName }, get: name => name.toLowerCase() === 'idempotency-key' ? value.requestKey : undefined }, { status(code) { status = code; return this; }, json(data) { body = data; return this; } }); return { status, body }; } });
 
 require('./backend/admin-counter-report.cjs').registerAdminCounterReport(app, { database: checkoutBillDatabase, supabase: supabaseAdmin, auth: requireAuth, adminRole: requireRole('admin') });
@@ -6151,6 +6159,8 @@ async function redemptionMinimumBill(merchantId) {
   return require('./backend/counter-staff.cjs').money(snapshot.data()?.minimumBillAmount ?? 10);
 }
 async function runMerchantCheckout(req, res) {
+  try { await merchantBilling.authorize(req.auth?.profile?.merchant_id, '/api/checkouts'); }
+  catch(error){return res.status(error.status||503).json({error:error.message,code:error.code||''});}
   const customerCode = cleanText(req.body.customerCode, 100);
   const amount = Number(req.body.amount);
   const requestedRate = Number(req.body.rewardPercentage || 10);
@@ -7471,21 +7481,8 @@ require('./backend/razorpay-checkout.cjs').registerRazorpayCheckout(app, {
 });
 
 app.post('/api/payments/create-subscription', requireAuth, async (req, res) => {
-  try {
-    const { merchant_id } = req.body;
-    if (!razorpay) return res.status(500).json({ success: false, error: 'Razorpay is not configured' });
+  return res.status(410).json({ error: 'Use /api/merchant/subscription with the selected plan and reviewed price.' });
 
-    const PLAN_ID = process.env.RAZORPAY_MONTHLY_PLAN_ID || 'plan_YourPlanIdHere';
-    const subscription = await razorpay.subscriptions.create({
-      plan_id: PLAN_ID,
-      customer_notify: 1,
-      total_count: 120, // max 10 years for monthly
-      notes: { merchant_id }
-    });
-    res.json({ success: true, data: subscription });
-  } catch (err) {
-    res.status(500).json({ success: false, error: err.message || 'Failed to create Razorpay subscription' });
-  }
 });
 
 app.post('/api/payments/create-order', requireAuth, async (req, res) => {
@@ -7520,6 +7517,7 @@ app.get('/api/health', (_req, res) => {
     success: true,
     service: 'affiliate-ae-backend',
     database: supabaseAdmin ? 'configured' : 'not-configured',
+    subscriptionBilling: merchantBilling.diagnostics(),
   });
 });
 

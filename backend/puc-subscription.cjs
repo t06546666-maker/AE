@@ -3,7 +3,7 @@ const PLAN_ID=process.env.RAZORPAY_PUC_MONTHLY_PLAN_ID||'';
 const eligibleCategory=name=>require('./puc-register.cjs').eligibleCategory(name);
 const { readPucPlan, ensureProviderPlan, verifyCatalogSubscription } = require('./puc-plan-catalog.cjs');
 
-function registerPucSubscription(app,{db,database,auth,merchantRole,razorpay,publicKey=process.env.RAZORPAY_KEY_ID||'',now=()=>new Date()}){
+function registerPucSubscription(app,{db,database,billing,auth,merchantRole,razorpay,publicKey=process.env.RAZORPAY_KEY_ID||'',now=()=>new Date()}){
  const shopFor=async req=>{
   const result=await db.from('active_merchants').select('id,name,merchant_categories(name)').eq('id',req.auth.profile.merchant_id).maybeSingle();
   if(result.error)throw Object.assign(Error('PUC shop details are unavailable.'),{status:503});
@@ -16,6 +16,7 @@ function registerPucSubscription(app,{db,database,auth,merchantRole,razorpay,pub
    if(result.error)return res.status(503).json({error:'PUC payment status is unavailable.'});
    const expiresAt=result.data?.puc_subscription_expires_at||null,active=Boolean(expiresAt&&Date.parse(expiresAt)>now().getTime());
    const catalog=await readPucPlan(database,shop.merchant_categories?.name);
+   if(billing){const state=await billing.status(shop.id);return res.json({eligible:true,shopName:shop.name,planId:catalog.id,planName:catalog.name,benefits:catalog.benefits,amount:catalog.monthly,currency:'INR',period:'monthly',active:state.status==='active'||state.status==='grace',expiresAt:state.paidUntil?new Date(state.paidUntil).toISOString():null,autopayAvailable:state.autopayAvailable,status:state.providerStatus});}
    const autopayAvailable=Boolean(razorpay&&publicKey&&process.env.RAZORPAY_KEY_SECRET&&process.env.RAZORPAY_PUC_WEBHOOK_SECRET);
    return res.json({eligible:true,shopName:shop.name,planId:catalog.id,planName:catalog.name,benefits:catalog.benefits,amount:catalog.monthly,currency:'INR',period:'monthly',active,expiresAt,mandateId:result.data?.puc_subscription_mandate_id||null,autopayAvailable,status:result.data?.puc_subscription_status||null,message:autopayAvailable?'':'PUC AutoPay will be enabled after payment setup is connected.'});
   }catch(e){return res.status(e.status||503).json({error:e.status?e.message:'PUC payment status is unavailable.'});}
@@ -25,6 +26,7 @@ function registerPucSubscription(app,{db,database,auth,merchantRole,razorpay,pub
    const shop=await shopFor(req);
    if(!razorpay||!publicKey||!process.env.RAZORPAY_KEY_SECRET||!process.env.RAZORPAY_PUC_WEBHOOK_SECRET)return res.status(503).json({error:'AutoPay will be enabled after payment setup is connected. No payment was started.'});
    const catalog=await readPucPlan(database,shop.merchant_categories?.name);
+   if(billing)return res.json(await billing.start(shop.id,req.auth.user.id,{planId:'automation',expectedAmount:req.body?.expectedAmount??catalog.monthly,expectedName:req.body?.expectedName??catalog.name}));
    if(req.body?.expectedAmount!==undefined && (Number(req.body.expectedAmount)!==catalog.monthly || req.body.expectedName!==catalog.name))return res.status(409).json({error:'This plan has changed. Refresh and review the latest price before continuing.'});
    const prior=await db.from('merchants').select('puc_subscription_expires_at').eq('id',shop.id).maybeSingle();
    if(prior.error)return res.status(503).json({error:'Could not check the current PUC plan.'});
@@ -59,7 +61,7 @@ function registerPucSubscription(app,{db,database,auth,merchantRole,razorpay,pub
    const paidAt=payment?.created_at?new Date(Number(payment.created_at)*1000).toISOString():new Date().toISOString();
    const updates={puc_subscription_status:details.status||event.replace('subscription.','')};
    if(activeEvents.has(event))updates.puc_subscription_expires_at=new Date((details.current_end||Math.floor(Date.now()/1000)+30*86400)*1000).toISOString();
-   if(inactiveEvents.has(event))updates.puc_subscription_expires_at=null;
+   // Cancellation and halted renewals must not remove time already paid for.
    if(payment?.id)updates.puc_subscription_last_payment_at=paidAt;
    const changed=await db.from('merchants').update(updates).eq('id',merchantId).eq('puc_subscription_id',sid).select('id').maybeSingle();
    if(changed.error||!changed.data){await db.from('puc_subscription_events').delete().eq('event_id',eventId);return res.sendStatus(503);}

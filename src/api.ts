@@ -113,6 +113,7 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
     if (code === 'PASSWORD_CHANGE_REQUIRED') {
       window.dispatchEvent(new Event('ae:password-change-required'));
     }
+    if (code === 'SUBSCRIPTION_REQUIRED' || code === 'PLAN_FEATURE_REQUIRED') window.dispatchEvent(new Event('ae:subscription-required'));
     throw new ApiError(message, response.status, code);
   }
   if (path.startsWith('/api/') && (contentType.includes('text/html') || (typeof payload === 'string' && /^\s*<!doctype\b|^\s*<html\b/i.test(payload)))) {

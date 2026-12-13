@@ -1,4 +1,6 @@
 import { useToast } from './toast';
+import { MerchantSubscriptionGate } from './components/MerchantSubscription';
+import { SubscriptionCatalog } from './components/SubscriptionCatalog';
 import {uiText} from "./uiText";
 import { classifyMerchantAlert, setupMerchantAudioUnlock, triggerMerchantAlertAudio } from './merchantAlertAudio';
 import {AdminShopCoupons,MerchantShopCoupons} from './components/ShopCoupons';
@@ -503,7 +505,7 @@ export function App() {
   }
 
   return (
-    <LegalGate user={user} onLogout={logout}><Layout user={user} onLogout={logout}>
+    <LegalGate user={user} onLogout={logout}><MerchantSubscriptionGate user={user} onLogout={logout} renewal={<SubscriptionCatalog/>}><Layout user={user} onLogout={logout}>
       {user.role === 'merchant' && <Suspense fallback={null}><ShopRequestAlert /><MerchantFloatingChat /></Suspense>}
       <PageErrorBoundary key={location.pathname}>
         <Suspense fallback={<RouteFallback />}><Routes>
@@ -554,6 +556,6 @@ export function App() {
           <Route path="*" element={<Navigate to="/dashboard" replace />} />
         </Routes></Suspense>
       </PageErrorBoundary>
-    </Layout></LegalGate>
+    </Layout></MerchantSubscriptionGate></LegalGate>
   );
 }

@@ -10,7 +10,8 @@ async function readPucPlan(database, category) {
 function planKey(plan) { return crypto.createHash('sha256').update(JSON.stringify([plan.id, plan.name, Math.round(plan.monthly * 100)])).digest('hex'); }
 async function ensureProviderPlan(database, razorpay, plan) {
   const store = await database();
-  const ref = store.collection('ae_razorpay_plan_versions').doc(planKey(plan));
+  const accountScope = razorpay.key_id ? crypto.createHash('sha256').update(razorpay.key_id).digest('hex').slice(0,16) : '';
+  const ref = store.collection('ae_razorpay_plan_versions').doc(planKey(plan) + (accountScope ? '-' + accountScope : ''));
   const snapshot = await ref.get();
   let id = snapshot.exists ? snapshot.data().providerPlanId : null;
   let provider;
@@ -28,7 +29,7 @@ async function ensureProviderPlan(database, razorpay, plan) {
   }
   return { id, version: planKey(plan) };
 }
-async function verifyCatalogSubscription(database, details) {
+async function verifyCatalogSubscription(database, details, catalogPlanId = 'automation') {
   const version = String(details.notes?.ae_catalog_version || '');
   if (!/^[a-f0-9]{64}$/.test(version)) return false;
   const store = await database();
@@ -36,6 +37,6 @@ async function verifyCatalogSubscription(database, details) {
   let snapshot = await store.collection('ae_razorpay_plan_versions').doc(details.plan_id).get();
   if (!snapshot.exists) snapshot = await store.collection('ae_razorpay_plan_versions').doc(version).get();
   const record = snapshot.exists ? snapshot.data() : null;
-  return Boolean(record && record.catalogPlanId === 'automation' && (!record.version || record.version === version) && record.providerPlanId === details.plan_id && Number(record.amount) === Number(details.notes?.monthly_amount_paise));
+  return Boolean(record && record.catalogPlanId === catalogPlanId && (!record.version || record.version === version) && record.providerPlanId === details.plan_id && Number(record.amount) === Number(details.notes?.monthly_amount_paise));
 }
 module.exports = { readPucPlan, ensureProviderPlan, verifyCatalogSubscription, planKey };

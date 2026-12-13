@@ -23,7 +23,7 @@ const response=()=>({code:200,status(code){this.code=code;return this;},json(bod
 (async()=>{
  const read=response();await routes['GET /api/merchant/puc/subscription'](req,read);
  assert.equal(read.code,200);assert.equal(read.body.active,true);assert.equal(read.body.autopayAvailable,true);
- assert.equal(read.body.amount,349);assert.equal(read.body.planName,'AE Automation');
+ assert.equal(read.body.amount,349);assert.equal(read.body.planName,'Automation');
  const start=response();await routes['POST /api/merchant/puc/subscription'](req,start);
  assert.equal(start.code,409);assert.equal(created,0);
  console.log('PASS: subscription status reads base merchant fields after PUC authorization; existing active plan blocks duplicate checkout');

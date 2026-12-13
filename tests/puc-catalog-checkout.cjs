@@ -10,9 +10,9 @@ const routes={}; registerPucSubscription({get(){},post(path,...handlers){routes[
 const response=()=>({code:200,status(code){this.code=code;return this;},json(body){this.body=body;}});
 const request=body=>({auth:{profile:{merchant_id:'shop'},user:{id:'user'}},body});
 (async()=>{
-  let res=response();await routes['/api/merchant/puc/subscription'](request({expectedAmount:350,expectedName:'AE Automation'}),res);
+  let res=response();await routes['/api/merchant/puc/subscription'](request({expectedAmount:350,expectedName:'Automation'}),res);
   assert.equal(res.code,409);assert.equal(requested,undefined,'stale price must not create a subscription');
-  res=response();await routes['/api/merchant/puc/subscription'](request({expectedAmount:349,expectedName:'AE Automation'}),res);
-  assert.equal(res.code,200);assert.equal(requested.plan_id,'plan_new349');assert.equal(requested.notes.monthly_amount_paise,'34900');assert.equal(res.body.subscription.amount,349);assert.equal(res.body.subscription.planName,'AE Automation');assert.equal(saved.puc_subscription_id,'sub_new349');
+  res=response();await routes['/api/merchant/puc/subscription'](request({expectedAmount:349,expectedName:'Automation'}),res);
+  assert.equal(res.code,200);assert.equal(requested.plan_id,'plan_new349');assert.equal(requested.notes.monthly_amount_paise,'34900');assert.equal(res.body.subscription.amount,349);assert.equal(res.body.subscription.planName,'Automation');assert.equal(saved.puc_subscription_id,'sub_new349');
   console.log('PASS: stale-price checkout rejected; ₹349 catalog plan used and saved with immutable billing notes');
 })().catch(e=>{console.error(e);process.exitCode=1;});

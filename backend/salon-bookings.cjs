@@ -372,7 +372,7 @@ function validateBookingWindow({ date, startTime, durationMins, settings, hours,
   };
 }
 
-function registerSalonBookings(app, { auth, customerAuth, merchantRole, database, supabase, pushCustomer, pushMerchant, sendWhatsApp, onboard, getNow }) {
+function registerSalonBookings(app, { auth, customerAuth, merchantRole, database, supabase, pushCustomer, pushMerchant, sendWhatsApp, onboard, getNow, subscriptionAccess = async () => {} }) {
   const nowFn = getNow || (() => new Date());
 
   async function sendBookingUtilityWhatsApp(shop, booking) {
@@ -415,6 +415,7 @@ function registerSalonBookings(app, { auth, customerAuth, merchantRole, database
   };
 
   async function fetchMerchant(merchantId) {
+    await subscriptionAccess(merchantId, '/api/merchant/salon');
     if (!/^[0-9a-f-]{36}$/i.test(String(merchantId || ''))) {
       throw Object.assign(Error('Invalid salon shop ID.'), { status: 400 });
     }
