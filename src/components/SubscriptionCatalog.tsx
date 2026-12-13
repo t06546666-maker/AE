@@ -1,20 +1,23 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '../api';
-import { SubscriptionPayButton, SubscriptionAccount } from './MerchantSubscription';
+import { SubscriptionPayButton, SubscriptionAccount, useMerchantSubscription } from './MerchantSubscription';
 
 type Plan = { id: string; name: string; monthly: number; active: boolean; benefits: string[]; categories: string[]; paymentUrl: string; features?: string[] };
 type Catalog = { plans: Plan[] };
 
 export function SubscriptionCatalog({ admin = false }: { admin?: boolean; puc?: boolean }) {
   const client = useQueryClient();
+  const subscription=useMerchantSubscription(!admin);
   const query = useQuery({ queryKey: ['subscription-catalog', admin], queryFn: ({ signal }) => apiFetch<Catalog>('/api/subscription-catalog', { signal }), staleTime: 0, refetchOnMount: 'always' });
   const [draft, setDraft] = useState<Plan[] | null>(null);
   const [notice, setNotice] = useState('');
   const save = useMutation({ mutationFn: () => apiFetch<Catalog>('/api/subscription-catalog', { method: 'PUT', body: JSON.stringify({ plans: draft || query.data?.plans }) }), onSuccess: () => { setNotice('Plans saved. Merchants will see the changes when they reopen Subscription.'); setDraft(null); void client.invalidateQueries({ queryKey: ['subscription-catalog'] }); } });
   if (query.isPending) return <p>Loading subscription plans…</p>;
   if (query.isError) return <div role="alert"><p>{query.error.message}</p><button className="button secondary" onClick={() => void query.refetch()}>Retry</button></div>;
-  const plans = draft || query.data?.plans || [];
+  const allPlans = draft || query.data?.plans || [];
+  const paid=!admin&&Boolean(subscription.data?.paidUntil&&['active','grace'].includes(subscription.data.status));
+  const plans=paid?allPlans.filter(p=>p.id===subscription.data?.planId||p.monthly>Number(subscription.data?.amount||0)).map(p=>p.id===subscription.data?.planId?{...p,monthly:subscription.data?.amount||p.monthly}:p):allPlans;
   const update = (index: number, patch: Partial<Plan>) => { setNotice(''); setDraft(plans.map((plan, i) => i === index ? { ...plan, ...patch } : plan)); };
   return <div style={{ textAlign: 'left' }}>
     <h2 id={admin ? undefined : 'subscription-title'}>{admin ? 'Merchant subscription plans' : 'Choose your monthly plan'}</h2>

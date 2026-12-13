@@ -3,7 +3,7 @@ import { useState, useEffect, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '../api';
 import type { UserProfile } from '../types';
-export type SubscriptionStatus = { status: string; locked: boolean; enforcementEnabled: boolean; paidUntil: number | null; trialUntil: number; graceUntil: number | null; planId: string | null; planName: string | null; amount: number | null; subscriptionId: string | null; autopayAvailable: boolean; paymentMode: 'test'|'live'; cancelAtEnd: boolean; pendingPlan: { planName: string } | null; legacy: boolean };
+export type SubscriptionStatus = { status: string; locked: boolean; enforcementEnabled: boolean; paidUntil: number | null; trialUntil: number; graceUntil: number | null; planId: string | null; planName: string | null; amount: number | null; subscriptionId: string | null; autopayAvailable: boolean; paymentMode: 'test'|'live'; providerStatus?: string | null; cancelAtEnd: boolean; pendingPlan: { planName: string } | null; legacy: boolean };
 export function useMerchantSubscription(enabled = true) { return useQuery({ queryKey: ['merchant-subscription'], enabled, queryFn: ({ signal }) => apiFetch<SubscriptionStatus>('/api/merchant/subscription',{signal}), staleTime: 0, refetchOnMount: 'always', refetchInterval: 30000 }); }
 let checkoutScript: Promise<void> | undefined;
 async function loadCheckout() {
@@ -12,7 +12,7 @@ async function loadCheckout() {
 }
 export function SubscriptionPayButton({plan}:{plan:{id:string;name:string;monthly:number}}) {
   const q=useMerchantSubscription(),client=useQueryClient();const [busy,setBusy]=useState(false),[notice,setNotice]=useState('');
-  const active=q.data?.status==='active'||q.data?.status==='grace';
+  const active=Boolean(q.data?.paidUntil&&['active','grace'].includes(q.data.status));
   const current=active&&q.data?.planId===plan.id;
   async function subscribe(){
     if(busy||!q.data?.autopayAvailable)return;setBusy(true);setNotice('');
@@ -28,14 +28,14 @@ export function SubscriptionPayButton({plan}:{plan:{id:string;name:string;monthl
     }catch(e){setNotice((e as Error).message);}
     finally{setBusy(false);void client.invalidateQueries({queryKey:['merchant-subscription']});void client.invalidateQueries({queryKey:['puc-subscription']});}
   }
-  return <>{q.data?.paymentMode==='test'&&<p>Test payment mode — no real charges.</p>}<button type="button" className="button primary" disabled={busy||q.isPending||q.isError||!q.data?.autopayAvailable||current||Boolean(active&&q.data?.legacy)} onClick={()=>void subscribe()}>{busy?'Opening…':current?'Current plan':active?'Change at next renewal':`Subscribe · ₹${plan.monthly}/month`}</button>{q.isError&&<p role="alert">{q.error.message}</p>}{q.data&&!q.data.autopayAvailable&&<p>Payment setup is not available yet.</p>}{notice&&<p role="status">{notice}</p>}</>;
+  return <>{q.data?.paymentMode==='test'&&<p>Test payment mode — no real charges.</p>}<button type="button" className="button primary" disabled={busy||q.isPending||q.isError||!q.data?.autopayAvailable||current||Boolean(active&&q.data?.legacy)} onClick={()=>void subscribe()}>{busy?'Opening…':current?'Current plan':active?'Update plan':`Subscribe · ₹${plan.monthly}/month`}</button>{q.isError&&<p role="alert">{q.error.message}</p>}{q.data&&!q.data.autopayAvailable&&<p>Payment setup is not available yet.</p>}{notice&&<p role="status">{notice}</p>}</>;
 }
 export function SubscriptionAccount() {
   const q=useMerchantSubscription(),client=useQueryClient();const [busy,setBusy]=useState(false),[notice,setNotice]=useState('');
   if(!q.data)return q.isError?<p role="alert">{q.error.message}</p>:<p>Loading subscription status…</p>;
-  const s=q.data;const until=s.status==='trial'?s.trialUntil:s.status==='grace'?s.graceUntil:s.paidUntil;
-  async function cancel(){setBusy(true);try{await apiFetch('/api/merchant/subscription/cancel',{method:'POST',body:'{}'});setNotice('Future renewals stopped. Paid access remains until its end date.');}catch(e){setNotice((e as Error).message);}finally{setBusy(false);void client.invalidateQueries({queryKey:['merchant-subscription']});}}
-  return <section style={{border:'1px solid var(--border)',padding:16,borderRadius:14,marginBottom:16}}><strong>{s.planName||'Subscription'} · {!s.enforcementEnabled&&s.status==='expired'?'Not subscribed':s.status}</strong>{until&&<p>Access until {new Date(until).toLocaleDateString('en-IN')}</p>}{s.amount&&<p>Agreed monthly amount: ₹{s.amount}</p>}{s.legacy&&<p>Your existing mandate retains its agreed price.</p>}{s.pendingPlan&&<p>Next renewal: {s.pendingPlan.planName}</p>}{s.cancelAtEnd?<p>Future renewals are stopped.</p>:s.subscriptionId&&<button className="button secondary" disabled={busy} onClick={()=>void cancel()}>{busy?'Stopping…':'Stop future AutoPay'}</button>}{notice&&<p role="status">{notice}</p>}</section>;
+  const s=q.data,paid=Boolean(s.paidUntil&&['active','grace'].includes(s.status)),pending=!paid&&Boolean(s.subscriptionId&&['created','authenticated'].includes(s.providerStatus||''));
+  async function cancelPending(){setBusy(true);try{await apiFetch('/api/merchant/subscription/cancel',{method:'POST',body:'{}'});setNotice('Unfinished payment setup cancelled. You can choose a plan.');}catch(e){setNotice((e as Error).message);}finally{setBusy(false);void client.invalidateQueries({queryKey:['merchant-subscription']});}}
+  return <section style={{border:'1px solid var(--border)',padding:16,borderRadius:14,marginBottom:16}}>{paid?<><strong>{s.planName||'Subscription'} · {s.status==='grace'?'Renewal payment pending':'Active'}</strong><p>Paid access until {new Date(s.paidUntil!).toLocaleDateString('en-IN')}</p><p>Monthly amount: ₹{s.amount}</p>{s.legacy&&<p>Your existing mandate retains its agreed price.</p>}{s.pendingPlan&&<p>Next renewal: {s.pendingPlan.planName}</p>}{s.cancelAtEnd&&<p>Future renewals are stopped. Your paid access continues until its end date.</p>}</>:<><strong>{pending?'Payment setup incomplete':'No paid subscription'}</strong><p>{pending?'Opening Razorpay does not activate a plan. Payment has not been confirmed.':'Choose a plan below. Paid access starts only after confirmed payment.'}</p>{s.status==='trial'&&<p>Trial access until {new Date(s.trialUntil).toLocaleDateString('en-IN')}</p>}{pending&&<button type="button" className="button secondary" disabled={busy} onClick={()=>void cancelPending()}>{busy?'Cancelling…':'Cancel unfinished setup'}</button>}</>}{notice&&<p role="status">{notice}</p>}</section>;
 }
 export function MerchantSubscriptionGate({user,onLogout,children,renewal}:{user:UserProfile;onLogout:()=>void;children:ReactNode;renewal:ReactNode}) {
   const q=useMerchantSubscription(user.role==='merchant');const client=useQueryClient();

@@ -12,7 +12,7 @@ import './customer-bill-popup.css';
 
 type UpiApp = { id: string; name: string };
 const upi = registerPlugin<{ list(): Promise<{ apps: UpiApp[] }>; open(options: { id: string }): Promise<void> }>('UpiApps');
-type Bill = { id: string; merchantName: string; total: number; discount: number; payable: number; paymentMode?: 'cash' | 'customer_payment'; paymentStatus?: 'paid' | 'pending' };
+type Bill = { id: string; merchantName: string; total: number; discount: number; regularDiscount?:number; couponDiscount?:number; payable: number; paymentMode?: 'cash' | 'customer_payment'; paymentStatus?: 'paid' | 'pending' };
 export function CustomerBillPopup({ customerId,onVisibilityChange }: { customerId: string;onVisibilityChange?:(visible:boolean)=>void }) {
   const client = useQueryClient(),navigate=useNavigate();
   const [notice,setNotice]=useState<PaymentNotice|null>(null);
@@ -56,11 +56,13 @@ export function CustomerBillPopup({ customerId,onVisibilityChange }: { customerI
   }
   if(notice)return <CustomerPaymentNotice notice={notice} busy={busy} error={error} onContinue={()=>void finishNotice()}/>;
   if (!bill) return null;
+  const couponDiscount=Math.max(0,Number(bill.couponDiscount||0));
+  const regularDiscount=Math.max(0,Number(bill.regularDiscount??Math.max(0,bill.discount-couponDiscount)));
   const cashReceived = bill.paymentMode === 'cash' && bill.paymentStatus === 'paid';
   return <div className="modal-backdrop ae-bill-backdrop"><section className="modal ae-bill" role="dialog" aria-modal="true" aria-labelledby="ae-bill-title">
     <header className="ae-bill-header"><span className="ae-bill-icon"><ReceiptText size={22}/></span><div><h2 id="ae-bill-title">{uiText("Your bill")}</h2><p>{bill.merchantName}</p></div><button type="button" className="icon-button" aria-label={uiText("Close bill")} disabled={busy} onClick={() => void dismiss()}><X size={20}/></button></header>
-    <div className="ae-bill-amount"><span>{cashReceived ? uiText("Amount paid") : uiText("Amount to pay")}</span><strong>{formatCurrency(bill.payable)}</strong><small>{cashReceived ? uiText("Paid in cash") : bill.discount > 0 ? uiText("After your AE discount") : uiText("Bill total")}</small></div>
-    <dl className="ae-bill-breakdown"><div><dt>{uiText("Bill total")}</dt><dd>{formatCurrency(bill.total)}</dd></div>{bill.discount > 0 ? <div><dt>{uiText("Discount")}</dt><dd>− {formatCurrency(bill.discount)}</dd></div> : null}</dl>
+    <div className="ae-bill-amount"><span>{cashReceived ? uiText("Amount paid") : uiText("Amount to pay")}</span><strong>{formatCurrency(bill.payable)}</strong><small>{cashReceived ? uiText("Paid in cash") : couponDiscount > 0 ? uiText("After discounts and coupon") : regularDiscount > 0 ? uiText("After your AE discount") : uiText("Bill total")}</small></div>
+    <dl className="ae-bill-breakdown"><div><dt>{uiText("Bill total")}</dt><dd>{formatCurrency(bill.total)}</dd></div>{couponDiscount>0&&<div><dt>{uiText("Coupon")}</dt><dd>− {formatCurrency(couponDiscount)}</dd></div>}{(couponDiscount>0||regularDiscount>0)&&<div><dt>{uiText("Discount")}</dt><dd>− {formatCurrency(regularDiscount)}</dd></div>}</dl>
     {cashReceived ? <div className="ae-bill-cash-confirmed" role="status"><CheckCircle2 size={23}/><div><strong>{uiText("Cash received")}</strong><span>{uiText("The merchant confirmed this payment. No further payment is due.")}</span></div></div> : <>
       <div className="ae-bill-payment-options">
         <button type="button" className="ae-bill-cash" disabled={busy || opening} onClick={() => {pendingUpi.current=null;setError('');setNotice({kind:'cash',bill:{...bill}});}}><Banknote size={19}/>{uiText("Pay with cash")}</button>

@@ -58,6 +58,7 @@ async function event(id,type,sid,paymentId){const entity={...subs.get(sid)};cons
   assert.equal(docs.get(account(ids[0]).path).planId,'basic','scheduled change must not grant benefits early');
   sub.plan_id=sub.pendingPlanId;sub.current_end=Math.floor((clock+60*DAY)/1000);payments.set('pay_plus',{id:'pay_plus',invoice_id:'inv_paid',status:'captured',currency:'INR',amount:29900});
   assert.equal(await event('evt_upgrade','subscription.charged',sub.id,'pay_plus'),200);assert.equal(docs.get(account(ids[0]).path).planId,'plus');
+  await assert.rejects(service.change(ids[0],{planId:'basic',expectedAmount:199,expectedName:'Auto'}),e=>e.status===409,'lower-priced plans cannot be scheduled');
   const until=docs.get(account(ids[0]).path).paidUntil;
   await service.cancel(ids[0]);assert.equal(cancellations.at(-1).atEnd,true);assert.equal(docs.get(account(ids[0]).path).paidUntil,until);
   clock=until+DAY;assert.equal((await service.status(ids[0])).locked,true,'cancelled mandate does not receive renewal grace');

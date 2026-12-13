@@ -122,6 +122,7 @@ function createMerchantSubscriptions({ db, database, razorpay, publicKey, webhoo
     const shop=await shopFor(id),plan=await getPlan(body.planId,shop),store=await database(),ref=store.collection(records).doc(id),snap=await ref.get(),row=snap.exists?snap.data():{};
     if(!row.subscriptionId||time(row.paidUntil)<=now()||row.cancelAtEnd)throw Object.assign(Error('An active AutoPay subscription is required to schedule a plan change.'),{status:409});
     if(Number(body.expectedAmount)!==plan.monthly||body.expectedName!==plan.name)throw Object.assign(Error('Plan details changed. Refresh first.'),{status:409});
+    if(plan.monthly<=Number(row.amount))throw Object.assign(Error('Choose a higher-priced plan to upgrade your subscription.'),{status:409});
     const details=await razorpay.subscriptions.fetch(row.subscriptionId);
     if(details.notes?.merchant_id!==id)throw Error('Subscription ownership could not be verified.');
     if(details.payment_method && details.payment_method!=='card')throw Object.assign(Error('This bank mandate requires a new authorization to change plans. Stop future AutoPay and choose the new plan after your paid period ends.'),{status:409});
