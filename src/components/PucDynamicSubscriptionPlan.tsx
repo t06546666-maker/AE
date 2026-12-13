@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '../api';
@@ -21,7 +22,7 @@ export function PucSubscriptionPlan({ compact = false }: { compact?: boolean }) 
       await loadCheckout();
       const r = await apiFetch<{ key: string; subscription: { id: string; name: string; planName: string; amount: number } }>('/api/merchant/puc/subscription', { method: 'POST', body: JSON.stringify({ expectedAmount: q.data.amount, expectedName: q.data.planName }) });
       await new Promise<void>((resolve, reject) => {
-        const checkout = new (window as any).Razorpay({ key: r.key, subscription_id: r.subscription.id, name: 'Affiliate AE', description: `${r.subscription.planName} · ₹${r.subscription.amount} / month`, prefill: { name: r.subscription.name }, theme: { color: '#3158f5' }, handler: () => resolve(), modal: { ondismiss: () => reject(Error('AutoPay setup was cancelled.')) } });
+        const checkout = new (window as any).Razorpay({ key: r.key, subscription_id: r.subscription.id, webview_intent: Capacitor.getPlatform() === 'android', name: 'Affiliate AE', description: `${r.subscription.planName} · ₹${r.subscription.amount} / month`, prefill: { name: r.subscription.name }, theme: { color: '#3158f5' }, handler: () => resolve(), modal: { ondismiss: () => reject(Error('AutoPay setup was cancelled.')) } });
         checkout.on('payment.failed', () => reject(Error('Payment authorization failed. Please retry.'))); checkout.open();
       });
       setNotice('Authorization received. Your plan becomes active after payment confirmation.');

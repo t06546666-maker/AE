@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core';
 import { useState, useEffect, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '../api';
@@ -21,7 +22,7 @@ export function SubscriptionPayButton({plan}:{plan:{id:string;name:string;monthl
       else {
         await loadCheckout();
         const result=await apiFetch<{key:string;subscription:{id:string;planName:string;amount:number;name:string}}>('/api/merchant/subscription',{method:'POST',body});
-        await new Promise<void>((resolve,reject)=>{const checkout=new (window as any).Razorpay({key:result.key,subscription_id:result.subscription.id,name:'Affiliate AE',description:`${result.subscription.planName} · ₹${result.subscription.amount}/month`,prefill:{name:result.subscription.name},theme:{color:'#3158f5'},handler:()=>resolve(),modal:{ondismiss:()=>reject(Error('AutoPay setup was closed. You can resume or cancel the pending setup.'))}});checkout.on('payment.failed',()=>reject(Error('Payment authorization failed. Please retry.')));checkout.open();});
+        await new Promise<void>((resolve,reject)=>{const checkout=new (window as any).Razorpay({key:result.key,subscription_id:result.subscription.id,webview_intent:Capacitor.getPlatform()==='android',name:'Affiliate AE',description:`${result.subscription.planName} · ₹${result.subscription.amount}/month`,prefill:{name:result.subscription.name},theme:{color:'#3158f5'},handler:()=>resolve(),modal:{ondismiss:()=>reject(Error('AutoPay setup was closed. You can resume or cancel the pending setup.'))}});checkout.on('payment.failed',()=>reject(Error('Payment authorization failed. Please retry.')));checkout.open();});
         setNotice('Authorization received. Access updates after Razorpay confirms the captured payment.');
       }
     }catch(e){setNotice((e as Error).message);}

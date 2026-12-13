@@ -207,7 +207,7 @@ export function PucRegister({ initialOpen = false, customersView = false, embedd
       const { subscription, key } = await apiFetch<{ subscription: { id: string; amount: number; currency: string; name: string; planName: string }; key: string }>('/api/merchant/puc/subscription', { method: 'POST', body: JSON.stringify({ expectedAmount: billingPlan.data.amount, expectedName: billingPlan.data.planName }) });
       if (!(await loadRazorpayCheckout())) throw new Error('Payment screen could not be opened. Check your internet and try again.');
       await new Promise<void>((resolve, reject) => {
-        const checkout = new (window as any).Razorpay({ key, subscription_id: subscription.id, name: 'Affiliate AE', description: `${subscription.planName} · ₹${subscription.amount} / month`, prefill: { name: subscription.name }, theme: { color: '#3158f5' }, modal: { ondismiss: () => reject(new Error('AutoPay setup was cancelled.')) }, handler: async () => { await client.invalidateQueries({ queryKey: ['puc-config'] }); resolve(); } });
+        const checkout = new (window as any).Razorpay({ key, subscription_id: subscription.id, webview_intent: Capacitor.getPlatform() === 'android', name: 'Affiliate AE', description: `${subscription.planName} · ₹${subscription.amount} / month`, prefill: { name: subscription.name }, theme: { color: '#3158f5' }, modal: { ondismiss: () => reject(new Error('AutoPay setup was cancelled.')) }, handler: async () => { await client.invalidateQueries({ queryKey: ['puc-config'] }); resolve(); } });
         checkout.on('payment.failed', (event: any) => reject(new Error(event?.error?.description || 'AutoPay authorization failed.')));
         checkout.open();
       });
