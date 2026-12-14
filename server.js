@@ -85,8 +85,7 @@ async function sendPushNotification(token, title, body, data = {}, imageUrl = nu
         // reconnecting hours later about a request it can no longer handle.
         ...(data.type === 'shop_checkout' ? { ttl: 10 * 60 * 1000 } : {}),
         notification: {
-          channelId: 'ae_notifications',
-          sound: 'default',
+          ...require('./backend/booking-push-channel.cjs').bookingNotificationOptions(data),
           ...(imageUrl ? { imageUrl } : {}),
           ...(data.type === 'shop_checkout' && data.requestId ? { tag: `shop-checkout-${data.requestId}` } : {})
         }

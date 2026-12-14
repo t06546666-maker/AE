@@ -28,6 +28,21 @@ public class MainActivity extends BridgeActivity {
         try {
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
                 android.app.NotificationManager notificationManager = getSystemService(android.app.NotificationManager.class);
+                // A separate booking category gives locked/background delivery a
+                // native chime without relying on the WebView or speech engine.
+                if (notificationManager != null && notificationManager.getNotificationChannel("ae_booking_alerts_v1") == null) {
+                    android.app.NotificationChannel bookings = new android.app.NotificationChannel(
+                        "ae_booking_alerts_v1", "Salon booking alerts", android.app.NotificationManager.IMPORTANCE_HIGH);
+                    bookings.setDescription("New salon bookings and customer cancellations");
+                    bookings.enableVibration(true);
+                    bookings.setVibrationPattern(new long[]{0, 200, 100, 200});
+                    bookings.setSound(android.net.Uri.parse("android.resource://" + getPackageName() + "/raw/ae_booking_alert"),
+                        new android.media.AudioAttributes.Builder()
+                            .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION)
+                            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
+                    bookings.setLockscreenVisibility(android.app.Notification.VISIBILITY_PRIVATE);
+                    notificationManager.createNotificationChannel(bookings);
+                }
                 if (notificationManager != null && notificationManager.getNotificationChannel("ae_notifications") == null) {
                     android.app.NotificationChannel channel = new android.app.NotificationChannel(
                         "ae_notifications",
