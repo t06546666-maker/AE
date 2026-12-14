@@ -6166,6 +6166,15 @@ async function redemptionMinimumBill(merchantId) {
   const snapshot = await db.collection('ae_counter_settings').doc(merchantId).get();
   return require('./backend/counter-staff.cjs').money(snapshot.data()?.minimumBillAmount ?? 10);
 }
+async function notifyAdminCouponRedemption(code) {
+  return require('./backend/coupon-admin-notification.cjs').notifyAdminCouponRedemption({
+    database: checkoutBillDatabase, supabase: supabaseAdmin, code,
+    push: async (profile, title, body, data) => {
+      const target = await profilePushRegistry.get(profile.id, profile);
+      if (target.push_enabled !== false && target.push_token) await sendPushNotification(target.push_token, title, body, data);
+    },
+  });
+}
 async function runMerchantCheckout(req, res) {
   try { await merchantBilling.authorize(req.auth?.profile?.merchant_id, '/api/checkouts'); if(req.body.couponCode)await merchantBilling.authorize(req.auth?.profile?.merchant_id,'/api/merchant/shop-coupons'); }
   catch(error){return res.status(error.status||503).json({error:error.message,code:error.code||''});}
@@ -6233,6 +6242,7 @@ async function runMerchantCheckout(req, res) {
   }
   const purchase = data[0];
   const orderId = purchase.order_id || purchase.id;
+  if (req.body.couponCode) await notifyAdminCouponRedemption(req.body.couponCode);
   if (couponReplay) return res.status(200).json({ success: true, purchase, redemption: atomicRedemption || null, discountAmount: Number(redemptionContext?.discountAmount || 0) + couponDiscount, couponDiscount, paymentMode: req.body.paymentMode || 'pilot_app_only', whatsapp: { skipped: true, reason: 'push_only' } });
   let redemption = atomicRedemption || null;
   const { data: merchantForNotification } = await supabaseAdmin
