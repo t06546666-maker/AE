@@ -375,7 +375,7 @@ function validateBookingWindow({ date, startTime, durationMins, settings, hours,
 function registerSalonBookings(app, { auth, customerAuth, merchantRole, database, supabase, pushCustomer, pushMerchant, sendWhatsApp, onboard, getNow, subscriptionAccess = async () => {} }) {
   const nowFn = getNow || (() => new Date());
 
-  async function sendBookingUtilityWhatsApp(shop, booking) {
+  async function sendBookingUtilityWhatsApp(shop, booking, event = 'confirmation') {
     if (!sendWhatsApp || !booking?.customerPhone) return false;
     const rawDigits = String(booking.customerPhone).replace(/\D/g, '');
     const national = rawDigits.length >= 10 ? rawDigits.slice(-10) : '';
@@ -384,22 +384,25 @@ function registerSalonBookings(app, { auth, customerAuth, merchantRole, database
     const dateFormatted = String(booking.date || '').split('-').reverse().join('-');
     const timeFormatted = formatSlotLabel(booking.startTime);
     const servicesLabel = (booking.services || []).map((s) => s.name).join(', ') || 'Salon Appointment';
-    const params = [
+    const values = [
       String(booking.customerName || 'Customer').trim(),
       String(shop?.name || booking.merchantName || 'AE Salon').trim(),
       dateFormatted,
       timeFormatted,
       servicesLabel,
       String(booking.bookingNo || '').trim(),
-    ].map((text) => ({ type: 'text', text: text.slice(0, 120).replace(/[\r\n\t]+/g, ' ') || '-' }));
+    ];
+    if (event === 'rejected') values.push(booking.cancelReason || 'The salon is unavailable at the selected time.');
+    const params = values.map((text) => ({ type: 'text', text: text.slice(0, 150).replace(/[\r\n\t]+/g, ' ') || '-' }));
     try {
-      await sendWhatsApp({
+      const delivery = await sendWhatsApp({
+        event,
         customerId: booking.customerId || null,
         merchantId: shop?.id || booking.merchantId,
         recipient,
         components: [{ type: 'body', parameters: params }],
       });
-      return true;
+      return delivery?.sent === true;
     } catch {
       return false;
     }
@@ -1007,9 +1010,10 @@ function registerSalonBookings(app, { auth, customerAuth, merchantRole, database
         };
         if (action === 'cancel') bookingUpdate.cancelledBy = 'merchant';
         const reason = String(body.reason || '').trim().slice(0, 150);
-        if (reason) bookingUpdate.cancelReason = reason;
+        if (action === 'cancel') bookingUpdate.cancelReason = reason || 'The salon is unavailable at the selected time.';
+        else if (reason) bookingUpdate.cancelReason = reason;
         tx.update(bookingRef, bookingUpdate);
-        return { ...b, status: nextStatus, updatedAt: nowIso };
+        return { ...b, ...bookingUpdate };
       }
 
       if (action === 'reschedule') {
@@ -1138,8 +1142,8 @@ function registerSalonBookings(app, { auth, customerAuth, merchantRole, database
       } else if (action === 'cancel') {
         void pushCustomer(
           updated.customerId,
-          `Appointment Cancelled (${shop.name})`,
-          `Your booking ${updated.bookingNo} for ${updated.date} at ${formatSlotLabel(updated.startTime)} was cancelled by the salon.`,
+          `Appointment Rejected (${shop.name})`,
+          `Your booking ${updated.bookingNo} for ${updated.date} at ${formatSlotLabel(updated.startTime)} was rejected. Reason: ${updated.cancelReason}`,
           { url: '/customer/bookings', type: 'salon_booking_cancelled', bookingId }
         );
       } else if (action === 'reschedule') {
@@ -1152,11 +1156,13 @@ function registerSalonBookings(app, { auth, customerAuth, merchantRole, database
       }
     }
 
-    if (action === 'confirm' || action === 'reschedule') {
-      void sendBookingUtilityWhatsApp(shop, updated);
+    let whatsapp = null;
+    if (['confirm','reschedule','cancel'].includes(action)) {
+      const event = action === 'cancel' ? 'rejected' : action === 'reschedule' ? 'rescheduled' : 'confirmation';
+      whatsapp = { event, accepted: await sendBookingUtilityWhatsApp(shop, updated, event) };
     }
 
-    res.json({ success: true, booking: updated, billingResult, billingError });
+    res.json({ success: true, booking: updated, billingResult, billingError, whatsapp });
   }));
 }
 

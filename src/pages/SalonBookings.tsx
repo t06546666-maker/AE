@@ -227,7 +227,7 @@ export function SalonBookings() {
       id: string;
       body: Record<string, unknown>;
     }) =>
-      apiFetch<{ success: boolean; billingResult?: { pointsAwarded?: number; orderNo?: string }; billingError?: string }>(
+      apiFetch<{ success: boolean; billingResult?: { pointsAwarded?: number; orderNo?: string }; billingError?: string; whatsapp?:{accepted:boolean} }>(
         `/api/merchant/salon/bookings/${encodeURIComponent(id)}/status`,
         {
           method: 'PATCH',
@@ -239,6 +239,7 @@ export function SalonBookings() {
       if (vars.body.action === 'cancel') msg = 'Appointment rejected and time slot opened again.';
       else if (vars.body.action === 'confirm') msg = 'Appointment accepted and customer notified.';
       else if (vars.body.action === 'reschedule') msg = 'Appointment rescheduled cleanly.';
+      if(res.whatsapp?.accepted===false)msg+=' WhatsApp was not accepted; check template approval and messaging settings.';
       setNotice({ text: msg, ok: !res.billingError });
       setReschedulingBooking(null);
       invalidateAll();
@@ -840,8 +841,9 @@ export function SalonBookings() {
                               style={{ color: '#dc2626', borderColor: '#fecaca', background: '#fef2f2' }}
                               disabled={statusMutation.isPending}
                               onClick={() => {
-                                if (window.confirm(`Reject ${b.bookingNo} and re-open this slot for other customers?`)) {
-                                  statusMutation.mutate({ id: b.id, body: { action: 'cancel' } });
+                                const reason=window.prompt(`Reason for rejecting ${b.bookingNo} (sent to the customer):`, 'The salon is unavailable at the selected time.');
+                                if (reason !== null && reason.trim()) {
+                                  statusMutation.mutate({ id: b.id, body: { action: 'cancel', reason:reason.trim().slice(0,150) } });
                                 }
                               }}
                             >

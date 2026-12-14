@@ -273,6 +273,9 @@ function createMemorySupabase() {
     body: { action: 'reschedule', newDate: '2026-12-01', newStartTime: '10:30' },
   });
   assert.equal(resched.statusCode, 200);
+  assert.equal(resched.payload.whatsapp.event,'rescheduled');
+  assert.equal(waSent.at(-1).event,'rescheduled');
+  assert.equal(waSent.at(-1).components[0].parameters[3].text,'10:30 AM');
   const availAfter = await invoke('GET /api/customer/salons/:merchantId/availability', {
     customer: cust2,
     params: { merchantId: SALON_ID },
@@ -392,10 +395,14 @@ function createMemorySupabase() {
   // 16. Merchant rejects (cancels) an active booking without a reason -> no Firestore undefined update error & slot reopens
   const merchantReject = await invoke('PATCH /api/merchant/salon/bookings/:id/status', {
     params: { id: lateBook.payload.booking.id },
-    body: { action: 'cancel' },
+    body: { action: 'cancel', reason:'Stylist is unavailable today.' },
   });
   assert.equal(merchantReject.statusCode, 200);
   assert.equal(merchantReject.payload.booking.status, 'cancelled');
+  assert.equal(merchantReject.payload.booking.cancelReason,'Stylist is unavailable today.');
+  assert.equal(waSent.at(-1).event,'rejected');
+  assert.equal(waSent.at(-1).components[0].parameters.length,7);
+  assert.equal(waSent.at(-1).components[0].parameters[6].text,'Stylist is unavailable today.');
 
   // 17. WhatsApp Utility confirmation fires cleanly on confirmed booking with 6 template parameters
   assert.ok(waSent.length >= 1);
