@@ -1,10 +1,10 @@
 const assert = require('node:assert/strict');
 const { registerAdminTransactionReports, summarize } = require('../backend/admin-transaction-reports.cjs');
-function setup(pages, journals=[]) {
+function setup(pages, journals=[], database) {
   let route; const calls=[]; const auth=()=>{}, role=()=>{};
   const db={from(table){const q={}; calls.push(['table',table]); for(const name of ['select','gte','lt','order','eq','in'])q[name]=(...args)=>{calls.push([name,...args]);return q;};q.range=(from,to)=>{calls.push(['range',from,to]);return q;};q.then=(resolve,reject)=>Promise.resolve((table === 'ae_points_requests' ? journals : pages).shift() || {data:[]}).then(resolve,reject);return q;}};
   let exported;
-  registerAdminTransactionReports({get(...args){route=args;}},{auth,adminRole:role,db,excel:async(...args)=>{exported=args;}});
+  registerAdminTransactionReports({get(...args){route=args;}},{auth,adminRole:role,db,database,excel:async(...args)=>{exported=args;}});
   assert.equal(route[0],'/api/admin/transaction-report'); assert.equal(route[1],auth);assert.equal(route[2],role);
   const res={statusCode:200,headers:{},setHeader(k,v){this.headers[k]=v;},status(n){this.statusCode=n;return this;},json(value){this.body=value;return this;}};
   return {run:query=>route[3]({query:{from:'2026-11-01T00:00:00+05:30',to:'2026-12-01T00:00:00+05:30',...query}},res),res,calls,get exported(){return exported;}};
@@ -30,5 +30,11 @@ const row=(i)=>({id:String(i),created_at:'2026-11-06T06:00:00Z',transaction_amou
   const invalidType=setup([]);await invalidType.run({discountType:'other'});assert.equal(invalidType.res.statusCode,400);
   const photo=setup([{data:[{...row('photo'),merchants:{name:'Shop',image_url:'https://example.com/shop.jpg'}}]}]);await photo.run({});assert.equal(photo.res.body.records[0].merchantPhoto,'https://example.com/shop.jpg');
   const countOnly=setup([{data:[row('a'),{...row('b'),discount_amount:0}]}]);await countOnly.run({summaryOnly:'1'});assert.equal(countOnly.res.body.discountCount,1);assert.ok(!countOnly.calls.some(c=>c[0]==='table'&&c[1]==='ae_points_requests'));
+  const saved={collection:()=>({doc:id=>({id})}),getAll:async(...refs)=>refs.map(r=>({exists:r.id==='coupon-order',data:()=>({merchantId:'m1',total:500,discount:425,regularDiscount:25,couponDiscount:400,couponCode:'test-code'})}))};
+  const couponRows=[{id:'coupon-order',merchant_id:'m1',amount:500,reward_points:50,created_at:'2026-11-06T00:00:00Z'},{id:'normal',merchant_id:'m1',amount:200,reward_points:20,created_at:'2026-11-06T00:00:00Z'}];
+  const couponReport=setup([{data:couponRows}],[],async()=>saved);await couponReport.run({kind:'purchases',couponsOnly:'1'});
+  assert.equal(couponReport.res.body.records.length,1);assert.equal(couponReport.res.body.records[0].couponDiscount,400);assert.equal(couponReport.res.body.records[0].regularDiscount,25);assert.equal(couponReport.res.body.summary.netAmount,75);assert.equal(couponReport.res.body.summary.couponTransactions,1);
+  const couponExport=setup([{data:couponRows}],[],async()=>saved);await couponExport.run({kind:'purchases',couponsOnly:'1',format:'xlsx'});assert.equal(couponExport.exported[1][0]['Coupon discount (INR)'],400);assert.equal(couponExport.exported[1][0]['Other discount (INR)'],25);assert.equal(couponExport.exported[1][0]['Net bill (INR)'],75);
+  const {orderCouponDetails}=require('../backend/order-coupon-details.cjs');const wrongShop=await orderCouponDetails(async()=>saved,[{id:'coupon-order',merchant_id:'other'}]);assert.equal(wrongShop.size,0,'a mismatched shop snapshot must not be used');
   console.log('PASS: admin middleware, complete pagination totals, decimal money, area/search, validation, exports, purchase/redemption distinction and database errors.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

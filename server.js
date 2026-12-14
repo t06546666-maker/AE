@@ -2203,7 +2203,7 @@ app.patch('/api/admin/customers/:id', requireAuth, requireRole('admin'), async (
 });
 require('./backend/customer-growth-report.cjs').registerCustomerGrowthReport(app, { auth: requireAuth, adminRole: requireRole('admin'), db: supabaseAdmin });
 require('./backend/merchant-daily-report.cjs').registerMerchantDailyReport(app, { auth: requireAuth, db: supabaseAdmin, database: checkoutBillDatabase });
-require('./backend/admin-transaction-reports.cjs').registerAdminTransactionReports(app, { auth: requireAuth, adminRole: requireRole('admin'), db: supabaseAdmin, excel: adminExcel });
+require('./backend/admin-transaction-reports.cjs').registerAdminTransactionReports(app, { auth: requireAuth, adminRole: requireRole('admin'), db: supabaseAdmin, excel: adminExcel, database: checkoutBillDatabase });
 app.get('/api/admin/customers/:id/activity', requireAuth, requireRole('admin'), async (req, res) => {
   const selections = { orders: ['orders', 'id,order_no,merchant_id,amount,reward_points,source,created_at,merchants(name,merchant_code)'], redemptions: ['point_redemptions', 'id,merchant_id,transaction_amount,points_redeemed,discount_amount,created_at,merchants(name,merchant_code)'], payments: ['payment_transactions', 'id,merchant_id,amount,status,created_at,merchants(name,merchant_code)'] };
   const selection = selections[req.query.type || 'orders'];
@@ -6274,7 +6274,7 @@ async function runMerchantCheckout(req, res) {
         const billRef = database.collection('ae_checkout_bills').doc(billId);
         await database.runTransaction(async tx => {
           if ((await tx.get(billRef)).exists) return;
-          tx.set(billRef, { customerId: purchase.customer_id, merchantId: req.auth.profile.merchant_id, merchantName, total: amount, discount: totalDiscount, regularDiscount: Number(redemptionContext?.discountAmount || 0), couponDiscount, payable: cashAmount, paymentMode: req.body.paymentMode === 'cash' ? 'cash' : 'customer_payment', paymentStatus: req.body.paymentMode === 'cash' ? 'paid' : 'pending', createdAt: Date.now(), dismissed: false });
+          tx.set(billRef, { customerId: purchase.customer_id, merchantId: req.auth.profile.merchant_id, merchantName, total: amount, discount: totalDiscount, regularDiscount: Number(redemptionContext?.discountAmount || 0), couponDiscount, couponCode: req.body.couponCode || null, payable: cashAmount, paymentMode: req.body.paymentMode === 'cash' ? 'cash' : 'customer_payment', paymentStatus: req.body.paymentMode === 'cash' ? 'paid' : 'pending', createdAt: Date.now(), dismissed: false });
         });
         if (req.body.paymentMode === 'cash') {
           await pushToCustomer(purchase.customer_id, 'Cash payment confirmed ✓', `${merchantName}: ₹${cashAmount.toFixed(2)} received in cash. Your bill is ready in AE.`, { url: '/customer/home', type: 'checkout_bill', billId, paymentMode: 'cash' });

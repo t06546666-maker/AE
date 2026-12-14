@@ -42,7 +42,7 @@ function discountCounts(rows) {
     return counts;
   }, {total:0, flat:0, percentage:0, unknown:0});
 }
-function registerAdminTransactionReports(app, { auth, adminRole, db, excel }) {
+function registerAdminTransactionReports(app, { auth, adminRole, db, excel, database }) {
   app.get('/api/admin/transaction-report', auth, adminRole, async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     const kind = req.query.kind || 'redemptions';
@@ -76,6 +76,7 @@ function registerAdminTransactionReports(app, { auth, adminRole, db, excel }) {
         return res.json({discountCount: redemption ? records.filter(row => Number(row.discount_amount) > 0).length : 0});
       }
       const history = redemption ? await discountHistory(db, records) : {types:new Map(), unavailable:false};
+      const coupons = !redemption && database ? await require('./order-coupon-details.cjs').orderCouponDetails(database,records) : new Map();
       const matched = records.map(record => {
         const customer = one(record.customers), merchant = one(record.merchants);
         const info = history.types.get(record.merchant_id + ':' + record.id);
@@ -87,14 +88,16 @@ function registerAdminTransactionReports(app, { auth, adminRole, db, excel }) {
           discountType: info?.type || 'unknown', discountValue: info?.value ?? null,
           amount: (redemption ? record.transaction_amount : record.amount) == null ? null : Number(redemption ? record.transaction_amount : record.amount),
           points: Number(redemption ? record.points_redeemed : record.reward_points) || 0,
-          discount: redemption ? Number(record.discount_amount) || 0 : 0, source: record.source || '' };
+          discount: redemption ? Number(record.discount_amount) || 0 : 0, source: record.source || '',
+          ...(!redemption ? {couponUsed:false,couponDiscount:0,regularDiscount:0,...coupons.get(record.id)} : {}) };
       }).filter(row => !search || [row.reference, row.customer, row.customerCode, row.merchant, row.merchantCode].some(value => String(value).toLowerCase().includes(search)));
       const counts = discountCounts(matched);
-      const eligible = discountsOnly ? matched.filter(row => row.discount > 0) : matched;
+      const eligible = matched.filter(row => (!discountsOnly || row.discount > 0) && (req.query.couponsOnly !== '1' || row.couponUsed));
       const rows = discountType === 'all' ? eligible : eligible.filter(row => row.discount > 0 && row.discountType === discountType);
-      const summary = { ...summarize(rows, kind), discountCounts: counts, discountHistoryUnavailable: history.unavailable };
+      const summary = { ...summarize(rows, kind), couponTransactions:rows.filter(row=>row.couponUsed).length,couponAmount:rows.reduce((sum,row)=>sum+(row.couponDiscount||0),0),discountCounts: counts, discountHistoryUnavailable: history.unavailable };
       if (req.query.format === 'xlsx') {
         const output = rows.map(row => ({ 'Record ID': row.id, 'Reference': row.reference, 'Date and time (IST)': new Date(row.timestamp).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }), Customer: row.customer, 'Customer code': row.customerCode, Shop: row.merchant, 'Merchant code': row.merchantCode, Area: row.area, 'Bill amount (INR)': row.amount, [redemption ? 'Points redeemed' : 'Points issued']: row.points, 'Discount type': row.discountType, 'Configured discount value': row.discountValue, 'Merchant photo': row.merchantPhoto, 'Discount (INR)': row.discount, 'Net bill (INR)': row.amount == null ? null : Math.round((row.amount - row.discount) * 100) / 100 }));
+        if(!redemption)output.forEach((item,i)=>Object.assign(item,{'Coupon used':rows[i].couponUsed?'Yes':'No','Coupon discount (INR)':rows[i].couponDiscount,'Other discount (INR)':rows[i].regularDiscount,'Coupon code':rows[i].couponCode||''}));
         return await excel(res, output, 'AE-' + kind + '-report', ['Recorded AE transactions; net bill does not verify payment receipt.', 'From ' + new Date(from).toISOString() + ' to ' + new Date(to).toISOString() + ' (end exclusive).', 'Matching records: ' + summary.count + '; points: ' + summary.points + '; discount INR: ' + summary.discountAmount]);
       }
       res.json({ records: rows.slice((page - 1) * pageSize, page * pageSize), summary,
