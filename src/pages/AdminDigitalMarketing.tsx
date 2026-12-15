@@ -473,6 +473,53 @@ export const AdminDigitalMarketing: React.FC = () => {
           </div>
 
           <div className="max-w-6xl mx-auto p-6 space-y-6">
+            {/* 3 KPI Grid Cards */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <button
+                type="button"
+                onClick={() => setProfileTab('attendance')}
+                className="text-left bg-white rounded-2xl border border-slate-200 p-5 hover:border-indigo-300 transition"
+              >
+                <div className="text-xs font-semibold text-slate-500 uppercase">Attendance (Latest)</div>
+                <div className="text-lg font-bold text-slate-900 mt-1">
+                  {attendanceLogs[0]?.punchInAt
+                    ? `In: ${new Date(attendanceLogs[0].punchInAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true })}`
+                    : 'Not Punched In'}
+                </div>
+                <div className="text-xs text-slate-500 mt-1">
+                  {attendanceLogs[0]?.punchOutAt
+                    ? `Out: ${new Date(attendanceLogs[0].punchOutAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true })}`
+                    : `${attendanceLogs.length} total logs`}
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => setProfileTab('meta_ads')}
+                className="text-left bg-white rounded-2xl border border-slate-200 p-5 hover:border-indigo-300 transition"
+              >
+                <div className="text-xs font-semibold text-slate-500 uppercase">Meta Ads &amp; Leads</div>
+                <div className="text-lg font-bold text-emerald-700 mt-1">
+                  {metaAds.reduce((sum, a) => sum + (Number(a.leadsCount) || 0), 0)} Leads
+                </div>
+                <div className="text-xs text-slate-500 mt-1">
+                  {metaAds.length} Ads • ₹{metaAds.reduce((sum, a) => sum + (Number(a.budget) || 0), 0)} Spend
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => setProfileTab('works')}
+                className="text-left bg-white rounded-2xl border border-slate-200 p-5 hover:border-indigo-300 transition"
+              >
+                <div className="text-xs font-semibold text-slate-500 uppercase">Works &amp; Posters</div>
+                <div className="text-lg font-bold text-indigo-700 mt-1">
+                  {requests.filter((r) => r.status === 'approved' || r.status === 'admin_review').length} Done / {requests.filter((r) => r.status !== 'approved' && r.status !== 'admin_review').length} Pending
+                </div>
+                <div className="text-xs text-slate-500 mt-1">
+                  {requests.length} total requests
+                </div>
+              </button>
+            </div>
+
             {/* 3 Tabs */}
             <div className="flex gap-2 border-b border-slate-200 pb-2 flex-wrap">
               <button
