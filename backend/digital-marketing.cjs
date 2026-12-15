@@ -259,14 +259,18 @@ function registerDigitalMarketing(app, { auth, adminRole, database, supabase, bc
     }
   });
 
-  // 9. Attendance: Get today's punch-in / punch-out
+  // 9. Attendance: Get today's punch-in / punch-out + recent history
   app.get('/api/digital-marketing/attendance', auth, async (req, res) => {
     try {
-      const uid = req.user?.id || req.user?.uid || 'unknown';
+      const uid = req.auth?.user?.id || req.auth?.profile?.id || req.user?.id || req.user?.uid || 'unknown';
       const today = new Date().toISOString().slice(0, 10);
       const attCol = (await database()).collection('dm_attendance');
-      const doc = await attCol.doc(`${uid}_${today}`).get();
-      res.json({ ok: true, today: doc.exists ? { id: doc.id, ...doc.data() } : null });
+      const [doc, histSnap] = await Promise.all([
+        attCol.doc(`${uid}_${today}`).get(),
+        attCol.where('uid', '==', uid).orderBy('date', 'desc').limit(30).get().catch(() => ({ docs: [] })),
+      ]);
+      const history = histSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      res.json({ ok: true, today: doc.exists ? { id: doc.id, ...doc.data() } : null, history });
     } catch (err) {
       res.status(500).json({ ok: false, error: err.message });
     }

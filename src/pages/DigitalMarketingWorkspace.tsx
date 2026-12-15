@@ -70,6 +70,7 @@ export const DigitalMarketingWorkspace: React.FC<{ user: any; onLogout?: () => v
   const [tab, setTab] = useState<TabKey>('dashboard');
   const [requests, setRequests] = useState<PosterRequest[]>([]);
   const [attendance, setAttendance] = useState<AttendanceRecord | null>(null);
+  const [attendanceHistory, setAttendanceHistory] = useState<AttendanceRecord[]>([]);
   const [attBusy, setAttBusy] = useState(false);
   const [loading, setLoading] = useState(true);
 
@@ -104,12 +105,13 @@ export const DigitalMarketingWorkspace: React.FC<{ user: any; onLogout?: () => v
     try {
       const [reqRes, attRes, adsRes] = await Promise.all([
         apiFetch<{ requests: PosterRequest[] }>('/api/digital-marketing/requests'),
-        apiFetch<{ today: AttendanceRecord | null }>('/api/digital-marketing/attendance').catch(() => ({ today: null })),
+        apiFetch<{ today: AttendanceRecord | null; history?: AttendanceRecord[] }>('/api/digital-marketing/attendance').catch(() => ({ today: null, history: [] })),
         apiFetch<{ ads: MetaAd[] }>('/api/digital-marketing/meta-ads').catch(() => ({ ads: [] })),
       ]);
       const list = reqRes.requests || [];
       setRequests(list);
       setAttendance(attRes.today || null);
+      setAttendanceHistory(attRes.history || []);
       setMetaAds(adsRes.ads || []);
       const notesMap: Record<string, string> = {};
       list.forEach((r) => {
@@ -826,6 +828,23 @@ export const DigitalMarketingWorkspace: React.FC<{ user: any; onLogout?: () => v
               <div>
                 <div className="text-slate-400">Completed Posters</div>
                 <div className="font-semibold text-slate-800">{completedPosters.length}</div>
+              </div>
+            </div>
+            <div className="pt-4 border-t border-slate-100 space-y-2">
+              <div className="text-xs font-bold uppercase text-slate-500">My Attendance Logs</div>
+              <div className="border rounded-xl divide-y max-h-56 overflow-y-auto">
+                {attendanceHistory.length === 0 ? (
+                  <div className="p-3 text-xs text-slate-400">No attendance logs yet.</div>
+                ) : (
+                  attendanceHistory.map((a) => (
+                    <div key={a.date} className="p-2.5 flex items-center justify-between text-xs">
+                      <span className="font-semibold text-slate-800">{a.date}</span>
+                      <span>
+                        In: {formatTime12h(a.punchInAt)} • Out: {formatTime12h(a.punchOutAt)}
+                      </span>
+                    </div>
+                  ))
+                )}
               </div>
             </div>
           </div>
