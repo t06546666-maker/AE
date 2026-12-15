@@ -83,6 +83,9 @@ export const DigitalMarketingWorkspace: React.FC<{ user: any; onLogout?: () => v
   const [uploadingFile, setUploadingFile] = useState(false);
   const [uploadError, setUploadError] = useState('');
 
+  // Completed Posters folder filter
+  const [completedFolder, setCompletedFolder] = useState<'all' | 'merchant' | 'sales' | 'admin'>('all');
+
   // Pending note editing
   const [pendingNotes, setPendingNotes] = useState<Record<string, string>>({});
   const [savingNoteId, setSavingNoteId] = useState<string | null>(null);
@@ -772,39 +775,97 @@ export const DigitalMarketingWorkspace: React.FC<{ user: any; onLogout?: () => v
               <div className="p-8 text-center text-sm text-slate-400">No merchant/sales requests yet.</div>
             ) : (
               salesRequests.map((r) => (
-                <div key={r.id} className="p-4 flex items-center justify-between gap-4">
-                  <div>
-                    <div className="font-semibold text-slate-900 text-sm">{r.title}</div>
-                    <div className="text-xs text-slate-500">{r.details || 'No details'}</div>
+                <div key={r.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="flex items-start gap-4">
+                    {r.referenceImageUrl ? (
+                      isVideoUrl(r.referenceImageUrl) ? (
+                        <video src={r.referenceImageUrl} controls className="w-20 h-20 rounded-xl object-cover border shrink-0" />
+                      ) : (
+                        <a href={r.referenceImageUrl} target="_blank" rel="noreferrer" className="shrink-0">
+                          <img src={r.referenceImageUrl} alt={r.title} className="w-20 h-20 rounded-xl object-cover border" />
+                        </a>
+                      )
+                    ) : null}
+                    <div>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-semibold text-slate-900 text-sm">{r.title}</span>
+                        <span className="text-xs px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 capitalize">{r.source}</span>
+                      </div>
+                      <div className="text-xs text-slate-500 mt-1">{r.details || 'No details'}</div>
+                      <div className="text-xs text-slate-400 mt-1">
+                        By {r.createdByName}{r.deadline ? ` • Due: ${r.deadline}` : ''}
+                      </div>
+                    </div>
                   </div>
-                  <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-slate-100 text-slate-700">
-                    {r.status.replace('_', ' ')}
-                  </span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-slate-100 text-slate-700">
+                      {r.status.replace('_', ' ')}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedRequestId(r.id);
+                        setTab('works');
+                      }}
+                      className="px-3 py-1.5 rounded-xl bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700"
+                    >
+                      Open in Works
+                    </button>
+                  </div>
                 </div>
               ))
             )}
           </div>
         )}
 
-        {/* COMPLETED POSTERS */}
+        {/* COMPLETED POSTERS (3 FOLDERS) */}
         {tab === 'completed' && (
-          <div className="bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100">
-            {completedPosters.length === 0 ? (
-              <div className="p-8 text-center text-sm text-slate-400">No completed posters yet.</div>
-            ) : (
-              completedPosters.map((r) => (
-                <div key={r.id} className="p-4 flex items-center justify-between gap-4">
-                  <div className="flex items-center gap-3">
-                    {r.finalPosterUrl && <img src={r.finalPosterUrl} alt={r.title} className="w-14 h-14 rounded-xl object-cover border" />}
-                    <div>
-                      <div className="font-semibold text-slate-900 text-sm">{r.title}</div>
-                      <div className="text-xs text-slate-500">{r.caption || 'Approved'}</div>
+          <div className="space-y-4">
+            <div className="flex gap-2 flex-wrap">
+              {[
+                { key: 'all', label: `All (${completedPosters.length})` },
+                { key: 'merchant', label: `Merchant Request (${completedPosters.filter((r) => r.source === 'merchant').length})` },
+                { key: 'sales', label: `Sales Request (${completedPosters.filter((r) => r.source === 'sales').length})` },
+                { key: 'admin', label: `Developer / Admin (${completedPosters.filter((r) => r.source === 'admin').length})` },
+              ].map((f) => (
+                <button
+                  key={f.key}
+                  type="button"
+                  onClick={() => setCompletedFolder(f.key as any)}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition ${
+                    completedFolder === f.key ? 'bg-indigo-600 text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+            <div className="bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100">
+              {completedPosters.filter((r) => completedFolder === 'all' || r.source === completedFolder).length === 0 ? (
+                <div className="p-8 text-center text-sm text-slate-400">No completed posters in this folder yet.</div>
+              ) : (
+                completedPosters
+                  .filter((r) => completedFolder === 'all' || r.source === completedFolder)
+                  .map((r) => (
+                    <div key={r.id} className="p-4 flex items-center justify-between gap-4">
+                      <div className="flex items-center gap-3">
+                        {r.finalPosterUrl && (
+                          isVideoUrl(r.finalPosterUrl) ? (
+                            <video src={r.finalPosterUrl} controls className="w-16 h-16 rounded-xl object-cover border" />
+                          ) : (
+                            <img src={r.finalPosterUrl} alt={r.title} className="w-16 h-16 rounded-xl object-cover border" />
+                          )
+                        )}
+                        <div>
+                          <div className="font-semibold text-slate-900 text-sm">{r.title}</div>
+                          <div className="text-xs text-slate-500 capitalize">{r.source} • {r.caption || 'Approved'}</div>
+                        </div>
+                      </div>
+                      <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700">Approved</span>
                     </div>
-                  </div>
-                  <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700">Approved</span>
-                </div>
-              ))
-            )}
+                  ))
+              )}
+            </div>
           </div>
         )}
 
