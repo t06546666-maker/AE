@@ -62,6 +62,7 @@ export const AdminDigitalMarketing: React.FC = () => {
   const [attendanceLogs, setAttendanceLogs] = useState<AttendanceLog[]>([]);
   const [metaAds, setMetaAds] = useState<MetaAd[]>([]);
   const [selectedStaff, setSelectedStaff] = useState<StaffMember | null>(null);
+  const [profileTab, setProfileTab] = useState<'works' | 'meta_ads' | 'attendance'>('works');
   const [loading, setLoading] = useState(true);
 
   // Assign Project Form
@@ -452,12 +453,15 @@ export const AdminDigitalMarketing: React.FC = () => {
         </div>
       )}
 
-      {/* Full Staff Dashboard View */}
+      {/* Full Staff Profile View (Work & Posters, Meta Ads & Leads, Attendance Log) */}
       {selectedStaff && (
         <div className="fixed inset-0 bg-slate-50 z-50 overflow-y-auto">
           <div className="bg-white border-b border-slate-200 px-6 py-3 flex items-center justify-between sticky top-0 z-10">
-            <div className="text-sm font-bold text-slate-900">
-              Viewing Dashboard: {selectedStaff.name} ({selectedStaff.email})
+            <div>
+              <div className="text-sm font-bold text-slate-900">
+                {selectedStaff.name} — Digital Marketer Profile
+              </div>
+              <div className="text-xs text-slate-500">{selectedStaff.email}</div>
             </div>
             <button
               type="button"
@@ -467,7 +471,201 @@ export const AdminDigitalMarketing: React.FC = () => {
               ← Back to Admin
             </button>
           </div>
-          <DigitalMarketingWorkspace user={{ id: selectedStaff.id, name: selectedStaff.name, email: selectedStaff.email }} />
+
+          <div className="max-w-6xl mx-auto p-6 space-y-6">
+            {/* 3 Tabs */}
+            <div className="flex gap-2 border-b border-slate-200 pb-2 flex-wrap">
+              <button
+                type="button"
+                onClick={() => setProfileTab('works')}
+                className={`px-4 py-2 rounded-xl text-sm font-semibold ${
+                  profileTab === 'works' ? 'bg-indigo-600 text-white' : 'bg-white text-slate-600 border border-slate-200'
+                }`}
+              >
+                Work &amp; Posters ({requests.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setProfileTab('meta_ads')}
+                className={`px-4 py-2 rounded-xl text-sm font-semibold ${
+                  profileTab === 'meta_ads' ? 'bg-indigo-600 text-white' : 'bg-white text-slate-600 border border-slate-200'
+                }`}
+              >
+                Meta Ads &amp; Leads ({metaAds.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setProfileTab('attendance')}
+                className={`px-4 py-2 rounded-xl text-sm font-semibold ${
+                  profileTab === 'attendance' ? 'bg-indigo-600 text-white' : 'bg-white text-slate-600 border border-slate-200'
+                }`}
+              >
+                Attendance Log ({attendanceLogs.length})
+              </button>
+            </div>
+
+            {/* Tab 1: Work & Posters (Admin/Developer + Sales) */}
+            {profileTab === 'works' && (
+              <div className="bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100">
+                {requests.length === 0 ? (
+                  <div className="p-8 text-center text-sm text-slate-400">No work or poster requests yet.</div>
+                ) : (
+                  requests.map((r) => (
+                    <div key={r.id} className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className={`text-xs font-semibold px-2.5 py-0.5 rounded-full ${r.source === 'admin' ? 'bg-purple-100 text-purple-700' : 'bg-indigo-100 text-indigo-700'}`}>
+                            {r.source === 'admin' ? 'From Admin / Developer' : 'From Sales'}
+                          </span>
+                          <span className="font-bold text-slate-900 text-sm">{r.title}</span>
+                          <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-semibold">
+                            {r.status.replace('_', ' ')}
+                          </span>
+                        </div>
+                        {r.details && <p className="text-xs text-slate-500">{r.details}</p>}
+                        {r.finalPosterUrl && (
+                          <div className="pt-2 flex items-center gap-3 flex-wrap">
+                            {isVideoUrl(r.finalPosterUrl) ? (
+                              <video src={r.finalPosterUrl} controls className="max-h-36 rounded-xl border" />
+                            ) : r.finalPosterUrl.startsWith('http') && !r.finalPosterUrl.includes('supabase') ? (
+                              <a
+                                href={r.finalPosterUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-indigo-50 text-indigo-700 text-xs font-semibold hover:bg-indigo-100"
+                              >
+                                Open Google Link →
+                              </a>
+                            ) : (
+                              <img src={r.finalPosterUrl} alt={r.title} className="max-h-32 rounded-xl border" />
+                            )}
+                            <a
+                              href={r.finalPosterUrl}
+                              download={`${r.title.replace(/[^a-z0-9]/gi, '_')}_final`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 text-xs font-semibold hover:bg-emerald-100"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                              Download Original
+                            </a>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
+
+            {/* Tab 2: Meta Ads & Leads */}
+            {profileTab === 'meta_ads' && (
+              <div className="bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100">
+                {metaAds.length === 0 ? (
+                  <div className="p-8 text-center text-sm text-slate-400">No Meta Ads logged yet.</div>
+                ) : (
+                  metaAds.map((ad) => (
+                    <div key={ad.id} className="p-5 space-y-2">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <div className="font-bold text-slate-900 text-sm">{ad.adName}</div>
+                        <div className="flex items-center gap-2 text-xs">
+                          <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold">
+                            Leads: {ad.leadsCount}
+                          </span>
+                          <span className="px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-semibold">
+                            Budget: ₹{ad.budget}
+                          </span>
+                        </div>
+                      </div>
+                      {ad.postUrl && (
+                        <div className="space-y-1">
+                          {isVideoUrl(ad.postUrl) ? (
+                            <video src={ad.postUrl} controls className="max-h-40 rounded-xl border" />
+                          ) : (
+                            <img src={ad.postUrl} alt={ad.adName} className="max-h-36 rounded-xl border" />
+                          )}
+                          <a
+                            href={ad.postUrl}
+                            download={`${ad.adName.replace(/[^a-z0-9]/gi, '_')}_post`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 text-xs font-semibold"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            Download Ad Post
+                          </a>
+                        </div>
+                      )}
+                      {ad.leadsText && (
+                        <div className="space-y-1">
+                          <pre className="text-xs bg-slate-50 p-2.5 rounded-xl border border-slate-100 whitespace-pre-wrap max-h-28 overflow-y-auto">
+                            {ad.leadsText}
+                          </pre>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const blob = new Blob([ad.leadsText || ''], { type: 'text/csv;charset=utf-8;' });
+                              const url = URL.createObjectURL(blob);
+                              const a = document.createElement('a');
+                              a.href = url;
+                              a.download = `${ad.adName.replace(/[^a-z0-9]/gi, '_')}_leads.csv`;
+                              a.click();
+                              URL.revokeObjectURL(url);
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 text-xs font-semibold"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            Download Leads CSV
+                          </button>
+                        </div>
+                      )}
+                      {ad.screenshotUrl && (
+                        <div className="space-y-1">
+                          <img src={ad.screenshotUrl} alt="Screenshot" className="max-h-32 rounded-xl border" />
+                          <a
+                            href={ad.screenshotUrl}
+                            download={`${ad.adName.replace(/[^a-z0-9]/gi, '_')}_screenshot`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 text-xs font-semibold"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            Download Screenshot
+                          </a>
+                        </div>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
+
+            {/* Tab 3: Attendance Log */}
+            {profileTab === 'attendance' && (
+              <div className="bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100">
+                {attendanceLogs.length === 0 ? (
+                  <div className="p-8 text-center text-sm text-slate-400">No attendance logs yet.</div>
+                ) : (
+                  attendanceLogs.map((a) => (
+                    <div key={a.id} className="p-4 flex items-center justify-between text-sm">
+                      <div>
+                        <div className="font-semibold text-slate-900">{a.date}</div>
+                        <div className="text-xs text-slate-500">{a.name}</div>
+                      </div>
+                      <div className="text-right text-xs space-y-0.5">
+                        <div className="text-emerald-700 font-semibold">
+                          Start Time (Punch In): {a.punchInAt ? new Date(a.punchInAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true }) : '—'}
+                        </div>
+                        <div className="text-rose-700 font-semibold">
+                          Ending Time (Punch Out): {a.punchOutAt ? new Date(a.punchOutAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true }) : '—'}
+                        </div>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
+          </div>
         </div>
       )}
 
