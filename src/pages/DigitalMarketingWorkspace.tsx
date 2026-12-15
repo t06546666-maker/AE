@@ -536,6 +536,15 @@ export const DigitalMarketingWorkspace: React.FC<{ user: any; onLogout?: () => v
                           </button>
                         </div>
                         {r.details && <p className="text-xs text-slate-500">{r.details}</p>}
+                        {r.referenceImageUrl && (
+                          isVideoUrl(r.referenceImageUrl) ? (
+                            <video src={r.referenceImageUrl} controls className="max-h-32 rounded-xl border" />
+                          ) : (
+                            <a href={r.referenceImageUrl} target="_blank" rel="noreferrer" className="inline-block">
+                              <img src={r.referenceImageUrl} alt={r.title} className="max-h-32 rounded-xl border" />
+                            </a>
+                          )
+                        )}
                         <div className="flex gap-2">
                           <textarea
                             rows={2}

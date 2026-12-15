@@ -279,7 +279,8 @@ function registerDigitalMarketing(app, { auth, adminRole, database, supabase, bc
   // 10. Attendance: Punch In (start time)
   app.post('/api/digital-marketing/attendance/punch-in', auth, async (req, res) => {
     try {
-      const uid = req.user?.id || req.user?.uid || 'unknown';
+      const uid = req.auth?.user?.id || req.auth?.profile?.id || req.user?.id || req.user?.uid || 'unknown';
+      const name = req.auth?.profile?.full_name || req.auth?.user?.email || req.user?.name || req.user?.email || 'Digital Marketer';
       const today = new Date().toISOString().slice(0, 10);
       const now = new Date().toISOString();
       const attCol = (await database()).collection('dm_attendance');
@@ -290,7 +291,7 @@ function registerDigitalMarketing(app, { auth, adminRole, database, supabase, bc
       }
       const record = {
         uid,
-        name: req.user?.name || req.user?.email || 'Digital Marketer',
+        name,
         date: today,
         punchInAt: now,
         punchOutAt: null,
@@ -306,7 +307,7 @@ function registerDigitalMarketing(app, { auth, adminRole, database, supabase, bc
   // 11. Attendance: Punch Out (ending time)
   app.post('/api/digital-marketing/attendance/punch-out', auth, async (req, res) => {
     try {
-      const uid = req.user?.id || req.user?.uid || 'unknown';
+      const uid = req.auth?.user?.id || req.auth?.profile?.id || req.user?.id || req.user?.uid || 'unknown';
       const today = new Date().toISOString().slice(0, 10);
       const now = new Date().toISOString();
       const attCol = (await database()).collection('dm_attendance');
