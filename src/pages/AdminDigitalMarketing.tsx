@@ -55,6 +55,18 @@ interface MetaAd {
   createdAt: string;
 }
 
+function formatWorked(startIso?: string | null, endIso?: string | null) {
+  if (!startIso) return '—';
+  const s = new Date(startIso).getTime();
+  const e = endIso ? new Date(endIso).getTime() : Date.now();
+  if (Number.isNaN(s) || Number.isNaN(e) || e < s) return '—';
+  const totalSec = Math.floor((e - s) / 1000);
+  const h = Math.floor(totalSec / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  const sec = totalSec % 60;
+  return `${String(h).padStart(2, '0')}h ${String(m).padStart(2, '0')}m ${String(sec).padStart(2, '0')}s`;
+}
+
 export const AdminDigitalMarketing: React.FC = () => {
   const [tab, setTab] = useState<'assign' | 'review' | 'staff'>('assign');
   const [staff, setStaff] = useState<StaffMember[]>([]);
@@ -505,9 +517,7 @@ export const AdminDigitalMarketing: React.FC = () => {
                     : 'Not Punched In'}
                 </div>
                 <div className="text-xs text-slate-500 mt-1">
-                  {attendanceLogs[0]?.punchOutAt
-                    ? `Out: ${new Date(attendanceLogs[0].punchOutAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true })}`
-                    : `${attendanceLogs.length} total logs`}
+                  Worked: {formatWorked(attendanceLogs[0]?.punchInAt, attendanceLogs[0]?.punchOutAt)} • {attendanceLogs.length} logs
                 </div>
               </button>
               <button
@@ -723,6 +733,9 @@ export const AdminDigitalMarketing: React.FC = () => {
                         </div>
                         <div className="text-rose-700 font-semibold">
                           Ending Time (Punch Out): {a.punchOutAt ? new Date(a.punchOutAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true }) : '—'}
+                        </div>
+                        <div className="text-indigo-700 font-bold">
+                          Worked: {formatWorked(a.punchInAt, a.punchOutAt)}
                         </div>
                       </div>
                     </div>

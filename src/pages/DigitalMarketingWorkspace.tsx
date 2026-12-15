@@ -66,7 +66,20 @@ function formatTime12h(iso?: string | null) {
   return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true });
 }
 
+function formatDuration(startIso?: string | null, endIso?: string | null, nowMs?: number) {
+  if (!startIso) return '—';
+  const s = new Date(startIso).getTime();
+  const e = endIso ? new Date(endIso).getTime() : (nowMs ?? Date.now());
+  if (Number.isNaN(s) || Number.isNaN(e) || e < s) return '—';
+  const totalSec = Math.floor((e - s) / 1000);
+  const h = Math.floor(totalSec / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  const sec = totalSec % 60;
+  return `${String(h).padStart(2, '0')}h ${String(m).padStart(2, '0')}m ${String(sec).padStart(2, '0')}s`;
+}
+
 export const DigitalMarketingWorkspace: React.FC<{ user: any; onLogout?: () => void }> = ({ user, onLogout }) => {
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [tab, setTab] = useState<TabKey>('dashboard');
   const [requests, setRequests] = useState<PosterRequest[]>([]);
   const [attendance, setAttendance] = useState<AttendanceRecord | null>(null);
@@ -130,6 +143,8 @@ export const DigitalMarketingWorkspace: React.FC<{ user: any; onLogout?: () => v
 
   useEffect(() => {
     load();
+    const timer = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(timer);
   }, []);
 
   const handlePunchIn = async () => {
@@ -285,14 +300,18 @@ export const DigitalMarketingWorkspace: React.FC<{ user: any; onLogout?: () => v
                 </div>
                 <span className="text-xs text-slate-400">{new Date().toLocaleDateString()}</span>
               </div>
-              <div className="grid grid-cols-2 gap-3 bg-slate-50 rounded-xl p-3 text-sm">
+              <div className="grid grid-cols-3 gap-3 bg-slate-50 rounded-xl p-3 text-sm">
                 <div>
-                  <div className="text-xs text-slate-500">Start Time (Punch In)</div>
+                  <div className="text-xs text-slate-500">Start Time</div>
                   <div className="font-bold text-emerald-700 mt-0.5">{formatTime12h(attendance?.punchInAt)}</div>
                 </div>
                 <div>
-                  <div className="text-xs text-slate-500">Ending Time (Punch Out)</div>
+                  <div className="text-xs text-slate-500">Ending Time</div>
                   <div className="font-bold text-rose-700 mt-0.5">{formatTime12h(attendance?.punchOutAt)}</div>
+                </div>
+                <div>
+                  <div className="text-xs text-slate-500">Worked</div>
+                  <div className="font-bold text-indigo-700 mt-0.5">{formatDuration(attendance?.punchInAt, attendance?.punchOutAt, nowMs)}</div>
                 </div>
               </div>
               <div className="flex gap-3">
@@ -921,7 +940,7 @@ export const DigitalMarketingWorkspace: React.FC<{ user: any; onLogout?: () => v
                     <div key={a.date} className="p-2.5 flex items-center justify-between text-xs">
                       <span className="font-semibold text-slate-800">{a.date}</span>
                       <span>
-                        In: {formatTime12h(a.punchInAt)} • Out: {formatTime12h(a.punchOutAt)}
+                        In: {formatTime12h(a.punchInAt)} • Out: {formatTime12h(a.punchOutAt)} • <strong>{formatDuration(a.punchInAt, a.punchOutAt, nowMs)}</strong>
                       </span>
                     </div>
                   ))
