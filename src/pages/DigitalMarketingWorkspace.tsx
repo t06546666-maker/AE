@@ -57,7 +57,7 @@ interface MetaAd {
   createdAt: string;
 }
 
-type TabKey = 'dashboard' | 'works' | 'meta_ads' | 'merchant_board' | 'completed' | 'profile';
+type TabKey = 'dashboard' | 'works' | 'merchant_board' | 'sales_board' | 'admin_board' | 'meta_ads' | 'completed' | 'profile';
 
 function formatTime12h(iso?: string | null) {
   if (!iso) return '—';
@@ -218,8 +218,10 @@ export const DigitalMarketingWorkspace: React.FC<{ user: any; onLogout?: () => v
         {[
           { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
           { key: 'works', label: 'Works', icon: Briefcase },
+          { key: 'merchant_board', label: 'Merchant Request', icon: Store },
+          { key: 'sales_board', label: 'Sales Request', icon: Send },
+          { key: 'admin_board', label: 'Admin / Developer', icon: FileText },
           { key: 'meta_ads', label: 'Meta Ads', icon: Megaphone },
-          { key: 'merchant_board', label: 'Merchant Request Board', icon: Store },
           { key: 'completed', label: 'Completed Posters', icon: CheckCircle2 },
           { key: 'profile', label: 'Profile', icon: User },
         ].map((item) => {
@@ -248,7 +250,9 @@ export const DigitalMarketingWorkspace: React.FC<{ user: any; onLogout?: () => v
               {tab === 'dashboard' && 'Digital Marketer Dashboard'}
               {tab === 'works' && 'Works — Sales & Admin Requests'}
               {tab === 'meta_ads' && 'Meta Ads & Leads'}
-              {tab === 'merchant_board' && 'Merchant Request Board'}
+              {tab === 'merchant_board' && 'Merchant Request'}
+              {tab === 'sales_board' && 'Sales Request'}
+              {tab === 'admin_board' && 'Admin / Developer Request'}
               {tab === 'completed' && 'Completed Posters'}
               {tab === 'profile' && 'Digital Marketer Profile'}
             </h1>
@@ -768,13 +772,20 @@ export const DigitalMarketingWorkspace: React.FC<{ user: any; onLogout?: () => v
           </div>
         )}
 
-        {/* MERCHANT REQUEST BOARD */}
-        {tab === 'merchant_board' && (
+        {/* MERCHANT / SALES / ADMIN REQUEST BOARDS */}
+        {(tab === 'merchant_board' || tab === 'sales_board' || tab === 'admin_board') && (
           <div className="bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100">
-            {salesRequests.length === 0 ? (
-              <div className="p-8 text-center text-sm text-slate-400">No merchant/sales requests yet.</div>
-            ) : (
-              salesRequests.map((r) => (
+            {(() => {
+              const filtered =
+                tab === 'merchant_board'
+                  ? requests.filter((r) => r.source === 'merchant')
+                  : tab === 'sales_board'
+                  ? requests.filter((r) => r.source === 'sales')
+                  : requests.filter((r) => r.source === 'admin');
+              if (filtered.length === 0) {
+                return <div className="p-8 text-center text-sm text-slate-400">No requests in this section yet.</div>;
+              }
+              return filtered.map((r) => (
                 <div key={r.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div className="flex items-start gap-4">
                     {r.referenceImageUrl ? (
@@ -813,8 +824,8 @@ export const DigitalMarketingWorkspace: React.FC<{ user: any; onLogout?: () => v
                     </button>
                   </div>
                 </div>
-              ))
-            )}
+              ));
+            })()}
           </div>
         )}
 

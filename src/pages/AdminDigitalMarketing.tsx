@@ -112,6 +112,8 @@ export const AdminDigitalMarketing: React.FC = () => {
 
   useEffect(() => {
     load();
+    const t = setInterval(load, 30000);
+    return () => clearInterval(t);
   }, []);
 
   const handleRefFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -220,6 +222,22 @@ export const AdminDigitalMarketing: React.FC = () => {
           Add Digital Marketing Staff
         </button>
       </div>
+
+      {/* Notification Banner when Digital Marketer uploads */}
+      {reviewQueue.length > 0 && (
+        <div className="rounded-2xl bg-indigo-50 border border-indigo-200 px-4 py-3 flex items-center justify-between gap-3">
+          <div className="text-sm font-semibold text-indigo-900">
+            🔔 {reviewQueue.length} new {reviewQueue.length === 1 ? 'poster/video' : 'posters/videos'} uploaded by Digital Marketing waiting for your review.
+          </div>
+          <button
+            type="button"
+            onClick={() => setTab('review')}
+            className="px-3 py-1.5 rounded-xl bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 shrink-0"
+          >
+            Review Now →
+          </button>
+        </div>
+      )}
 
       {/* Tabs */}
       <div className="flex gap-2 border-b border-slate-200 pb-2">
