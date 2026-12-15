@@ -501,12 +501,12 @@ export const AdminDigitalMarketing: React.FC = () => {
                 <div className="text-xs font-semibold text-slate-500 uppercase">Attendance (Latest)</div>
                 <div className="text-lg font-bold text-slate-900 mt-1">
                   {attendanceLogs[0]?.punchInAt
-                    ? `In: ${new Date(attendanceLogs[0].punchInAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true })}`
+                    ? `In: ${new Date(attendanceLogs[0].punchInAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true })}`
                     : 'Not Punched In'}
                 </div>
                 <div className="text-xs text-slate-500 mt-1">
                   {attendanceLogs[0]?.punchOutAt
-                    ? `Out: ${new Date(attendanceLogs[0].punchOutAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true })}`
+                    ? `Out: ${new Date(attendanceLogs[0].punchOutAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true })}`
                     : `${attendanceLogs.length} total logs`}
                 </div>
               </button>
@@ -719,10 +719,10 @@ export const AdminDigitalMarketing: React.FC = () => {
                       </div>
                       <div className="text-right text-xs space-y-0.5">
                         <div className="text-emerald-700 font-semibold">
-                          Start Time (Punch In): {a.punchInAt ? new Date(a.punchInAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true }) : '—'}
+                          Start Time (Punch In): {a.punchInAt ? new Date(a.punchInAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true }) : '—'}
                         </div>
                         <div className="text-rose-700 font-semibold">
-                          Ending Time (Punch Out): {a.punchOutAt ? new Date(a.punchOutAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true }) : '—'}
+                          Ending Time (Punch Out): {a.punchOutAt ? new Date(a.punchOutAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true }) : '—'}
                         </div>
                       </div>
                     </div>

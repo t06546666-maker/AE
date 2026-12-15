@@ -63,7 +63,7 @@ function formatTime12h(iso?: string | null) {
   if (!iso) return '—';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true });
+  return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true });
 }
 
 export const DigitalMarketingWorkspace: React.FC<{ user: any; onLogout?: () => void }> = ({ user, onLogout }) => {
