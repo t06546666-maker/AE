@@ -23,7 +23,7 @@ const database={
  batch(){return{set(){writes++;},async commit(){}};},
  runTransaction:async fn=>fn({get:async()=>({exists:true,data:()=>records[0]}),set(){writes++;}})
 };
-registerShopProspects({get:(path,...handlers)=>routes['GET '+path]=handlers,post:(path,...handlers)=>routes['POST '+path]=handlers,put:(path,...handlers)=>routes['PUT '+path]=handlers},{auth(){},database:async()=>database});
+registerShopProspects({get:(path,...handlers)=>routes['GET '+path]=handlers,post:(path,...handlers)=>routes['POST '+path]=handlers,put:(path,...handlers)=>routes['PUT '+path]=handlers},{auth(){},database:async()=>database,routeCatalog:async()=>({routes:[{name:'Chittur 1',location:'Chittur',from:'Hospital',to:'Post Office',active:true}]})});
 function response(){return{code:200,status(code){this.code=code;return this;},json(body){this.body=body;return this;},set(key,value){this.headers??={};this.headers[key]=value;return this;},send(body){this.body=body;return this;}};}
 function request(role='field_manager',id='m1'){return{auth:{profile:{role,id,full_name:'Manager'}},query:{},params:{id:'a'},body:valid};}
 (async()=>{
@@ -45,5 +45,7 @@ function request(role='field_manager',id='m1'){return{auth:{profile:{role,id,ful
  assert.equal(res.body.summary.visits,1);assert.equal(res.body.total,1);
  req.query.search='no such shop';res=response();await list(req,res);assert.equal(res.body.total,0);
  req=request();req.query={export:'csv',search:'Little Oven'};res=response();await list(req,res);assert.equal(res.code,200);assert.match(res.headers['Content-Type'],/text\/csv/);assert.ok(res.body.includes('Little Oven'));assert.ok(!res.body.includes('Second manager'));
+ req=request();req.body={...valid,route_name:'Chittur 1',main_location:'Chittur',route_from:'Forged'};res=response();await routes['POST /api/shop-visit-tracking'].at(-1)(req,res);assert.equal(res.code,201);assert.equal(res.body.visit.route_from,'Hospital');assert.equal(res.body.visit.route_to,'Post Office');
+ req=request();req.body={...valid,route_name:'Unknown route'};res=response();const before=writes;await routes['POST /api/shop-visit-tracking'].at(-1)(req,res);assert.equal(res.code,400);assert.equal(writes,before);
  console.log('PASS: ownership, date filters, complete totals, search beyond display limit and private search results');
 })().catch(error=>{console.error(error);process.exitCode=1;});

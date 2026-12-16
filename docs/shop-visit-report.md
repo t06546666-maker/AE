@@ -15,3 +15,9 @@ Report cards and per-day totals cover all matching records, not unique shops. Co
 Field managers can read/write only their own visits. Admin is read-only and can scope reports to one manager. No new collections, database migrations, spreadsheet sync, notifications or merchant onboarding side effects.
 
 Validation: tests/shop-prospects.cjs, tests/shop-visit-report.cjs, isolated production build, sample-data browser form flow and phone width 390px (no page overflow). Browser download completion could not be verified because the browser tool timed out; CSV server output and scope tests passed. No production sample visits created.
+
+## Saved route details
+
+Visits now store route_name, route_from and route_to separately from sub_route (the local sub-area or street). New route assignments are checked against the active admin route catalog by the server; submitted endpoints are ignored and the catalog supplies them. The saved main location must match the route. Updating the same assigned route preserves its recorded endpoints, including when the catalog has since changed or paused that route. Legacy records are not assigned routes automatically.
+
+The report, phone cards, details, audit history and CSV show route name and From/To. Route filters include saved historical routes and an unassigned option. Route-wise cards group the matching visits by recorded route, location and endpoint snapshot. These are saved coverage descriptions, not GPS travel traces.
