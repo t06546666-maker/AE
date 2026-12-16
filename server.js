@@ -1896,10 +1896,20 @@ app.post('/api/field/work-requests', requireAuth, requireRole('field_manager'), 
   res.status(201).json({ request: data });
 });
 
+const fieldDailyEmail = require('./backend/field-daily-email.cjs');
+const fieldDailyReports = fieldDailyEmail.createFieldDailyReports({ db: supabaseAdmin, database: checkoutBillDatabase, send: fieldDailyEmail.createDailyVisitMailer({ resend }) });
+fieldDailyEmail.registerFieldDailyReports(app, { auth: requireAuth, adminRole: requireRole('admin'), service: fieldDailyReports, background: scheduleBackground });
+
 app.post('/api/field/sessions/end', requireAuth, requireRole('field_manager'), async (req, res) => {
-  const { data, error } = await supabaseAdmin.from('field_manager_sessions').update({ logout_at: new Date().toISOString() }).eq('manager_id', req.auth.profile.id).is('logout_at', null).order('login_at', { ascending: false }).limit(1).select('id').maybeSingle();
+  const logoutAt = new Date().toISOString();
+  const { data, error } = await supabaseAdmin.from('field_manager_sessions').update({ logout_at: logoutAt }).eq('manager_id', req.auth.profile.id).is('logout_at', null).order('login_at', { ascending: false }).limit(1).select('id').maybeSingle();
   if (error) return res.status(500).json({ success: false, error: error.message });
-  res.json({ success: true, session: data });
+  let reportStatus = 'queued';
+  try {
+    const job = await fieldDailyReports.enqueue({ managerId: req.auth.profile.id, managerName: req.auth.profile.full_name, date: fieldDailyEmail.indiaDate(logoutAt) });
+    scheduleBackground(() => fieldDailyReports.deliver(job));
+  } catch { reportStatus = 'unavailable'; console.error('Field daily email report could not be queued.'); }
+  res.json({ success: true, session: data, dailyReport: reportStatus });
 });
 
 const shopImageUpload = multer({
