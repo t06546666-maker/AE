@@ -1,9 +1,40 @@
 const STATUSES=['visited','interested','follow_up','not_interested','onboarded'];
+const FLAGS=['onboarded','interested','required_follow_up','offers_collected'];
+function validDate(value){return /^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value+'T00:00:00Z'))&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;}
+function indiaDate(value){const date=new Date(value);return Number.isFinite(date.getTime())?new Date(date.getTime()+19800000).toISOString().slice(0,10):'';}
+function reportVisit(row){
+ const flag=(key,fallback)=>typeof row[key]==='boolean'||row[key]===null?row[key]:fallback;
+ return {...row,visit_date:validDate(row.visit_date||'')?row.visit_date:indiaDate(row.created_at),main_location:row.main_location||'',sub_route:row.sub_route||'',contact_number:row.contact_number||'',visit_type:row.visit_type||'',additional_comments:row.additional_comments||'',onboarded:flag('onboarded',row.status==='onboarded'?true:null),interested:flag('interested',row.status==='interested'?true:row.status==='not_interested'?false:null),required_follow_up:flag('required_follow_up',row.status==='follow_up'||row.follow_up_date?true:null),offers_collected:flag('offers_collected',null)};
+}
+function visitReport(rows,filters){
+ const from=String(filters.from||''),to=String(filters.to||'');
+ if((from&&!validDate(from))||(to&&!validDate(to))||(from&&to&&from>to))throw Error('Select a valid date range.');
+ const terms=String(filters.search||'').trim().normalize('NFKC').toLocaleLowerCase().slice(0,160).split(/\s+/).filter(Boolean);
+ const result=rows.map(reportVisit).filter(row=>{
+  const value=[row.name,row.address,row.category,row.contact_number,row.main_location,row.sub_route].filter(Boolean).join(' ').normalize('NFKC').toLocaleLowerCase();
+  return terms.every(term=>value.includes(term))&&(!filters.status||row.status===filters.status)&&(!(from||to)||!!row.visit_date)&&(!from||row.visit_date>=from)&&(!to||row.visit_date<=to)&&(!filters.mainLocation||row.main_location===filters.mainLocation)&&(!filters.subRoute||row.sub_route===filters.subRoute)&&(!filters.outcome||(FLAGS.includes(filters.outcome)?row[filters.outcome]===true:row.visit_type===filters.outcome));
+ }).sort((a,b)=>b.visit_date.localeCompare(a.visit_date)||String(b.created_at).localeCompare(String(a.created_at))||a.id.localeCompare(b.id));
+ const daily=new Map();
+ const summary={visits:result.length,onboarded:0,interested:0,follow_up:0,offers_collected:0};
+ for(const row of result){const day=daily.get(row.visit_date)||{date:row.visit_date,visits:0,onboarded:0,interested:0,follow_up:0,offers_collected:0};day.visits++;for(const [field,key] of [['onboarded','onboarded'],['interested','interested'],['required_follow_up','follow_up'],['offers_collected','offers_collected']])if(row[field]===true){day[key]++;summary[key]++;}daily.set(row.visit_date,day);}
+ return {rows:result,summary,dailyCounts:[...daily.values()].sort((a,b)=>b.date.localeCompare(a.date))};
+}
+function reportCsv(rows){
+ const cell=value=>'"'+String(value??'').replace(/^(?:\s*[=+@-]|[\t\r\n])/,"'$&").replace(/"/g,'""')+'"';
+ const yn=value=>value===true?'Yes':value===false?'No':'Not recorded';
+ const headers=['Month/Date','Week','Main Location','Sub Route','Merchant Name','Category of Merchant','Visits','Onboarded Y/N','Interested Y/N','Required Follow up','Comments','Offers Collected for Onboarded Merchant','Contact Number','Additional Comments','Field Manager','Follow-up Date','Status'];
+ return '\uFEFF'+[headers,...rows.map(row=>[row.visit_date,row.visit_date?'Week '+Math.ceil(Number(row.visit_date.slice(8))/7):'',row.main_location,row.sub_route,row.name,row.category,row.visit_type==='first'?'First time':row.visit_type==='repeat'?'Repeat visit':'Not recorded',yn(row.onboarded),yn(row.interested),yn(row.required_follow_up),row.notes,yn(row.offers_collected),row.contact_number,row.additional_comments,row.manager_name,row.follow_up_date,row.status])].map(row=>row.map(cell).join(',')).join('\r\n');
+}
 function validateProspect(body){
  const text=(key,max)=>String(body?.[key]??'').trim().slice(0,max);
  const data={name:text('name',160),category:text('category',100),address:text('address',500),status:text('status',30),notes:text('notes',2000),follow_up_date:text('follow_up_date',10)};
  if(!data.name||!data.address)throw Error('Enter the shop name and address.');
  if(!STATUSES.includes(data.status))throw Error('Select a valid visit status.');
+ for(const [key,max] of [['main_location',120],['sub_route',160],['contact_number',30],['additional_comments',2000],['visit_type',20],['visit_date',10]])if(Object.hasOwn(body,key))data[key]=text(key,max);
+ if(data.visit_date&&!validDate(data.visit_date))throw Error('Select a valid visit date.');
+ if(data.visit_type&&!['first','repeat'].includes(data.visit_type))throw Error('Select first time or repeat visit.');
+ if(data.contact_number&&!/^\+?\d{10,15}$/.test(data.contact_number.replace(/[\s()-]/g,'')))throw Error('Enter a valid contact number (10–15 digits).');
+ for(const key of FLAGS)if(Object.hasOwn(body,key)){if(body[key]!==null&&typeof body[key]!=='boolean')throw Error('Select Yes, No or Not recorded for the visit outcomes.');data[key]=body[key];}
  for(const [key,max] of [['latitude',90],['longitude',180]]){
   if(body?.[key]==null||String(body[key]).trim()===''||!Number.isFinite(Number(body[key]))||Math.abs(Number(body[key]))>max)throw Error('Set a valid shop location on the map.');
   data[key]=Number(body[key]);
@@ -22,20 +53,11 @@ function registerShopProspects(app,{auth,database}){
    else if(req.query.managerId)query=query.where('manager_id','==',String(req.query.managerId).slice(0,120));
    // Sort and filter after the single ownership query; no composite index is needed.
    const snap=await query.get();
-   let rows=snap.docs.map(doc=>({id:doc.id,...doc.data()}));
+   const rows=snap.docs.map(doc=>({id:doc.id,...doc.data()}));
    const managers=[...new Map(rows.map(row=>[row.manager_id,{id:row.manager_id,name:row.manager_name}])).values()];
-   const terms=String(req.query.search||'').trim().normalize('NFKC').toLocaleLowerCase().slice(0,160).split(/\s+/).filter(Boolean);
-   if(terms.length)rows=rows.filter(row=>{const value=[row.name,row.address,row.category].filter(Boolean).join(' ').normalize('NFKC').toLocaleLowerCase();return terms.every(term=>value.includes(term));});
-   if(req.query.status)rows=rows.filter(row=>row.status===req.query.status);
-   if(req.query.from){const start=new Date(String(req.query.from)+'T00:00:00+05:30');if(!Number.isFinite(start.getTime()))return res.status(400).json({error:'Invalid date filter.'});rows=rows.filter(row=>new Date(row.created_at)>=start);}
-   if(req.query.to){const end=new Date(String(req.query.to)+'T23:59:59.999+05:30');if(!Number.isFinite(end.getTime()))return res.status(400).json({error:'Invalid date filter.'});rows=rows.filter(row=>new Date(row.created_at)<=end);}
-   rows.sort((a,b)=>b.updated_at.localeCompare(a.updated_at));
-   const total=rows.length;
-   const daily=new Map();
-   for(const row of rows){const date=new Date(new Date(row.created_at).getTime()+19800000).toISOString().slice(0,10);const day=daily.get(date)||{date,visits:0,onboarded:0,interested:0,follow_up:0};day.visits++;if(['onboarded','interested','follow_up'].includes(row.status))day[row.status]++;daily.set(date,day);}
-   const dailyCounts=[...daily.values()].sort((a,b)=>b.date.localeCompare(a.date));
-   const summary={visits:total,onboarded:rows.filter(r=>r.status==='onboarded').length,interested:rows.filter(r=>r.status==='interested').length,follow_up:rows.filter(r=>r.status==='follow_up').length};
-   return res.json({visits:rows.slice(0,500),total,managers,dailyCounts,summary});
+   let report;try{report=visitReport(rows,req.query);}catch(error){return res.status(400).json({error:error.message});}
+   if(req.query.export==='csv'){res.set('Content-Type','text/csv; charset=utf-8');res.set('Content-Disposition','attachment; filename="AE-shop-visits.csv"');res.set('Cache-Control','no-store');return res.send(reportCsv(report.rows));}
+   return res.json({visits:report.rows.slice(0,500),total:report.rows.length,managers,dailyCounts:report.dailyCounts,summary:report.summary,locations:[...new Set(rows.map(r=>r.main_location).filter(Boolean))].sort(),subRoutes:[...new Set(rows.filter(r=>!req.query.mainLocation||r.main_location===req.query.mainLocation).map(r=>r.sub_route).filter(Boolean))].sort()});
   }catch{return res.status(503).json({error:'Shop visit tracking could not load. Please retry.'});}
  });
  app.get('/api/shop-visit-tracking/:id/history',auth,permitted,async(req,res)=>{
@@ -46,7 +68,7 @@ function registerShopProspects(app,{auth,database}){
   let data;try{data=validateProspect(req.body);}catch(error){return res.status(400).json({error:error.message});}
   try{
    const db=await database(),ref=db.collection('ae_shop_visit_tracking').doc(),at=new Date().toISOString();
-   const row={...data,manager_id:req.auth.profile.id,manager_name:req.auth.profile.full_name||'Field Manager',created_at:at,updated_at:at};
+   const row={...data,visit_date:data.visit_date||indiaDate(at),manager_id:req.auth.profile.id,manager_name:req.auth.profile.full_name||'Field Manager',created_at:at,updated_at:at};
    const batch=db.batch();batch.set(ref,row);batch.set(ref.collection('history').doc(),{...row,at,action:'created'});await batch.commit();return res.status(201).json({visit:{id:ref.id,...row}});
   }catch{return res.status(503).json({error:'Visit could not be saved. Please retry.'});}
  });
@@ -66,4 +88,4 @@ function registerShopProspects(app,{auth,database}){
   }catch{return res.status(503).json({error:'Visit could not be updated. Please retry.'});}
  });
 }
-module.exports={registerShopProspects,validateProspect,STATUSES};
+module.exports={registerShopProspects,validateProspect,STATUSES,reportVisit,visitReport,reportCsv};

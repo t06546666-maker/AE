@@ -24,13 +24,13 @@ const database={
  runTransaction:async fn=>fn({get:async()=>({exists:true,data:()=>records[0]}),set(){writes++;}})
 };
 registerShopProspects({get:(path,...handlers)=>routes['GET '+path]=handlers,post:(path,...handlers)=>routes['POST '+path]=handlers,put:(path,...handlers)=>routes['PUT '+path]=handlers},{auth(){},database:async()=>database});
-function response(){return{code:200,status(code){this.code=code;return this;},json(body){this.body=body;return this;}};}
+function response(){return{code:200,status(code){this.code=code;return this;},json(body){this.body=body;return this;},set(key,value){this.headers??={};this.headers[key]=value;return this;},send(body){this.body=body;return this;}};}
 function request(role='field_manager',id='m1'){return{auth:{profile:{role,id,full_name:'Manager'}},query:{},params:{id:'a'},body:valid};}
 (async()=>{
  const list=routes['GET /api/shop-visit-tracking'].at(-1);
  let req=request(),res=response();req.query.managerId='m2';await list(req,res);assert.equal(res.body.visits.length,1);assert.equal(res.body.visits[0].manager_id,'m1');
  req=request('admin');req.query.managerId='m2';res=response();await list(req,res);assert.deepEqual(res.body.visits.map(row=>row.id),['b'],'Admin manager scope must exclude other managers');
- req=request('admin');req.query.from='2026-11-13';req.query.to='2026-11-13';res=response();await list(req,res);assert.equal(res.body.visits.length,1);assert.equal(res.body.visits[0].id,'a','Date filter must use IST midnight');assert.deepEqual(res.body.dailyCounts,[{date:'2026-11-13',visits:1,onboarded:0,interested:1,follow_up:0}]);assert.equal(res.body.summary.visits,1);
+ req=request('admin');req.query.from='2026-11-13';req.query.to='2026-11-13';res=response();await list(req,res);assert.equal(res.body.visits.length,1);assert.equal(res.body.visits[0].id,'a','Date filter must use IST midnight');assert.deepEqual(res.body.dailyCounts,[{date:'2026-11-13',visits:1,onboarded:0,interested:1,follow_up:1,offers_collected:0}]);assert.equal(res.body.summary.visits,1);
  req=request();req.params.id='b';res=response();await routes['GET /api/shop-visit-tracking/:id/history'].at(-1)(req,res);assert.equal(res.code,403);
  req=request('admin');res=response();await routes['POST /api/shop-visit-tracking'].at(-1)(req,res);assert.equal(res.code,403);
  req=request();req.body={...valid,latitude:''};res=response();await routes['POST /api/shop-visit-tracking'].at(-1)(req,res);assert.equal(res.code,400);
@@ -44,5 +44,6 @@ function request(role='field_manager',id='m1'){return{auth:{profile:{role,id,ful
  assert.deepEqual(res.body.visits.map(row=>row.id),['search-old'],'Search must find older matches before the display limit without leaking another manager’s shops');
  assert.equal(res.body.summary.visits,1);assert.equal(res.body.total,1);
  req.query.search='no such shop';res=response();await list(req,res);assert.equal(res.body.total,0);
+ req=request();req.query={export:'csv',search:'Little Oven'};res=response();await list(req,res);assert.equal(res.code,200);assert.match(res.headers['Content-Type'],/text\/csv/);assert.ok(res.body.includes('Little Oven'));assert.ok(!res.body.includes('Second manager'));
  console.log('PASS: ownership, date filters, complete totals, search beyond display limit and private search results');
 })().catch(error=>{console.error(error);process.exitCode=1;});
