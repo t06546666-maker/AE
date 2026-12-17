@@ -1,0 +1,5 @@
+const assert=require('node:assert/strict');
+const {classifyVisits}=require('../backend/field-daily-email.cjs');
+const rows=classifyVisits([{id:'later',merchant_id:'shop1',check_in_at:'2026-12-17T08:00:00Z'},{id:'other',merchant_id:'shop2',check_in_at:'2026-12-17T07:00:00Z'},{id:'earlier',merchant_id:'shop1',check_in_at:'2026-12-16T08:00:00Z'},{id:'same-day',merchant_id:'shop2',check_in_at:'2026-12-17T09:00:00Z'}],true);
+assert.equal(rows.find(r=>r.id==='later').visit_type,'repeat');assert.equal(rows.find(r=>r.id==='earlier').visit_type,'first');assert.equal(rows.find(r=>r.id==='same-day').visit_type,'repeat');
+const shops=classifyVisits([{id:'1',name:'Sample shop',address:'Market Road',visit_date:'2026-12-16'},{id:'2',name:' SAMPLE SHOP ',address:'market road',visit_date:'2026-12-17'},{id:'3',name:'Sample shop',address:'Other Road',visit_date:'2026-12-17'}]);assert.equal(shops[1].visit_type,'repeat');assert.equal(shops[2].visit_type,'first');assert.equal(classifyVisits([{id:'missing',check_in_at:'2026-12-17T08:00:00Z'}],true)[0].visit_type,'');console.log('PASS: previous-day, same-day, normalized shop identity, distinct branches and missing identity');
