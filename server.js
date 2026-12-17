@@ -1885,6 +1885,10 @@ app.post('/api/field/attendance/end', requireAuth, requireRole('field_manager'),
   const { data, error } = await supabaseAdmin.from('field_attendance').update({ ended_at: new Date().toISOString(), ...(hasLocation ? { end_latitude: latitude, end_longitude: longitude, end_accuracy_m: accuracy_m } : {}) }).eq('manager_id', req.auth.profile.id).is('ended_at', null).select('id').maybeSingle();
   if (error) return res.status(503).json({ error: 'Could not end attendance. Check database setup.' });
   if (!data) return res.status(409).json({ error: 'No active working day found.' });
+  try {
+    const job = await fieldDailyReports.enqueue({ managerId: req.auth.profile.id, managerName: req.auth.profile.full_name });
+    scheduleBackground(() => fieldDailyReports.deliver(job));
+  } catch { console.error('End Day report could not be queued.'); return res.status(503).json({ error: 'Your day ended, but the report could not be queued. Contact Admin to send the daily report.' }); }
   res.json({ success: true });
 });
 app.post('/api/field/work-requests', requireAuth, requireRole('field_manager'), async (req, res) => {
@@ -1908,7 +1912,7 @@ app.post('/api/field/sessions/end', requireAuth, requireRole('field_manager'), a
   try {
     const job = await fieldDailyReports.enqueue({ managerId: req.auth.profile.id, managerName: req.auth.profile.full_name, date: fieldDailyEmail.indiaDate(logoutAt) });
     scheduleBackground(() => fieldDailyReports.deliver(job));
-  } catch { reportStatus = 'unavailable'; console.error('Field daily email report could not be queued.'); }
+  } catch { console.error('Field daily email report could not be queued.'); return res.status(503).json({ success: false, error: 'The daily report could not be queued. Please retry sign-out.' }); }
   res.json({ success: true, session: data, dailyReport: reportStatus });
 });
 

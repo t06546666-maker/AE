@@ -225,7 +225,7 @@ export function Layout({ user, onLogout, children }: { user: UserProfile; onLogo
   const signOut = async () => {
     if (user.role === 'field_manager') {
       try { await apiFetch('/api/field/sessions/end', { method: 'POST' }); }
-      catch (error) { console.warn('Field session could not be ended before sign-out.', error); }
+      catch (error) { showToast(error instanceof Error ? error.message : 'Could not finish sign-out. Please retry.', 'error'); return; }
     }
     onLogout();
   };
