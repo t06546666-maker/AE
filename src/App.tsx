@@ -1,3 +1,4 @@
+import {AdminAppUpdates} from './pages/AdminAppUpdates';
 import { useToast } from './toast';
 import { MerchantSubscriptionGate } from './components/MerchantSubscription';
 import { SubscriptionCatalog } from './components/SubscriptionCatalog';
@@ -530,6 +531,7 @@ export function App() {
           <Route path="/more" element={<More user={user} onLogout={logout} />} />
           <Route path="/merchant-profile" element={<RoleRoute user={user} role="merchant"><MerchantProfile user={user} /></RoleRoute>} />
           <Route path="/feedback" element={<Feedback user={user} />} />
+          <Route path="/admin/app-updates" element={<RoleRoute user={user} role="admin"><AdminAppUpdates/></RoleRoute>}/>
           <Route path="/reward-settings" element={<RewardSettingsPage user={user} />} />
           <Route path="/merchants" element={<RoleRoute user={user} role="admin"><Merchants /></RoleRoute>} />
           <Route path="/add-merchant" element={<RoleRoute user={user} role="admin"><Merchants onboardingOnly /></RoleRoute>} />

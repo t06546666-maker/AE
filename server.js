@@ -1900,6 +1900,7 @@ app.post('/api/field/work-requests', requireAuth, requireRole('field_manager'), 
   res.status(201).json({ request: data });
 });
 
+require('./backend/app-updates.cjs').register(app,{database:checkoutBillDatabase,auth:requireAuth,adminRole:requireRole('admin')});
 const fieldDailyEmail = require('./backend/field-daily-email.cjs');
 const fieldDailyReports = fieldDailyEmail.createFieldDailyReports({ db: supabaseAdmin, database: checkoutBillDatabase, send: fieldDailyEmail.createDailyVisitMailer({ resend }) });
 fieldDailyEmail.registerFieldDailyReports(app, { auth: requireAuth, adminRole: requireRole('admin'), service: fieldDailyReports, background: scheduleBackground });

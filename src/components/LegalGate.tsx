@@ -1,3 +1,4 @@
+import {AppUpdateGate} from './AppUpdateGate';
 import {uiText} from "../uiText";
 import { lazy, Suspense, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -27,7 +28,7 @@ export function LegalGate({ user, onLogout, children, preview = false }: { user:
   // still being checked. A failed check must keep the gate closed.
   if (query.isPending || query.isFetching) return <LoadingState />;
   if (query.isError) return <><ErrorState error={query.error} retry={() => void query.refetch()} /><button onClick={onLogout}>{uiText("Sign out")}</button></>;
-  if (!query.data.enabled || query.data.accepted || user.role === 'admin') return <>{children}</>;
+  if (!query.data.enabled || query.data.accepted || user.role === 'admin') return <AppUpdateGate user={user} onLogout={onLogout}>{children}</AppUpdateGate>;
   const type = user.role === 'field_manager' ? 'field' : user.role;
   const roleName = user.role === 'merchant' ? 'Merchant' : user.role === 'customer' ? 'Customer' : 'Field manager';
   async function accept() {
