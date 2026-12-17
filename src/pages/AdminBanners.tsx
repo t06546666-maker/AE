@@ -62,6 +62,7 @@ export function AdminBanners({ user }: { user?: UserProfile }) {
   const [bannerImagePreview, setBannerImagePreview] = useState('');
   const [optimizingImage, setOptimizingImage] = useState(false);
   const [active, setActive] = useState(true);
+  const [placement, setPlacement] = useState('top');
   const [searchTerm, setSearchTerm] = useState('');
   const [sendPushOnUpload, setSendPushOnUpload] = useState(true);
   const [chosenTemplateId, setChosenTemplateId] = useState('01_offer_alert');
@@ -192,7 +193,7 @@ export function AdminBanners({ user }: { user?: UserProfile }) {
 
       form.set('subtitle',subtitle);form.set('titleMl',titleMl);form.set('subtitleMl',subtitleMl);form.set('displayOrder',String(displayOrder));
       form.append('active', String(active));
-      form.append('placement', 'top');
+      form.append('placement', placement);
       form.append('sendPush', String(sendPushOnUpload));
       if (sendPushOnUpload) form.append('templateId', chosenTemplateId);
 
@@ -807,6 +808,23 @@ export function AdminBanners({ user }: { user?: UserProfile }) {
                     <span>⚡</span> {uiText("Compressing photo for fast upload…")}
                   </p>
                 )}
+              </div>
+
+              {/* Section / Placement */}
+              <div style={{ marginTop: '4px' }}>
+                <label style={{ display: 'block', fontSize: '13px', fontWeight: 700, marginBottom: '6px' }}>
+                  {uiText("Section / Placement")}
+                </label>
+                <select
+                  value={placement}
+                  onChange={(e) => setPlacement(e.target.value)}
+                  style={{ width: '100%', padding: '10px 12px', borderRadius: '10px', border: '1px solid #cbd5e1', fontSize: '13px', fontWeight: 600 }}
+                >
+                  <option value="top">{uiText("Top Carousel")}</option>
+                  <option value="trending">{uiText("Trending Offers")}</option>
+                  <option value="exclusive">{uiText("Exclusive Offers")}</option>
+                  <option value="carousel">{uiText("All Carousels")}</option>
+                </select>
               </div>
 
               {/* Active Toggle */}
