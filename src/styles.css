@@ -142,6 +142,8 @@ h1, h2, h3 { letter-spacing: 0; }
 .notification-popover { position: absolute; z-index: 90; top: calc(100% + 9px); right: 0; width: min(340px, calc(100vw - 24px)); padding: 9px; display: grid; gap: 3px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); box-shadow: 0 14px 35px rgba(20, 24, 40, .2); }
 .merchant-shell .notification-popover { max-height: min(70vh, 520px); max-height: min(70dvh, 520px); overflow-y: auto; overflow-x: hidden; overscroll-behavior-y: contain; -webkit-overflow-scrolling: touch; touch-action: pan-y; align-content: start; box-sizing: border-box; }
 .merchant-shell .notification-popover a { min-width: 0; overflow-wrap: anywhere; }
+.admin-shell .notification-popover { max-height: min(70vh, 520px); max-height: min(70dvh, 520px); overflow-y: auto; overflow-x: hidden; overscroll-behavior-y: contain; -webkit-overflow-scrolling: touch; touch-action: pan-y; align-content: start; box-sizing: border-box; }
+.admin-shell .notification-popover a { min-width: 0; overflow-wrap: anywhere; }
 .notification-popover > strong { padding: 7px 8px; font-size: 13px; }
 .notification-popover > p { padding: 12px 8px; color: var(--muted); font-size: 12px; }
 .notification-popover a { padding: 8px; display: grid; gap: 3px; border-radius: 6px; color: var(--muted); font-size: 11px; }

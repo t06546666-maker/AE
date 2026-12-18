@@ -231,7 +231,7 @@ export function Layout({ user, onLogout, children }: { user: UserProfile; onLogo
     onLogout();
   };
   return (
-    <div className={`app-shell ${user.role === 'merchant' ? 'merchant-shell' : user.role === 'field_manager' ? 'field-shell' : ''}`}>
+    <div className={`app-shell ${user.role === 'merchant' ? 'merchant-shell' : user.role === 'field_manager' ? 'field-shell' : user.role === 'admin' ? 'admin-shell' : ''}`}>
       <header className="topbar">
         <div className="topbar-left">
           {(user.role === 'admin' || user.role === 'field_manager') && <button className="icon-button mobile-menu" title={uiText("Open menu")} onClick={() => setSidebarOpen(true)}><Menu /></button>}
