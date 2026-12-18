@@ -341,10 +341,12 @@ function registerDigitalMarketing(app, { auth, adminRole, database, supabase, bc
         }
         return res.status(503).json({ ok: false, error: 'Storage is not configured for large files' });
       }
+      const today = new Date().toISOString().slice(0, 10);
       const bucket = 'digital-marketing';
       await supabase.storage.createBucket(bucket, { public: true }).catch(() => {});
       const ext = (String(fileName || '').split('.').pop() || detectedMime.split('/')[1] || 'bin').replace(/[^a-z0-9]/gi, '').slice(0, 8);
-      const path = `${Date.now()}-${crypto.randomBytes(4).toString('hex')}.${ext}`;
+      const cleanName = `${Date.now()}-${crypto.randomBytes(4).toString('hex')}.${ext}`;
+      const path = `${today}/${cleanName}`;
       const { error: upErr } = await supabase.storage.from(bucket).upload(path, buffer, {
         contentType: detectedMime,
         upsert: false,
@@ -353,7 +355,52 @@ function registerDigitalMarketing(app, { auth, adminRole, database, supabase, bc
         return res.status(500).json({ ok: false, error: upErr.message });
       }
       const { data: pub } = supabase.storage.from(bucket).getPublicUrl(path);
-      res.json({ ok: true, url: pub.publicUrl, mimeType: detectedMime, size: buffer.length });
+
+      // Optional non-blocking Google Drive daily folder sync
+      if (process.env.GOOGLE_DRIVE_FOLDER_ID && process.env.GOOGLE_SERVICE_ACCOUNT_JSON) {
+        (async () => {
+          const sa = JSON.parse(process.env.GOOGLE_SERVICE_ACCOUNT_JSON);
+          const nowSec = Math.floor(Date.now() / 1000);
+          const header = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT' })).toString('base64url');
+          const claim = Buffer.from(JSON.stringify({
+            iss: sa.client_email,
+            scope: 'https://www.googleapis.com/auth/drive.file',
+            aud: 'https://oauth2.googleapis.com/token',
+            exp: nowSec + 3600,
+            iat: nowSec,
+          })).toString('base64url');
+          const sig = crypto.sign('RSA-SHA256', Buffer.from(`${header}.${claim}`), sa.private_key).toString('base64url');
+          const tokRes = await fetch('https://oauth2.googleapis.com/token', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: `grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer&assertion=${header}.${claim}.${sig}`,
+          }).then((r) => r.json());
+          if (!tokRes.access_token) return;
+          const authHdr = { Authorization: `Bearer ${tokRes.access_token}` };
+          const q = encodeURIComponent(`name='${today}' and '${process.env.GOOGLE_DRIVE_FOLDER_ID}' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false`);
+          const list = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id)`, { headers: authHdr }).then((r) => r.json());
+          let folderId = list.files?.[0]?.id;
+          if (!folderId) {
+            const created = await fetch('https://www.googleapis.com/drive/v3/files', {
+              method: 'POST',
+              headers: { ...authHdr, 'Content-Type': 'application/json' },
+              body: JSON.stringify({ name: today, mimeType: 'application/vnd.google-apps.folder', parents: [process.env.GOOGLE_DRIVE_FOLDER_ID] }),
+            }).then((r) => r.json());
+            folderId = created.id;
+          }
+          if (!folderId) return;
+          const boundary = `ae_${crypto.randomBytes(6).toString('hex')}`;
+          const metaPart = Buffer.from(`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name: fileName || cleanName, parents: [folderId] })}\r\n--${boundary}\r\nContent-Type: ${detectedMime}\r\n\r\n`);
+          const endPart = Buffer.from(`\r\n--${boundary}--`);
+          await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart', {
+            method: 'POST',
+            headers: { ...authHdr, 'Content-Type': `multipart/related; boundary=${boundary}` },
+            body: Buffer.concat([metaPart, buffer, endPart]),
+          });
+        })().catch(() => {});
+      }
+
+      res.json({ ok: true, url: pub.publicUrl, mimeType: detectedMime, size: buffer.length, folder: today });
     } catch (err) {
       res.status(500).json({ ok: false, error: err.message });
     }
