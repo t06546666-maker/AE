@@ -92,7 +92,7 @@ export function Layout({ user, onLogout, children }: { user: UserProfile; onLogo
   });
   const notifications = useQuery({
     queryKey: ['notifications'],
-    queryFn: ({ signal }) => apiFetch<{ notifications: Array<{ id: string; title: string; body: string; readAt: string | null; requestNo: string; url?: string; eventType?: string; entityId?: string | null }>; unreadCount: number }>('/api/notifications?limit=6', { signal }),
+    queryFn: ({ signal }) => apiFetch<{ notifications: Array<{ id: string; title: string; body: string; readAt: string | null; requestNo: string; url?: string; eventType?: string; entityId?: string | null }>; unreadCount: number }>(user.role === 'admin' ? '/api/notifications?limit=20' : '/api/notifications?limit=6', { signal }),
     enabled: user.role === 'merchant' || user.role === 'admin',
     refetchInterval: user.role === 'merchant' ? 10_000 : 15_000,
   });
