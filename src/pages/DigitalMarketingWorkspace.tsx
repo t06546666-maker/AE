@@ -85,6 +85,7 @@ export const DigitalMarketingWorkspace: React.FC<{ user: any; onLogout?: () => v
   const [attendance, setAttendance] = useState<AttendanceRecord | null>(null);
   const [attendanceHistory, setAttendanceHistory] = useState<AttendanceRecord[]>([]);
   const [attBusy, setAttBusy] = useState(false);
+  const [attError, setAttError] = useState('');
   const [loading, setLoading] = useState(true);
 
   // Works upload form
@@ -148,20 +149,28 @@ export const DigitalMarketingWorkspace: React.FC<{ user: any; onLogout?: () => v
   }, []);
 
   const handlePunchIn = async () => {
+    setAttError('');
     setAttBusy(true);
     try {
       const res = await apiFetch<{ today: AttendanceRecord }>('/api/digital-marketing/attendance/punch-in', { method: 'POST' });
       setAttendance(res.today);
+      await load();
+    } catch (err: any) {
+      setAttError(err?.message || 'Punch In failed');
     } finally {
       setAttBusy(false);
     }
   };
 
   const handlePunchOut = async () => {
+    setAttError('');
     setAttBusy(true);
     try {
       const res = await apiFetch<{ today: AttendanceRecord }>('/api/digital-marketing/attendance/punch-out', { method: 'POST' });
       setAttendance(res.today);
+      await load();
+    } catch (err: any) {
+      setAttError(err?.message || 'Punch Out failed');
     } finally {
       setAttBusy(false);
     }
@@ -314,6 +323,7 @@ export const DigitalMarketingWorkspace: React.FC<{ user: any; onLogout?: () => v
                   <div className="font-bold text-indigo-700 mt-0.5">{formatDuration(attendance?.punchInAt, attendance?.punchOutAt, nowMs)}</div>
                 </div>
               </div>
+              {attError && <div className="text-xs text-rose-600 font-medium">{attError}</div>}
               <div className="flex gap-3">
                 <button
                   onClick={handlePunchIn}
