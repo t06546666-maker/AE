@@ -15,16 +15,17 @@ function mailConfiguration(env=process.env,resend){
  return {configured:titan?env.TITAN_SMTP_USER===SENDER&&!!env.TITAN_SMTP_PASSWORD:!!resend&&(env.EXPENSE_FROM_EMAIL===SENDER||env.RESEND_FROM_EMAIL===SENDER),provider:titan?'titan':'resend',from:SENDER,to:RECIPIENT};
 }
 function createDailyVisitMailer({env=process.env,resend,mailer}={}){
- const send=async(message,key)=>{
+ const send=async(message,key,recipients=RECIPIENTS)=>{
+  if(!Array.isArray(recipients)||!recipients.length||recipients.some(value=>!RECIPIENTS.includes(value)))throw Object.assign(Error('Invalid report recipient.'),{deliveryUnknown:false});
   const config=mailConfiguration(env,resend);
   if(!config.configured)throw Object.assign(Error('The AE report email sender is not configured.'),{deliveryUnknown:false});
   if(config.provider==='titan'){
    const transport=titanTransport(env,mailer);let sending=false;
-   try{await transport.verify();sending=true;const result=await transport.sendMail({...message,from:`AE Field Reports <${SENDER}>`,to:[...RECIPIENTS],messageId:`<${key}@affiliateinnovations.co.in>`});if(result.accepted?.length!==RECIPIENTS.length||result.rejected?.length)throw Object.assign(Error('Not all report recipients were accepted.'),{deliveryUnknown:!!result.accepted?.length});return{id:result.messageId||key};}
+   try{await transport.verify();sending=true;const result=await transport.sendMail({...message,from:`AE Field Reports <${SENDER}>`,to:[...recipients],messageId:`<${key}@affiliateinnovations.co.in>`});if(result.accepted?.length!==recipients.length||result.rejected?.length)throw Object.assign(Error('Not all report recipients were accepted.'),{deliveryUnknown:!!result.accepted?.length});return{id:result.messageId||key};}
    catch(error){if(error.deliveryUnknown===undefined)error.deliveryUnknown=sending;throw error;}finally{transport.close();}
   }
   try{
-   const result=await resend.emails.send({from:`AE Field Reports <${SENDER}>`,to:[...RECIPIENTS],subject:message.subject,text:message.text,html:message.html,attachments:message.attachments.map(item=>({filename:item.filename,content:item.content.toString('base64')}))},{idempotencyKey:key});
+   const result=await resend.emails.send({from:`AE Field Reports <${SENDER}>`,to:[...recipients],subject:message.subject,text:message.text,html:message.html,attachments:message.attachments.map(item=>({filename:item.filename,content:item.content.toString('base64')}))},{idempotencyKey:key});
    if(result.error)throw Object.assign(Error('The email provider rejected the report.'),{deliveryUnknown:Number(result.error.statusCode||500)>=500});
    return result.data;
   }catch(error){if(error.deliveryUnknown===undefined)error.deliveryUnknown=true;throw error;}
@@ -83,10 +84,10 @@ async function reportMessage(report,updated){
  return {subject:`AE ${updated?'Updated ':''}Daily Visit Report — ${report.managerName.replace(/[\r\n]/g,' ')} — ${report.date}`,text:`${title}\n\nField Manager: ${report.managerName}\nReport date: ${report.date} (India time)\n\n${summary}\n\n${note}\n\nAE Field Reports`,html:`<div style="font-family:Arial,sans-serif;color:#17243d;max-width:700px;margin:auto"><img src="https://www.affiliateae.co.in/logo.png" alt="AE" width="90"><h1 style="font-size:24px">${title}</h1><p><strong>${escape(report.managerName)}</strong> · ${escape(report.date)} · India time</p><pre style="white-space:pre-wrap;font-family:Arial;line-height:1.9;background:#f2f5ff;padding:20px;border-radius:12px">${escape(summary)}</pre><p>${note}</p><h2 style="font-size:18px">Shop visits</h2>${report.shops.length?`<table style="width:100%;border-collapse:collapse"><tr><th align="left">Shop</th><th align="left">Visit</th><th align="left">Route</th></tr>${report.shops.slice(0,20).map(row=>`<tr><td style="padding:9px;border-bottom:1px solid #ddd">${escape(row.name)}</td><td style="padding:9px;border-bottom:1px solid #ddd">${row.visit_type==='first'?'First time':row.visit_type==='repeat'?'Revisit':'Not recorded'}</td><td style="padding:9px;border-bottom:1px solid #ddd">${escape(row.route_name||row.sub_route||'Not recorded')}</td></tr>`).join('')}</table>`:'<p>No Shop Visit Tracking records were saved for this date.</p>'}${report.shops.length>20?'<p>All remaining records are included in the Excel attachment.</p>':''}<p style="font-size:12px;color:#64748b">This is an automated report of recorded data, not a payment or attendance confirmation.</p></div>`,attachments:[{filename:`AE-Field-Visits-${report.date}.xlsx`,content:workbookBytes,contentType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}]};
 }
 function createFieldDailyReports({db,database,send,clock=()=>new Date()}){
- async function refFor(managerId,date){if(!/^[a-zA-Z0-9-]{1,120}$/.test(managerId)||!dateValid(date))throw Error('Invalid report identity.');return(await database()).collection(COLLECTION).doc(`${managerId}_${date}`);}
- async function enqueue({managerId,managerName,date=indiaDate(clock())}){const ref=await refFor(managerId,date);await ref.set({managerId,managerName:managerName||'Field Manager',date,recipient:RECIPIENT,requestedAt:clock().toISOString(),pending:true,requestId:crypto.randomUUID()},{merge:true});return{managerId,date};}
+ async function refFor(managerId,date,recipient){if(!/^[a-zA-Z0-9-]{1,120}$/.test(managerId)||!dateValid(date))throw Error('Invalid report identity.');if(recipient&&!RECIPIENTS.includes(recipient))throw Error('Invalid report recipient.');return(await database()).collection(COLLECTION).doc(`${managerId}_${date}${recipient?'_'+crypto.createHash('sha256').update(recipient).digest('hex').slice(0,16):''}`);}
+ async function enqueue({managerId,managerName,date=indiaDate(clock()),recipient}){const ref=await refFor(managerId,date,recipient);await ref.set({managerId,managerName:managerName||'Field Manager',date,recipient:recipient||RECIPIENT,requestedAt:clock().toISOString(),pending:true,requestId:crypto.randomUUID()},{merge:true});return{managerId,date,...(recipient?{recipient}:{})};}
  async function deliver(job,round=0){
-  const ref=await refFor(job.managerId,job.date),store=await database();let attempt,accepted=false;
+  const ref=await refFor(job.managerId,job.date,job.recipient),store=await database();let attempt,accepted=false;
   try{
    const at=clock().getTime();
    const claim=await store.runTransaction(async tx=>{const snap=await tx.get(ref),old=snap.data()||{};
@@ -97,21 +98,21 @@ function createFieldDailyReports({db,database,send,clock=()=>new Date()}){
    const report=await readDay({db,database,...job}),hash=snapshotHash(report);
    async function finish(values){return store.runTransaction(async tx=>{const snap=await tx.get(ref),current=snap.data()||{};if(current.attemptId!==attempt)throw Error('Report processing ownership changed.');const pending=current.requestId!==claim.requestId;tx.set(ref,{...values,pending,leaseUntil:null},{merge:true});return pending;});}
    if(claim.lastSentHash===hash){const pending=await finish({status:'accepted',checkedAt:clock().toISOString()});if(pending&&round<2)return deliver(job,round+1);return{status:'unchanged'};}
-   const message=await reportMessage(report,!!claim.lastSentHash),key=`field-visits-${crypto.createHash('sha256').update(job.managerId+job.date+hash).digest('hex')}`;
+   const message=await reportMessage(report,!!claim.lastSentHash),key=`field-visits-${crypto.createHash('sha256').update(job.managerId+job.date+(job.recipient||RECIPIENT)+hash).digest('hex')}`;
    await ref.set({status:'sending',hash},{merge:true});
-   const receipt=await send(message,key);accepted=true;
-   const pending=await finish({status:'accepted',lastSentHash:hash,sentAt:clock().toISOString(),providerId:receipt?.id||null,summary:report.summary,error:null});if(pending&&round<2)return deliver(job,round+1);return{status:'accepted',recipient:RECIPIENT};
+   const receipt=await send(message,key,job.recipient?[job.recipient]:undefined);accepted=true;
+   const pending=await finish({status:'accepted',lastSentHash:hash,sentAt:clock().toISOString(),providerId:receipt?.id||null,summary:report.summary,error:null});if(pending&&round<2)return deliver(job,round+1);return{status:'accepted',recipient:job.recipient||RECIPIENT};
   }catch(error){
    const unknown=accepted||error.deliveryUnknown===true;
    if(attempt)await ref.set({status:unknown?'delivery_unknown':'failed',error:unknown?'Delivery result is uncertain. Check the recipient before retrying.':'Report preparation or email delivery failed. Retry after checking the sender configuration.',leaseUntil:null,pending:false},{merge:true}).catch(()=>{});
    return{status:unknown?'delivery_unknown':'failed'};
   }
  }
- async function status(managerId){const store=await database(),snapshot=await store.collection(COLLECTION).where('managerId','==',managerId).get();return{configuration:send.configuration?.()||{configured:false,from:SENDER,to:RECIPIENT},reports:snapshot.docs.map(doc=>{const row=doc.data();return{date:row.date,status:row.status||'queued',pending:row.pending===true,requestedAt:row.requestedAt,sentAt:row.sentAt||null,error:row.error||null,summary:row.summary||null};}).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,14)};}
+ async function status(managerId){const store=await database(),snapshot=await store.collection(COLLECTION).where('managerId','==',managerId).get();return{configuration:send.configuration?.()||{configured:false,from:SENDER,to:RECIPIENT},reports:snapshot.docs.map(doc=>{const row=doc.data();return{date:row.date,recipient:row.recipient,status:row.status||'queued',pending:row.pending===true,requestedAt:row.requestedAt,sentAt:row.sentAt||null,error:row.error||null,summary:row.summary||null};}).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,14)};}
  return{enqueue,deliver,status};
 }
 function registerFieldDailyReports(app,{auth,adminRole,service,background}){
  app.get('/api/admin/field-managers/:id/daily-email',auth,adminRole,async(req,res)=>{res.set('Cache-Control','no-store');try{res.json(await service.status(req.params.id));}catch{res.status(503).json({error:'Daily email report status is unavailable.'});}});
- app.post('/api/admin/field-managers/:id/daily-email',auth,adminRole,async(req,res)=>{res.set('Cache-Control','no-store');try{const date=String(req.body?.date||indiaDate(new Date()));if(!dateValid(date))return res.status(400).json({error:'Select a valid report date.'});const job=await service.enqueue({managerId:req.params.id,date});background(()=>service.deliver(job));res.status(202).json({status:'queued',recipient:RECIPIENT,date});}catch{res.status(503).json({error:'The daily report could not be queued.'});}});
+ app.post('/api/admin/field-managers/:id/daily-email',auth,adminRole,async(req,res)=>{res.set('Cache-Control','no-store');try{const date=String(req.body?.date||indiaDate(new Date()));if(!dateValid(date))return res.status(400).json({error:'Select a valid report date.'});const recipient=req.body?.recipient;if(recipient!==undefined&&!RECIPIENTS.includes(recipient))return res.status(400).json({error:'Select an allowed report recipient.'});const job=await service.enqueue({managerId:req.params.id,date,recipient});background(()=>service.deliver(job));res.status(202).json({status:'queued',recipient:recipient||RECIPIENT,date});}catch{res.status(503).json({error:'The daily report could not be queued.'});}});
 }
 module.exports={RECIPIENT,SENDER,COLLECTION,createDailyVisitMailer,mailConfiguration,readDay,snapshotHash,workbook,reportMessage,createFieldDailyReports,registerFieldDailyReports,indiaDate,classifyVisits};
