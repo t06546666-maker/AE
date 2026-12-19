@@ -1,7 +1,8 @@
 const crypto=require('node:crypto');
 const {visitReport}=require('./shop-prospects.cjs');
 const {titanTransport}=require('./expense-email.cjs');
-const RECIPIENT='sharon@affiliateinnovations.co.in';
+const RECIPIENTS=Object.freeze(['sharon@affiliateinnovations.co.in','abhijith@affiliateinnovations.co.in']);
+const RECIPIENT=RECIPIENTS.join(', ');
 const SENDER='info@affiliateinnovations.co.in';
 const COLLECTION='ae_field_daily_visit_reports';
 const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -19,11 +20,11 @@ function createDailyVisitMailer({env=process.env,resend,mailer}={}){
   if(!config.configured)throw Object.assign(Error('The AE report email sender is not configured.'),{deliveryUnknown:false});
   if(config.provider==='titan'){
    const transport=titanTransport(env,mailer);let sending=false;
-   try{await transport.verify();sending=true;const result=await transport.sendMail({...message,from:`AE Field Reports <${SENDER}>`,to:[RECIPIENT],messageId:`<${key}@affiliateinnovations.co.in>`});if(!result.accepted?.length||result.rejected?.length)throw Object.assign(Error('The email recipient was not accepted.'),{deliveryUnknown:false});return{id:result.messageId||key};}
+   try{await transport.verify();sending=true;const result=await transport.sendMail({...message,from:`AE Field Reports <${SENDER}>`,to:[...RECIPIENTS],messageId:`<${key}@affiliateinnovations.co.in>`});if(result.accepted?.length!==RECIPIENTS.length||result.rejected?.length)throw Object.assign(Error('Not all report recipients were accepted.'),{deliveryUnknown:!!result.accepted?.length});return{id:result.messageId||key};}
    catch(error){if(error.deliveryUnknown===undefined)error.deliveryUnknown=sending;throw error;}finally{transport.close();}
   }
   try{
-   const result=await resend.emails.send({from:`AE Field Reports <${SENDER}>`,to:[RECIPIENT],subject:message.subject,text:message.text,html:message.html,attachments:message.attachments.map(item=>({filename:item.filename,content:item.content.toString('base64')}))},{idempotencyKey:key});
+   const result=await resend.emails.send({from:`AE Field Reports <${SENDER}>`,to:[...RECIPIENTS],subject:message.subject,text:message.text,html:message.html,attachments:message.attachments.map(item=>({filename:item.filename,content:item.content.toString('base64')}))},{idempotencyKey:key});
    if(result.error)throw Object.assign(Error('The email provider rejected the report.'),{deliveryUnknown:Number(result.error.statusCode||500)>=500});
    return result.data;
   }catch(error){if(error.deliveryUnknown===undefined)error.deliveryUnknown=true;throw error;}
