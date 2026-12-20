@@ -776,14 +776,6 @@ export const AdminDigitalMarketing: React.FC = () => {
                 {staffError}
               </div>
             )}
-            <select
-              value={staffCategory}
-              onChange={(e) => setStaffCategory(e.target.value as 'digital_marketing' | 'sales')}
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
-            >
-              <option value="digital_marketing">Digital Marketing</option>
-              <option value="sales">Field Manager</option>
-            </select>
             <input
               value={staffName}
               onChange={(e) => setStaffName(e.target.value)}
