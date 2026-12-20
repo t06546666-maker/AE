@@ -3795,13 +3795,18 @@ app.post('/api/auth/login', async (req, res) => {
       const upserted = await supabaseAdmin.from('profiles').upsert({
         id: data.user.id,
         full_name: dmMeta.full_name,
-        role: dmMeta.role,
+        role: 'staff',
         merchant_id: null,
         must_change_password: false,
       }, { onConflict: 'id' }).select('id, full_name, role, merchant_id, must_change_password, password_reset_at, password_changed_at').single();
       if (!upserted.error && upserted.data) {
         profile = upserted.data;
         profileError = null;
+        await supabaseAdmin.from('expense_members').upsert({
+          profile_id: data.user.id,
+          department: 'Marketing',
+          active: true,
+        }, { onConflict: 'profile_id' }).catch(() => {});
       } else if (upserted.error) {
         console.error('[DM login profile upsert error]:', upserted.error.message);
       }

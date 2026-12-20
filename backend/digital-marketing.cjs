@@ -33,15 +33,22 @@ function registerDigitalMarketing(app, { auth, adminRole, database, supabase, bc
         }
       }
       if (userId) {
+        const profileRole = role === 'field_manager' ? 'field_manager' : 'staff';
         const { error: profErr } = await supabase.from('profiles').upsert({
           id: userId,
           full_name: fullName,
-          role,
+          role: profileRole,
           merchant_id: null,
           must_change_password: false,
         }, { onConflict: 'id' });
         if (profErr) {
           console.error('[DM] profiles upsert error:', profErr.message);
+        } else if (profileRole === 'staff') {
+          await supabase.from('expense_members').upsert({
+            profile_id: userId,
+            department: 'Marketing',
+            active: true,
+          }, { onConflict: 'profile_id' }).catch(() => {});
         }
       }
     } catch (e) {
