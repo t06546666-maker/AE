@@ -313,6 +313,7 @@ function registerDigitalMarketing(app, { auth, adminRole, database, supabase, bc
       const attCol = (await database()).collection('dm_attendance');
       const ref = attCol.doc(`${uid}_${today}`);
       await ref.set({ punchOutAt: now, updatedAt: now }, { merge: true });
+      const updated = await ref.get();
       res.json({ ok: true, today: { id: updated.id, ...updated.data() } });
     } catch (err) {
       res.status(500).json({ ok: false, error: err.message });
