@@ -494,10 +494,15 @@ function registerDigitalMarketing(app, { auth, adminRole, database, supabase, bc
     }
   });
 
-  // 18. Meta Ads: Share Leads to Sales (auto-copy to Admin) or Admin Only
+  // 18. Meta Ads: Share Leads to selected Sales person (auto-copy to Admin) or Admin Only
   app.post('/api/digital-marketing/meta-ads/:id/share-leads', auth, async (req, res) => {
     try {
       const target = req.body?.target === 'admin' ? 'admin' : 'sales';
+      const salesUid = req.body?.salesUid ? String(req.body.salesUid) : '';
+      const salesName = req.body?.salesName ? String(req.body.salesName) : '';
+      if (target === 'sales' && !salesUid) {
+        return res.status(400).json({ ok: false, error: 'Please select a Sales person' });
+      }
       const sharedTo = target === 'sales' ? 'sales_and_admin' : 'admin_only';
       const now = new Date().toISOString();
       const db = await database();
@@ -507,7 +512,12 @@ function registerDigitalMarketing(app, { auth, adminRole, database, supabase, bc
         return res.status(404).json({ ok: false, error: 'Meta Ad not found' });
       }
       const adData = adSnap.data();
-      await adRef.update({ sharedTo, sharedAt: now });
+      await adRef.update({
+        sharedTo,
+        sharedAt: now,
+        sharedSalesUid: target === 'sales' ? salesUid : '',
+        sharedSalesName: target === 'sales' ? salesName : '',
+      });
 
       const notifCol = db.collection('dm_notifications');
       const senderName = req.auth?.profile?.full_name || req.auth?.user?.email || 'Digital Marketer';
@@ -517,8 +527,10 @@ function registerDigitalMarketing(app, { auth, adminRole, database, supabase, bc
         await Promise.all([
           notifCol.doc().set({
             audience: 'sales',
+            recipientUid: salesUid,
+            recipientName: salesName,
             title: 'New Meta Ads Leads Shared',
-            message: `${senderName} shared ${leadsSummary} to Sales.`,
+            message: `${senderName} shared ${leadsSummary} to ${salesName || 'Sales'}.`,
             adId: req.params.id,
             read: false,
             createdAt: now,
@@ -526,7 +538,7 @@ function registerDigitalMarketing(app, { auth, adminRole, database, supabase, bc
           notifCol.doc().set({
             audience: 'admin',
             title: 'Leads Shared to Sales (Auto-copy)',
-            message: `${senderName} shared ${leadsSummary} to Sales (auto-copied to Admin).`,
+            message: `${senderName} shared ${leadsSummary} to ${salesName || 'Sales'} (auto-copied to Admin).`,
             adId: req.params.id,
             read: false,
             createdAt: now,
@@ -543,7 +555,7 @@ function registerDigitalMarketing(app, { auth, adminRole, database, supabase, bc
         });
       }
 
-      res.json({ ok: true, sharedTo, sharedAt: now });
+      res.json({ ok: true, sharedTo, sharedAt: now, sharedSalesUid: salesUid, sharedSalesName: salesName });
     } catch (err) {
       res.status(500).json({ ok: false, error: err.message });
     }

@@ -119,17 +119,20 @@ export const DigitalMarketingWorkspace: React.FC<{ user: any; onLogout?: () => v
   const [uploadingAdShot, setUploadingAdShot] = useState(false);
   const [savingAd, setSavingAd] = useState(false);
   const [sharingAdId, setSharingAdId] = useState<string | null>(null);
+  const [salesStaff, setSalesStaff] = useState<Array<{ id: string; full_name?: string; email?: string; role?: string; digitalMarketingCategory?: string }>>([]);
+  const [selectedSalesByAd, setSelectedSalesByAd] = useState<Record<string, string>>({});
   const [notifications, setNotifications] = useState<Array<{ id: string; title: string; message: string; read?: boolean; createdAt?: string }>>([]);
   const [notifOpen, setNotifOpen] = useState(false);
 
   const load = async () => {
     setLoading(true);
     try {
-      const [reqRes, attRes, adsRes, notifRes] = await Promise.all([
+      const [reqRes, attRes, adsRes, notifRes, staffRes] = await Promise.all([
         apiFetch<{ requests: PosterRequest[] }>('/api/digital-marketing/requests'),
         apiFetch<{ today: AttendanceRecord | null; history?: AttendanceRecord[] }>('/api/digital-marketing/attendance').catch(() => ({ today: null, history: [] })),
         apiFetch<{ ads: MetaAd[] }>('/api/digital-marketing/meta-ads').catch(() => ({ ads: [] })),
         apiFetch<{ notifications: Array<{ id: string; title: string; message: string; read?: boolean; createdAt?: string }> }>('/api/digital-marketing/notifications').catch(() => ({ notifications: [] })),
+        apiFetch<{ staff: Array<{ id: string; full_name?: string; email?: string; role?: string; digitalMarketingCategory?: string }> }>('/api/digital-marketing/staff').catch(() => ({ staff: [] })),
       ]);
       const list = reqRes.requests || [];
       setRequests(list);
@@ -137,6 +140,9 @@ export const DigitalMarketingWorkspace: React.FC<{ user: any; onLogout?: () => v
       setAttendanceHistory(attRes.history || []);
       setMetaAds(adsRes.ads || []);
       setNotifications(notifRes.notifications || []);
+      const allStaff = staffRes.staff || [];
+      const salesOnly = allStaff.filter((s) => s.role === 'sales' || s.digitalMarketingCategory === 'sales');
+      setSalesStaff(salesOnly.length > 0 ? salesOnly : allStaff);
       const notesMap: Record<string, string> = {};
       list.forEach((r) => {
         notesMap[r.id] = r.pendingNote || '';
@@ -784,13 +790,13 @@ export const DigitalMarketingWorkspace: React.FC<{ user: any; onLogout?: () => v
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Upload Leads Screenshot (Optional)</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Upload Leads Screenshot / PDF / File (Optional)</label>
                 <label className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-100 text-slate-700 border border-slate-200 text-xs font-semibold cursor-pointer hover:bg-slate-200">
                   <Upload className="w-4 h-4" />
-                  <span>{uploadingAdShot ? 'Uploading...' : 'Choose Screenshot'}</span>
+                  <span>{uploadingAdShot ? 'Uploading...' : 'Choose Screenshot / PDF / File'}</span>
                   <input
                     type="file"
-                    accept="image/*"
+                    accept="image/*,.pdf,.csv,.xlsx,.xls,.doc,.docx"
                     className="hidden"
                     onChange={async (e) => {
                       const f = e.target.files?.[0];
@@ -804,7 +810,15 @@ export const DigitalMarketingWorkspace: React.FC<{ user: any; onLogout?: () => v
                     }}
                   />
                 </label>
-                {adScreenshotUrl && <img src={adScreenshotUrl} alt="Screenshot" className="mt-2 max-h-28 rounded-xl border" />}
+                {adScreenshotUrl && (
+                  /\.(png|jpe?g|gif|webp)(\?|$)/i.test(adScreenshotUrl) ? (
+                    <img src={adScreenshotUrl} alt="Leads Attachment" className="mt-2 max-h-28 rounded-xl border" />
+                  ) : (
+                    <a href={adScreenshotUrl} target="_blank" rel="noreferrer" className="mt-2 inline-block text-xs font-semibold text-indigo-600 underline">
+                      View Uploaded Leads File
+                    </a>
+                  )
+                )}
               </div>
               <button
                 type="submit"
@@ -849,28 +863,54 @@ export const DigitalMarketingWorkspace: React.FC<{ user: any; onLogout?: () => v
                         </pre>
                       )}
                       {ad.screenshotUrl && (
-                        <img src={ad.screenshotUrl} alt="Leads Screenshot" className="max-h-32 rounded-xl border" />
+                        /\.(png|jpe?g|gif|webp)(\?|$)/i.test(ad.screenshotUrl) ? (
+                          <img src={ad.screenshotUrl} alt="Leads Attachment" className="max-h-32 rounded-xl border" />
+                        ) : (
+                          <a href={ad.screenshotUrl} target="_blank" rel="noreferrer" className="inline-block text-xs font-semibold text-indigo-600 underline">
+                            View / Download Leads File
+                          </a>
+                        )
                       )}
                       <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
                         <div className="text-xs text-slate-500">
                           {(ad as any).sharedTo === 'sales_and_admin' ? (
-                            <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold">Shared: Sales + Admin</span>
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold">
+                              Shared: {(ad as any).sharedSalesName ? `${(ad as any).sharedSalesName} + Admin` : 'Sales + Admin'}
+                            </span>
                           ) : (ad as any).sharedTo === 'admin_only' ? (
                             <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 font-semibold">Shared: Admin Only</span>
                           ) : (
                             <span>Not shared yet</span>
                           )}
                         </div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <select
+                            value={selectedSalesByAd[ad.id] || ''}
+                            onChange={(e) => setSelectedSalesByAd((prev) => ({ ...prev, [ad.id]: e.target.value }))}
+                            className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-xs text-slate-700"
+                          >
+                            <option value="">Select Sales person...</option>
+                            {salesStaff.map((s) => (
+                              <option key={s.id} value={s.id}>
+                                {s.full_name || s.email || s.id}
+                              </option>
+                            ))}
+                          </select>
                           <button
                             type="button"
-                            disabled={sharingAdId === ad.id}
+                            disabled={sharingAdId === ad.id || !selectedSalesByAd[ad.id]}
                             onClick={async () => {
+                              const salesUid = selectedSalesByAd[ad.id];
+                              const person = salesStaff.find((s) => s.id === salesUid);
                               setSharingAdId(ad.id);
                               try {
                                 await apiFetch(`/api/digital-marketing/meta-ads/${ad.id}/share-leads`, {
                                   method: 'POST',
-                                  body: JSON.stringify({ target: 'sales' }),
+                                  body: JSON.stringify({
+                                    target: 'sales',
+                                    salesUid,
+                                    salesName: person?.full_name || person?.email || 'Sales',
+                                  }),
                                 });
                                 await load();
                               } finally {
