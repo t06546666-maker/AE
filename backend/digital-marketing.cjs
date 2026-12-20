@@ -33,15 +33,20 @@ function registerDigitalMarketing(app, { auth, adminRole, database, supabase, bc
         }
       }
       if (userId) {
-        await supabase.from('profiles').upsert({
+        const { error: profErr } = await supabase.from('profiles').upsert({
           id: userId,
           full_name: fullName,
           role,
           merchant_id: null,
           must_change_password: false,
-        });
+        }, { onConflict: 'id' });
+        if (profErr) {
+          console.error('[DM] profiles upsert error:', profErr.message);
+        }
       }
-    } catch {}
+    } catch (e) {
+      console.error('[DM] ensureSupabaseProfile error:', e?.message || e);
+    }
   };
 
   // 1. List Digital Marketing & Sales staff
