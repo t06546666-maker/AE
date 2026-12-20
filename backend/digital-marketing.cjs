@@ -267,9 +267,12 @@ function registerDigitalMarketing(app, { auth, adminRole, database, supabase, bc
       const attCol = (await database()).collection('dm_attendance');
       const [doc, histSnap] = await Promise.all([
         attCol.doc(`${uid}_${today}`).get(),
-        attCol.where('uid', '==', uid).orderBy('date', 'desc').limit(30).get().catch(() => ({ docs: [] })),
+        attCol.where('uid', '==', uid).limit(60).get(),
       ]);
-      const history = histSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      const history = histSnap.docs
+        .map((d) => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')))
+        .slice(0, 30);
       res.json({ ok: true, today: doc.exists ? { id: doc.id, ...doc.data() } : null, history });
     } catch (err) {
       res.status(500).json({ ok: false, error: err.message });
