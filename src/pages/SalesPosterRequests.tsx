@@ -47,7 +47,7 @@ export const SalesPosterRequests: React.FC = () => {
         apiFetch<{ ads: MetaAd[] }>('/api/digital-marketing/meta-ads').catch(() => ({ ads: [] })),
       ]);
       setRequests(reqRes.requests || []);
-      setMetaAds(adsRes.ads || []);
+      setMetaAds((adsRes.ads || []).filter((ad: any) => ad.sharedTo === 'sales_and_admin'));
     } catch {
       setRequests([]);
     }
