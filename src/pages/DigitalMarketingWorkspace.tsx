@@ -14,6 +14,8 @@ import {
   Save,
   Trash2,
   Megaphone,
+  Bell,
+  Share2,
 } from 'lucide-react';
 import { apiFetch } from '../api';
 import { uploadDigitalMarketingMedia, isVideoUrl } from '../utils/dmUpload';
@@ -116,20 +118,25 @@ export const DigitalMarketingWorkspace: React.FC<{ user: any; onLogout?: () => v
   const [uploadingAdPost, setUploadingAdPost] = useState(false);
   const [uploadingAdShot, setUploadingAdShot] = useState(false);
   const [savingAd, setSavingAd] = useState(false);
+  const [sharingAdId, setSharingAdId] = useState<string | null>(null);
+  const [notifications, setNotifications] = useState<Array<{ id: string; title: string; message: string; read?: boolean; createdAt?: string }>>([]);
+  const [notifOpen, setNotifOpen] = useState(false);
 
   const load = async () => {
     setLoading(true);
     try {
-      const [reqRes, attRes, adsRes] = await Promise.all([
+      const [reqRes, attRes, adsRes, notifRes] = await Promise.all([
         apiFetch<{ requests: PosterRequest[] }>('/api/digital-marketing/requests'),
         apiFetch<{ today: AttendanceRecord | null; history?: AttendanceRecord[] }>('/api/digital-marketing/attendance').catch(() => ({ today: null, history: [] })),
         apiFetch<{ ads: MetaAd[] }>('/api/digital-marketing/meta-ads').catch(() => ({ ads: [] })),
+        apiFetch<{ notifications: Array<{ id: string; title: string; message: string; read?: boolean; createdAt?: string }> }>('/api/digital-marketing/notifications').catch(() => ({ notifications: [] })),
       ]);
       const list = reqRes.requests || [];
       setRequests(list);
       setAttendance(attRes.today || null);
       setAttendanceHistory(attRes.history || []);
       setMetaAds(adsRes.ads || []);
+      setNotifications(notifRes.notifications || []);
       const notesMap: Record<string, string> = {};
       list.forEach((r) => {
         notesMap[r.id] = r.pendingNote || '';
@@ -282,7 +289,49 @@ export const DigitalMarketingWorkspace: React.FC<{ user: any; onLogout?: () => v
             </h1>
             <p className="text-sm text-slate-500">Welcome, {user?.name || user?.email || 'Digital Marketer'}</p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 relative">
+            <button
+              type="button"
+              onClick={() => setNotifOpen((prev) => !prev)}
+              className="relative p-2 rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+              title="Notifications"
+            >
+              <Bell className="w-4 h-4" />
+              {notifications.filter((n) => !n.read).length > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center">
+                  {notifications.filter((n) => !n.read).length}
+                </span>
+              )}
+            </button>
+            {notifOpen && (
+              <div className="absolute right-0 top-11 z-30 w-80 bg-white rounded-2xl border border-slate-200 shadow-xl p-3 space-y-2">
+                <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                  <span className="text-xs font-bold text-slate-900">Notifications</span>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await apiFetch('/api/digital-marketing/notifications/mark-read', { method: 'POST' }).catch(() => null);
+                      setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+                    }}
+                    className="text-[11px] font-semibold text-indigo-600 hover:underline"
+                  >
+                    Mark all read
+                  </button>
+                </div>
+                <div className="max-h-64 overflow-y-auto space-y-2">
+                  {notifications.length === 0 ? (
+                    <div className="text-xs text-slate-400 py-4 text-center">No notifications yet.</div>
+                  ) : (
+                    notifications.map((n) => (
+                      <div key={n.id} className={`p-2 rounded-xl border text-xs ${n.read ? 'bg-slate-50 border-slate-100' : 'bg-indigo-50/60 border-indigo-100'}`}>
+                        <div className="font-semibold text-slate-900">{n.title}</div>
+                        <div className="text-slate-600 mt-0.5">{n.message}</div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
             <span className="px-3 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-700">
               Active Staff
             </span>
@@ -802,6 +851,59 @@ export const DigitalMarketingWorkspace: React.FC<{ user: any; onLogout?: () => v
                       {ad.screenshotUrl && (
                         <img src={ad.screenshotUrl} alt="Leads Screenshot" className="max-h-32 rounded-xl border" />
                       )}
+                      <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-xs text-slate-500">
+                          {(ad as any).sharedTo === 'sales_and_admin' ? (
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold">Shared: Sales + Admin</span>
+                          ) : (ad as any).sharedTo === 'admin_only' ? (
+                            <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 font-semibold">Shared: Admin Only</span>
+                          ) : (
+                            <span>Not shared yet</span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={sharingAdId === ad.id}
+                            onClick={async () => {
+                              setSharingAdId(ad.id);
+                              try {
+                                await apiFetch(`/api/digital-marketing/meta-ads/${ad.id}/share-leads`, {
+                                  method: 'POST',
+                                  body: JSON.stringify({ target: 'sales' }),
+                                });
+                                await load();
+                              } finally {
+                                setSharingAdId(null);
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 disabled:opacity-50"
+                          >
+                            <Share2 className="w-3 h-3" />
+                            Share to Sales (Auto-copy Admin)
+                          </button>
+                          <button
+                            type="button"
+                            disabled={sharingAdId === ad.id}
+                            onClick={async () => {
+                              setSharingAdId(ad.id);
+                              try {
+                                await apiFetch(`/api/digital-marketing/meta-ads/${ad.id}/share-leads`, {
+                                  method: 'POST',
+                                  body: JSON.stringify({ target: 'admin' }),
+                                });
+                                await load();
+                              } finally {
+                                setSharingAdId(null);
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50 disabled:opacity-50"
+                          >
+                            <Share2 className="w-3 h-3" />
+                            Share to Admin Only
+                          </button>
+                        </div>
+                      </div>
                     </div>
                   ))
                 )}

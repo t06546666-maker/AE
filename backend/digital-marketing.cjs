@@ -493,6 +493,88 @@ function registerDigitalMarketing(app, { auth, adminRole, database, supabase, bc
       res.status(500).json({ ok: false, error: err.message });
     }
   });
+
+  // 18. Meta Ads: Share Leads to Sales (auto-copy to Admin) or Admin Only
+  app.post('/api/digital-marketing/meta-ads/:id/share-leads', auth, async (req, res) => {
+    try {
+      const target = req.body?.target === 'admin' ? 'admin' : 'sales';
+      const sharedTo = target === 'sales' ? 'sales_and_admin' : 'admin_only';
+      const now = new Date().toISOString();
+      const db = await database();
+      const adRef = db.collection('dm_meta_ads').doc(req.params.id);
+      const adSnap = await adRef.get();
+      if (!adSnap.exists) {
+        return res.status(404).json({ ok: false, error: 'Meta Ad not found' });
+      }
+      const adData = adSnap.data();
+      await adRef.update({ sharedTo, sharedAt: now });
+
+      const notifCol = db.collection('dm_notifications');
+      const senderName = req.auth?.profile?.full_name || req.auth?.user?.email || 'Digital Marketer';
+      const leadsSummary = `${adData.leadsCount || 0} leads from "${adData.adName}"`;
+
+      if (target === 'sales') {
+        await Promise.all([
+          notifCol.doc().set({
+            audience: 'sales',
+            title: 'New Meta Ads Leads Shared',
+            message: `${senderName} shared ${leadsSummary} to Sales.`,
+            adId: req.params.id,
+            read: false,
+            createdAt: now,
+          }),
+          notifCol.doc().set({
+            audience: 'admin',
+            title: 'Leads Shared to Sales (Auto-copy)',
+            message: `${senderName} shared ${leadsSummary} to Sales (auto-copied to Admin).`,
+            adId: req.params.id,
+            read: false,
+            createdAt: now,
+          }),
+        ]);
+      } else {
+        await notifCol.doc().set({
+          audience: 'admin',
+          title: 'Meta Ads Leads (Admin Only)',
+          message: `${senderName} shared ${leadsSummary} to Admin only.`,
+          adId: req.params.id,
+          read: false,
+          createdAt: now,
+        });
+      }
+
+      res.json({ ok: true, sharedTo, sharedAt: now });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  // 19. Notifications: List recent notifications
+  app.get('/api/digital-marketing/notifications', auth, async (req, res) => {
+    try {
+      const db = await database();
+      const snap = await db.collection('dm_notifications').limit(50).get();
+      const notifications = snap.docs
+        .map((d) => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+        .slice(0, 30);
+      res.json({ ok: true, notifications });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  // 20. Notifications: Mark all as read
+  app.post('/api/digital-marketing/notifications/mark-read', auth, async (req, res) => {
+    try {
+      const db = await database();
+      const snap = await db.collection('dm_notifications').where('read', '==', false).limit(50).get();
+      await Promise.all(snap.docs.map((d) => d.ref.update({ read: true })));
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
 }
 
 module.exports = { registerDigitalMarketing };
