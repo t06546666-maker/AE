@@ -12,6 +12,38 @@ function registerDigitalMarketing(app, { auth, adminRole, database, supabase, bc
   const col = async () => (await database()).collection('poster_requests');
   const usersCol = async () => (await database()).collection('users');
 
+  const ensureSupabaseProfile = async (email, fullName, password, role) => {
+    if (!supabase) return;
+    try {
+      let userId = null;
+      if (password) {
+        const created = await supabase.auth.admin.createUser({ email, password, email_confirm: true });
+        if (!created.error && created.data?.user?.id) {
+          userId = created.data.user.id;
+        }
+      }
+      if (!userId) {
+        const listed = await supabase.auth.admin.listUsers({ page: 1, perPage: 1000 });
+        const found = (listed?.data?.users || []).find((u) => String(u.email || '').toLowerCase() === email);
+        if (found) {
+          userId = found.id;
+          if (password) {
+            await supabase.auth.admin.updateUserById(userId, { password, email_confirm: true }).catch(() => {});
+          }
+        }
+      }
+      if (userId) {
+        await supabase.from('profiles').upsert({
+          id: userId,
+          full_name: fullName,
+          role,
+          merchant_id: null,
+          must_change_password: false,
+        });
+      }
+    } catch {}
+  };
+
   // 1. List Digital Marketing & Sales staff
   app.get('/api/digital-marketing/staff', auth, async (req, res) => {
     try {
@@ -68,6 +100,7 @@ function registerDigitalMarketing(app, { auth, adminRole, database, supabase, bc
           updateData.password = bcrypt ? await bcrypt.hash(String(password), 10) : String(password);
         }
         await doc.ref.update(updateData);
+        await ensureSupabaseProfile(normalizedEmail, String(name).trim(), password ? String(password) : '', staffCategory);
         return res.status(200).json({
           ok: true,
           staff: {
