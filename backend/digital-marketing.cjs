@@ -555,6 +555,57 @@ function registerDigitalMarketing(app, { auth, adminRole, database, supabase, bc
         });
       }
 
+      // Send email to selected Sales person (if target === 'sales') and Admin (always)
+      try {
+        const smtpUser = process.env.TITAN_SMTP_USER || process.env.SMTP_USER;
+        const smtpPass = process.env.TITAN_SMTP_PASS || process.env.SMTP_PASS;
+        if (smtpUser && smtpPass) {
+          const nodemailer = require('nodemailer');
+          const host = process.env.TITAN_SMTP_HOST || 'smtpout.secureserver.net';
+          const port = Number(process.env.TITAN_SMTP_PORT || 465);
+          const transport = nodemailer.createTransport({
+            host,
+            port,
+            secure: port === 465,
+            auth: { user: smtpUser, pass: smtpPass },
+          });
+          const uCol = await usersCol();
+          const adminSnap = await uCol.where('role', '==', 'admin').limit(5).get().catch(() => ({ docs: [] }));
+          const adminEmails = adminSnap.docs.map((d) => d.data()?.email).filter(Boolean);
+          if (adminEmails.length === 0 && process.env.ADMIN_EMAIL) adminEmails.push(process.env.ADMIN_EMAIL);
+
+          let salesEmail = '';
+          if (target === 'sales' && salesUid) {
+            const sDoc = await uCol.doc(salesUid).get().catch(() => null);
+            salesEmail = sDoc?.exists ? sDoc.data()?.email || '' : '';
+          }
+
+          const toList = target === 'sales'
+            ? Array.from(new Set([salesEmail, ...adminEmails].filter(Boolean)))
+            : Array.from(new Set(adminEmails.filter(Boolean)));
+
+          if (toList.length > 0) {
+            const subject = target === 'sales'
+              ? `Meta Ads Leads Shared to ${salesName || 'Sales'}: ${adData.adName}`
+              : `Meta Ads Leads (Admin Only): ${adData.adName}`;
+            const textBody = [
+              `Shared by: ${senderName}`,
+              `Ad Name: ${adData.adName}`,
+              `Leads Count: ${adData.leadsCount || 0}`,
+              `Budget: ₹${adData.budget || 0}`,
+              adData.leadsText ? `\nLeads:\n${adData.leadsText}` : '',
+              adData.screenshotUrl ? `\nAttachment: ${adData.screenshotUrl}` : '',
+            ].filter(Boolean).join('\n');
+            transport.sendMail({
+              from: `Affiliate AE <${smtpUser}>`,
+              to: toList,
+              subject,
+              text: textBody,
+            }).catch(() => {});
+          }
+        }
+      } catch {}
+
       res.json({ ok: true, sharedTo, sharedAt: now, sharedSalesUid: salesUid, sharedSalesName: salesName });
     } catch (err) {
       res.status(500).json({ ok: false, error: err.message });
