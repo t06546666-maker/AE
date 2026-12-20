@@ -803,13 +803,19 @@ export const DigitalMarketingWorkspace: React.FC<{ user: any; onLogout?: () => v
                       if (!f) return;
                       setUploadingAdShot(true);
                       try {
+                        setUploadError('');
                         setAdScreenshotUrl(await uploadDigitalMarketingMedia(f));
+                      } catch (err: any) {
+                        setUploadError(err?.message || 'File upload failed');
                       } finally {
                         setUploadingAdShot(false);
                       }
                     }}
                   />
                 </label>
+                {uploadError && (
+                  <p className="mt-1 text-xs font-medium text-rose-600">{uploadError}</p>
+                )}
                 {adScreenshotUrl && (
                   /\.(png|jpe?g|gif|webp)(\?|$)/i.test(adScreenshotUrl) ? (
                     <img src={adScreenshotUrl} alt="Leads Attachment" className="mt-2 max-h-28 rounded-xl border" />

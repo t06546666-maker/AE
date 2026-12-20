@@ -433,8 +433,21 @@ function registerDigitalMarketing(app, { auth, adminRole, database, supabase, bc
         fileName = fn || '';
         buffer = Buffer.from(b64, 'base64');
       }
-      if (!detectedMime.startsWith('image/') && !detectedMime.startsWith('video/')) {
-        return res.status(400).json({ ok: false, error: 'Only image and video files are allowed' });
+      const extLower = (String(fileName || '').split('.').pop() || '').toLowerCase();
+      const docMimes = {
+        pdf: 'application/pdf',
+        csv: 'text/csv',
+        xls: 'application/vnd.ms-excel',
+        xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        doc: 'application/msword',
+        docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      };
+      if (detectedMime === 'application/octet-stream' && docMimes[extLower]) {
+        detectedMime = docMimes[extLower];
+      }
+      const allowedDocs = new Set(Object.values(docMimes));
+      if (!detectedMime.startsWith('image/') && !detectedMime.startsWith('video/') && !allowedDocs.has(detectedMime)) {
+        return res.status(400).json({ ok: false, error: 'Only image, video, PDF, CSV, Excel, and Word files are allowed' });
       }
       if (buffer.length > 20 * 1024 * 1024) {
         return res.status(413).json({ ok: false, error: 'File exceeds 20 MB limit' });

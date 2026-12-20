@@ -304,6 +304,25 @@ export const SalesPosterRequests: React.FC = () => {
                     </button>
                   </div>
                 )}
+                {ad.screenshotUrl && (
+                  <div className="space-y-1">
+                    {/\.(png|jpe?g|gif|webp|bmp|svg)(\?|#|$)/i.test(ad.screenshotUrl) || /^data:image\//i.test(ad.screenshotUrl) ? (
+                      <img src={ad.screenshotUrl} alt="Leads Attachment" className="max-h-32 rounded-xl border" />
+                    ) : null}
+                    <a
+                      href={ad.screenshotUrl}
+                      download={`${ad.adName.replace(/[^a-z0-9]/gi, '_')}_leads_file`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 text-xs font-semibold hover:bg-slate-200"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      {/\.(png|jpe?g|gif|webp|bmp|svg)(\?|#|$)/i.test(ad.screenshotUrl) || /^data:image\//i.test(ad.screenshotUrl)
+                        ? 'Download Screenshot'
+                        : 'View / Download Leads File'}
+                    </a>
+                  </div>
+                )}
               </div>
             ))
           )}
