@@ -137,14 +137,7 @@ function registerDigitalMarketing(app, { auth, adminRole, database, supabase, bc
         updatedAt: now,
       };
       await docRef.set(userDoc);
-      if (supabase?.auth?.admin) {
-        await supabase.auth.admin.createUser({
-          email: normalizedEmail,
-          password: String(password),
-          email_confirm: true,
-          user_metadata: { full_name: userDoc.name, role: staffCategory },
-        }).catch(() => {});
-      }
+      await ensureSupabaseProfile(normalizedEmail, userDoc.name, String(password), staffCategory);
       res.status(201).json({
         ok: true,
         staff: { id: docRef.id, name: userDoc.name, email: userDoc.email, phone: userDoc.phone, role: userDoc.role, category: staffCategory, active: true, createdAt: now },

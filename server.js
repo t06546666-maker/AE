@@ -1199,7 +1199,7 @@ async function sendWhatsAppTemplate({
   languageCode = WA_TEMPLATE_LANGUAGE,
   logId,
 }) {
-  if (WA_REGISTRATION_ONLY && !['registration', 'registration_password', 'merchant_credentials', 'milestone', 'announcement', 'puc_reminder', 'salon_confirmation'].includes(messageType)) {
+  if (WA_REGISTRATION_ONLY && !['registration', 'registration_password', 'merchant_credentials', 'milestone', 'announcement', 'puc_reminder', 'salon_confirmation', 'cleaning_ready'].includes(messageType)) {
     return { sent: false, skipped: true, error: 'WhatsApp is limited to registration messages' };
   }
   if (!WA_TOKEN || !WA_PHONE_ID) {
@@ -1220,7 +1220,7 @@ async function sendWhatsAppTemplate({
         offer_recipient_id: offerRecipientId,
         // Registration templates share the existing database onboarding type.
         // `registration_password` is a delivery label, not the Meta template name.
-        message_type: ['registration', 'registration_password'].includes(messageType) ? 'qr' : ['puc_reminder', 'salon_confirmation'].includes(messageType) ? 'order' : messageType,
+        message_type: ['registration', 'registration_password'].includes(messageType) ? 'qr' : ['puc_reminder', 'salon_confirmation', 'cleaning_ready'].includes(messageType) ? 'order' : messageType,
         template_name: templateName,
         recipient,
         status: 'queued',
@@ -3768,11 +3768,25 @@ app.post('/api/auth/login', async (req, res) => {
   const { data, error } = await supabaseAuth.auth.signInWithPassword({ email, password });
   if (error) return res.status(401).json({ success: false, error: 'Invalid email or password' });
 
-  const { data: profile, error: profileError } = await supabaseAdmin
+  let { data: profile, error: profileError } = await supabaseAdmin
     .from('profiles')
     .select('id, full_name, role, merchant_id, must_change_password, password_reset_at, password_changed_at')
     .eq('id', data.user.id)
     .single();
+  if ((profileError || !profile) && data.user?.user_metadata?.role === 'digital_marketing') {
+    const newProfile = {
+      id: data.user.id,
+      full_name: data.user.user_metadata?.full_name || data.user.email || 'Digital Marketer',
+      role: 'digital_marketing',
+      merchant_id: null,
+      must_change_password: false,
+    };
+    const upserted = await supabaseAdmin.from('profiles').upsert(newProfile, { onConflict: 'id' }).select('id, full_name, role, merchant_id, must_change_password, password_reset_at, password_changed_at').single();
+    if (!upserted.error && upserted.data) {
+      profile = upserted.data;
+      profileError = null;
+    }
+  }
   if (profileError || !profile) {
     return res.status(403).json({ success: false, error: 'Account profile is not configured' });
   }
@@ -6167,6 +6181,34 @@ async function executeCounterCheckout(args) {
   return {status,body};
 }
 const counterStaffAccess = require('./backend/counter-staff.cjs').registerCounterStaff(app, { database: checkoutBillDatabase, supabase: supabaseAdmin, auth: requireAuth, merchantRole: requireRole('merchant'), customerAuth: requireCustomerAuth, normalizePhone, subscriptionAccess: merchantBilling.authorize, signingSecret: () => process.env.COUNTER_STAFF_JWT_SECRET || process.env.CUSTOMER_JWT_SECRET, discount: redemptionDiscount, points: calculateFixedPurchasePoints, pushCustomer: pushToCustomer, merchantPush: pushToMerchant, sendPush: sendPushNotification, background: scheduleBackground, checkout: executeCounterCheckout });
+require('./backend/cleaning-orders.cjs').registerCleaningOrders(app, {
+  auth: requireAuth, merchantRole: requireRole('merchant'), adminRole: requireRole('admin'), customerAuth: requireCustomerAuth,
+  ...counterStaffAccess, database: checkoutBillDatabase, supabase: supabaseAdmin,
+  subscriptionAccess: merchantBilling.authorize, billingStatus: merchantBilling.status,
+  ensureCustomer: require('./backend/customer-identity.cjs').createCustomerIdentity({ supabase: supabaseAdmin, normalizePhone, hashPassword }),
+  getSaleRate: getMerchantEarnRateWithCap,
+  postSale: async (order, requestKey) => {
+    const rate = order.saleRate;
+    const result = await processPurchase({ p_customer_code: order.customerCode, p_merchant_id: order.merchantId, p_amount: order.totalPaise / 100,
+      p_points_per_100: rate, p_source: 'manual', p_location: 'Cleaning order ' + order.reference }, requestKey, null, true);
+    if (result.error || !result.data?.[0]) throw Error(result.error?.message || 'AE transaction could not be confirmed.');
+    return result.data[0];
+  },
+  pushCustomer: pushToCustomer,
+  sendWhatsApp: process.env.WA_CLEANING_READY_TEMPLATE ? order => sendWhatsAppTemplate({ customerId: order.customerId, merchantId: order.merchantId,
+    recipient: order.customerPhone.replace(/\D/g, ''), messageType: 'cleaning_ready',
+    templateName: process.env.WA_CLEANING_READY_TEMPLATE, languageCode: process.env.WA_CLEANING_READY_LANGUAGE || 'en',
+    components: [{ type: 'body', parameters: [order.customerName, order.reference, order.merchantName, (order.balancePaise / 100).toFixed(2)].map(value => ({ type: 'text', text: String(value).replace(/[\r\n\t]+/g, ' ').slice(0, 150) })) }] }) : null,
+  schedulerAuth: async (req, res, next) => {
+    try {
+      const audience = 'https://www.affiliateae.co.in/api/internal/cleaning-reminders';
+      const ticket = await new (require('google-auth-library').OAuth2Client)().verifyIdToken({ idToken: String(req.headers.authorization || '').replace(/^Bearer /, ''), audience });
+      const identity = ticket.getPayload();
+      if (!identity?.email_verified || identity.email !== '51093633292-compute@developer.gserviceaccount.com') return res.status(403).json({ error: 'Untrusted scheduler.' });
+      next();
+    } catch { res.status(401).json({ error: 'Scheduler authentication required.' }); }
+  },
+});
 require('./backend/manual-coupons.cjs').registerManualCoupons(app, { auth: requireAuth, adminRole: requireRole('admin'), merchantRole: requireRole('merchant'), customerAuth: requireCustomerAuth, database: checkoutBillDatabase, supabase: supabaseAdmin, pushCustomer: pushToCustomer, notifyCheckout: counterStaffAccess.notifyCheckout, subscriptionAccess: merchantBilling.authorize, checkout: executeCounterCheckout, points: calculateFixedPurchasePoints });
 require('./backend/counter-customers.cjs').registerCounterCustomers(app, { ...counterStaffAccess, database: checkoutBillDatabase, onboard: async value => { const db = await checkoutBillDatabase(), doc = await db.collection('ae_counter_settings').doc(value.merchantId).get(); const rate = doc.exists ? Number(doc.data().pointsPer100) : 10; let status = 200, body; await onboardShopCustomer({ auth: { profile: { role: 'merchant', merchant_id: value.merchantId } }, body: { name: value.name, phone: value.phone, amount: value.amount, rewardPercentage: rate, location: 'Counter Staff: ' + value.staffName }, get: name => name.toLowerCase() === 'idempotency-key' ? value.requestKey : undefined }, { status(code) { status = code; return this; }, json(data) { body = data; return this; } }); return { status, body }; } });
 
