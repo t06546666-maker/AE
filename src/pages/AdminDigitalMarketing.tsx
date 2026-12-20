@@ -9,6 +9,7 @@ interface StaffMember {
   name: string;
   email: string;
   phone: string;
+  role?: string;
   category?: 'digital_marketing' | 'sales';
   active: boolean;
 }
@@ -104,6 +105,14 @@ export const AdminDigitalMarketing: React.FC = () => {
   const [reviewItem, setReviewItem] = useState<PosterRequest | null>(null);
   const [feedback, setFeedback] = useState('');
   const [reviewing, setReviewing] = useState(false);
+
+  // Cleanup / Delete Modals
+  const [confirmDeleteStaff, setConfirmDeleteStaff] = useState<StaffMember | null>(null);
+  const [deletingStaff, setDeletingStaff] = useState(false);
+  const [showResetModal, setShowResetModal] = useState(false);
+  const [resetConfirmText, setResetConfirmText] = useState('');
+  const [resettingAll, setResettingAll] = useState(false);
+  const [adminError, setAdminError] = useState('');
 
   const load = async () => {
     setLoading(true);
@@ -229,14 +238,34 @@ export const AdminDigitalMarketing: React.FC = () => {
           <h1 className="text-2xl font-bold text-slate-900">Admin — Digital Marketing Management</h1>
           <p className="text-sm text-slate-500">Add Digital Marketing staff, assign poster projects, and review final creatives.</p>
         </div>
-        <button
-          onClick={() => setShowAddStaff(true)}
-          className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700 flex items-center gap-2"
-        >
-          <UserPlus className="w-4 h-4" />
-          Add Digital Marketing Staff
-        </button>
+        <div className="flex items-center gap-2 flex-wrap">
+          <button
+            type="button"
+            onClick={() => {
+              setAdminError('');
+              setResetConfirmText('');
+              setShowResetModal(true);
+            }}
+            className="px-3.5 py-2 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 text-sm font-semibold hover:bg-rose-100 flex items-center gap-1.5"
+          >
+            <Trash2 className="w-4 h-4" />
+            Reset All Data
+          </button>
+          <button
+            onClick={() => setShowAddStaff(true)}
+            className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700 flex items-center gap-2"
+          >
+            <UserPlus className="w-4 h-4" />
+            Add Digital Marketing Staff
+          </button>
+        </div>
       </div>
+
+      {adminError && (
+        <div className="rounded-2xl bg-rose-50 border border-rose-200 px-4 py-3 text-sm text-rose-700 font-medium">
+          {adminError}
+        </div>
+      )}
 
       {/* Notification Banner when Digital Marketer uploads */}
       {reviewQueue.length > 0 && (
@@ -261,8 +290,16 @@ export const AdminDigitalMarketing: React.FC = () => {
           <button
             type="button"
             onClick={() => {
-              if (staff[0]) {
-                setSelectedStaff(staff[0]);
+              const firstAd = metaAds[0];
+              const owner = firstAd
+                ? staff.find((s) =>
+                    s.id === firstAd.createdByUid ||
+                    (firstAd.createdByEmail && s.email.toLowerCase() === firstAd.createdByEmail.toLowerCase()) ||
+                    (firstAd.createdByName && s.name.toLowerCase() === firstAd.createdByName.toLowerCase())
+                  )
+                : null;
+              if (owner || staff[0]) {
+                setSelectedStaff(owner || staff[0]);
                 setProfileTab('meta_ads');
               }
             }}
@@ -498,6 +535,20 @@ export const AdminDigitalMarketing: React.FC = () => {
                     {s.category === 'sales' ? 'Field Manager' : 'Digital Marketing'}
                   </span>
                   <span className="text-xs font-semibold text-indigo-600">View Profile →</span>
+                  {s.role !== 'field_manager' && s.role !== 'sales' && s.role !== 'admin' && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setAdminError('');
+                        setConfirmDeleteStaff(s);
+                      }}
+                      className="p-1.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100"
+                      title={`Remove ${s.name}`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
               </div>
             ))
@@ -690,6 +741,18 @@ export const AdminDigitalMarketing: React.FC = () => {
                           <span className="px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-semibold">
                             Budget: ₹{ad.budget}
                           </span>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await apiFetch(`/api/digital-marketing/meta-ads/${ad.id}`, { method: 'DELETE' });
+                              await load();
+                            }}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-600 font-semibold hover:bg-rose-100"
+                            title="Delete Meta Ad"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            Delete
+                          </button>
                         </div>
                       </div>
                       {ad.postUrl && (
@@ -767,16 +830,29 @@ export const AdminDigitalMarketing: React.FC = () => {
                         <div className="font-semibold text-slate-900">{a.date}</div>
                         <div className="text-xs text-slate-500">{a.name}</div>
                       </div>
-                      <div className="text-right text-xs space-y-0.5">
-                        <div className="text-emerald-700 font-semibold">
-                          Start Time (Punch In): {a.punchInAt ? new Date(a.punchInAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true }) : '—'}
+                      <div className="flex items-center gap-3">
+                        <div className="text-right text-xs space-y-0.5">
+                          <div className="text-emerald-700 font-semibold">
+                            Start Time (Punch In): {a.punchInAt ? new Date(a.punchInAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true }) : '—'}
+                          </div>
+                          <div className="text-rose-700 font-semibold">
+                            Ending Time (Punch Out): {a.punchOutAt ? new Date(a.punchOutAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true }) : '—'}
+                          </div>
+                          <div className="text-indigo-700 font-bold">
+                            Worked: {formatWorked(a.punchInAt, a.punchOutAt)}
+                          </div>
                         </div>
-                        <div className="text-rose-700 font-semibold">
-                          Ending Time (Punch Out): {a.punchOutAt ? new Date(a.punchOutAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true }) : '—'}
-                        </div>
-                        <div className="text-indigo-700 font-bold">
-                          Worked: {formatWorked(a.punchInAt, a.punchOutAt)}
-                        </div>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await apiFetch(`/api/digital-marketing/attendance/${a.id}`, { method: 'DELETE' });
+                            await load();
+                          }}
+                          className="p-1.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100"
+                          title="Delete Attendance Log"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
                       </div>
                     </div>
                   ))
@@ -903,6 +979,104 @@ export const AdminDigitalMarketing: React.FC = () => {
               >
                 <CheckCircle2 className="w-4 h-4" />
                 Approve Poster
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirm Delete Staff Modal */}
+      {confirmDeleteStaff && (
+        <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-2xl w-full max-w-md p-6 space-y-4">
+            <h2 className="text-lg font-bold text-slate-900">Remove Staff Account</h2>
+            <p className="text-sm text-slate-600">
+              Permanently remove <strong>{confirmDeleteStaff.name}</strong> ({confirmDeleteStaff.email}) from Digital Marketing and Supabase Auth?
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={deletingStaff}
+                onClick={() => setConfirmDeleteStaff(null)}
+                className="px-4 py-2 rounded-xl border border-slate-200 text-sm font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deletingStaff}
+                onClick={async () => {
+                  setDeletingStaff(true);
+                  setAdminError('');
+                  try {
+                    await apiFetch(`/api/digital-marketing/staff/${confirmDeleteStaff.id}`, { method: 'DELETE' });
+                    if (selectedStaff?.id === confirmDeleteStaff.id) setSelectedStaff(null);
+                    setConfirmDeleteStaff(null);
+                    await load();
+                  } catch (err: any) {
+                    setAdminError(err?.message || 'Failed to remove staff account');
+                    setConfirmDeleteStaff(null);
+                  } finally {
+                    setDeletingStaff(false);
+                  }
+                }}
+                className="px-4 py-2 rounded-xl bg-rose-600 text-white text-sm font-semibold hover:bg-rose-700 disabled:opacity-50"
+              >
+                {deletingStaff ? 'Removing...' : 'Remove Permanently'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirm Reset All DM Data Modal */}
+      {showResetModal && (
+        <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-2xl w-full max-w-md p-6 space-y-4">
+            <h2 className="text-lg font-bold text-rose-700">Reset All Digital Marketing Data</h2>
+            <p className="text-sm text-slate-600">
+              This will permanently delete all poster requests, Meta Ads &amp; leads, attendance logs, notifications, and uploaded Digital Marketing files. Type <strong>RESET</strong> to confirm.
+            </p>
+            <input
+              value={resetConfirmText}
+              onChange={(e) => setResetConfirmText(e.target.value)}
+              placeholder="Type RESET"
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={resettingAll}
+                onClick={() => setShowResetModal(false)}
+                className="px-4 py-2 rounded-xl border border-slate-200 text-sm font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={resettingAll || resetConfirmText.trim().toUpperCase() !== 'RESET'}
+                onClick={async () => {
+                  setResettingAll(true);
+                  setAdminError('');
+                  try {
+                    await apiFetch('/api/digital-marketing/admin/clear-all', {
+                      method: 'POST',
+                      body: JSON.stringify({ confirm: 'CLEAR_DM_DATA' }),
+                    });
+                    setShowResetModal(false);
+                    setResetConfirmText('');
+                    setSelectedStaff(null);
+                    await load();
+                  } catch (err: any) {
+                    setAdminError(err?.message || 'Failed to clear Digital Marketing data');
+                    setShowResetModal(false);
+                  } finally {
+                    setResettingAll(false);
+                  }
+                }}
+                className="px-4 py-2 rounded-xl bg-rose-600 text-white text-sm font-semibold hover:bg-rose-700 disabled:opacity-50"
+              >
+                {resettingAll ? 'Clearing...' : 'Confirm Clear All'}
               </button>
             </div>
           </div>

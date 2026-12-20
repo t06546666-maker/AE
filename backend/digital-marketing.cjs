@@ -798,6 +798,99 @@ function registerDigitalMarketing(app, { auth, adminRole, database, supabase, bc
       res.status(500).json({ ok: false, error: err.message });
     }
   });
+
+  // 21. Admin: Remove a Digital Marketing staff member (Firestore + Supabase Auth/profile)
+  app.delete('/api/digital-marketing/staff/:id', ...admin, async (req, res) => {
+    try {
+      const ref = (await usersCol()).doc(req.params.id);
+      const snap = await ref.get();
+      if (!snap.exists) {
+        return res.status(404).json({ ok: false, error: 'Staff member not found' });
+      }
+      const u = snap.data() || {};
+      if (u.role === 'admin') {
+        return res.status(403).json({ ok: false, error: 'Cannot delete an admin account' });
+      }
+      if (u.role === 'field_manager' || u.role === 'sales') {
+        return res.status(403).json({ ok: false, error: 'Manage Field Managers from the Field Managers page' });
+      }
+      const email = String(u.email || '').trim().toLowerCase();
+      await ref.delete();
+      if (supabase && email) {
+        try {
+          const listed = await supabase.auth.admin.listUsers({ page: 1, perPage: 1000 });
+          const found = (listed?.data?.users || []).find((x) => String(x.email || '').toLowerCase() === email);
+          if (found) {
+            try { await supabase.from('expense_members').delete().eq('profile_id', found.id); } catch {}
+            try { await supabase.from('profiles').delete().eq('id', found.id); } catch {}
+            try { await supabase.auth.admin.deleteUser(found.id); } catch {}
+          }
+        } catch (e) {
+          console.error('[DM] Supabase staff delete error:', e?.message || e);
+        }
+      }
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  // 22. Admin: Delete a single attendance log
+  app.delete('/api/digital-marketing/attendance/:id', ...admin, async (req, res) => {
+    try {
+      await (await database()).collection('dm_attendance').doc(req.params.id).delete();
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  // 23. Admin: Clear all Digital Marketing data (requests, Meta Ads, attendance, notifications, storage files)
+  app.post('/api/digital-marketing/admin/clear-all', ...admin, async (req, res) => {
+    try {
+      if (req.body?.confirm !== 'CLEAR_DM_DATA') {
+        return res.status(400).json({ ok: false, error: 'Confirmation required' });
+      }
+      const db = await database();
+      const counts = {};
+      for (const name of ['poster_requests', 'dm_meta_ads', 'dm_attendance', 'dm_notifications']) {
+        let deleted = 0;
+        while (true) {
+          const snap = await db.collection(name).limit(200).get();
+          if (snap.empty) break;
+          await Promise.all(snap.docs.map((d) => d.ref.delete()));
+          deleted += snap.size;
+          if (snap.size < 200) break;
+        }
+        counts[name] = deleted;
+      }
+      let storageDeleted = 0;
+      if (supabase?.storage) {
+        try {
+          const bucket = 'digital-marketing';
+          const paths = [];
+          const { data: top } = await supabase.storage.from(bucket).list('', { limit: 1000 });
+          for (const item of (top || [])) {
+            if (!item.id) {
+              const { data: nested } = await supabase.storage.from(bucket).list(item.name, { limit: 1000 });
+              for (const f of (nested || [])) paths.push(`${item.name}/${f.name}`);
+            } else {
+              paths.push(item.name);
+            }
+          }
+          if (paths.length > 0) {
+            const { data: rm } = await supabase.storage.from(bucket).remove(paths);
+            storageDeleted = rm?.length || 0;
+          }
+        } catch (e) {
+          console.error('[DM] storage clear error:', e?.message || e);
+        }
+      }
+      res.json({ ok: true, counts, storageDeleted });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
 }
 
 module.exports = { registerDigitalMarketing };
