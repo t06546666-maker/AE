@@ -24,7 +24,7 @@ function registerExpenses(app,{db,auth,requireAuth,requireRole,notifyProfile,not
   const result=await db.from('expense_members').select('*').eq('profile_id',profile.id).maybeSingle();if(result.error)throw result.error;return result.data;
  }
  const guard=kind=>[requireAuth,wrap(async(req,res)=>{
-  const profile=req.auth.profile;const allowed=kind==='accounts'?profile.role==='account_head':['staff','field_manager'].includes(profile.role);
+  const profile=req.auth.profile;const allowed=kind==='accounts'?profile.role==='account_head':['staff','field_manager','digital_marketing'].includes(profile.role);
   if(!allowed)fail(kind==='accounts'?'Account Head access required.':'Employee access required.',403);
   const membership=await member(profile);if(!membership?.active)fail('Expense account is not active.',403);req.expenseMember=membership;res.locals.expenseAllowed=true;
  })];
@@ -57,7 +57,7 @@ function registerExpenses(app,{db,auth,requireAuth,requireRole,notifyProfile,not
   const signed=await auth.auth.signInWithPassword({email,password});if(signed.error)fail('Invalid email or password.',401);
   const profile=result(await db.from('profiles').select('*').eq('id',signed.data.user.id).single());
   const accounts=req.body.portal==='accounts';
-  if(accounts?profile.role!=='account_head':!['staff','field_manager'].includes(profile.role))fail('This account cannot access the selected portal.',403);
+  if(accounts?profile.role!=='account_head':!['staff','field_manager','digital_marketing'].includes(profile.role))fail('This account cannot access the selected portal.',403);
   const membership=await member(profile);if(!membership?.active||(!accounts&&membership.department!==req.body.department))fail('Use your assigned department and active staff account.',403);
   res.json({user:{id:profile.id,full_name:profile.full_name,role:profile.role,merchant_id:null,email:signed.data.user.email,must_change_password:profile.must_change_password},accessToken:signed.data.session.access_token,refreshToken:signed.data.session.refresh_token});
  }));
@@ -123,7 +123,7 @@ function registerExpenses(app,{db,auth,requireAuth,requireRole,notifyProfile,not
  app.get('/api/admin/expense-staff/:id',...admin,wrap(async(req,res)=>{
   if(!uuid(req.params.id))fail('Invalid employee.');
   const profile=result(await db.from('profiles').select('id,role').eq('id',req.params.id).maybeSingle());
-  if(!profile||!['staff','field_manager','account_head'].includes(profile.role))fail('Employee not found.',404);
+  if(!profile||!['staff','field_manager','digital_marketing','account_head'].includes(profile.role))fail('Employee not found.',404);
   const response=await db.auth.admin.getUserById(profile.id);if(response.error)throw response.error;
   res.setHeader('Cache-Control','no-store');res.json({email:response.data.user?.email||''});
  }));
@@ -145,7 +145,7 @@ function registerExpenses(app,{db,auth,requireAuth,requireRole,notifyProfile,not
   const password=req.body.password;
   if(!uuid(req.params.id)||!validNewPassword(password))fail(PASSWORD_HELP);
   const profile=result(await db.from('profiles').select('role').eq('id',req.params.id).maybeSingle());
-  if(!profile||!['staff','field_manager','account_head'].includes(profile.role))fail('Employee not found.',404);
+  if(!profile||!['staff','field_manager','digital_marketing','account_head'].includes(profile.role))fail('Employee not found.',404);
   // Set the password gate first: a failed auth update must not leave an ungated temporary credential.
   result(await db.from('profiles').update({must_change_password:true}).eq('id',req.params.id));
   const changed=await db.auth.admin.updateUserById(req.params.id,{password});if(changed.error)fail('Password reset failed. Retry or contact support.',503);

@@ -34,7 +34,7 @@ export function Expenses({user,onLogin,onLogout,accounts=false}:{user:UserProfil
  const [payment,setPayment]=useState({payment_method:'Cash',payment_date:today(),payment_reference:'',payment_note:''});
  const [receiptUrl,setReceiptUrl]=useState('');const requestKeys=useRef(new Map<string,string>());const detailRef=useRef<HTMLElement>(null);
  useEffect(()=>{if(selected||newId)detailRef.current?.scrollIntoView({block:'start',behavior:'smooth'})},[selected,newId]);
- const allowed=!!user&&(accounts?user.role==='account_head':['staff','field_manager'].includes(user.role));const base=accounts?'/api/accounts':'/api/expenses';
+ const allowed=!!user&&(accounts?user.role==='account_head':['staff','field_manager','digital_marketing'].includes(user.role));const base=accounts?'/api/accounts':'/api/expenses';
  const me=useQuery({queryKey:['expense-me',base,user?.id],enabled:allowed,queryFn:()=>apiFetch<{department:string}>(base+'/me')});
  const filters=new URLSearchParams({...(accounts?{bucket:accountsTab}:{}),status,department:filterDepartment,employee,from,to,page:String(page)});
  const list=useQuery({queryKey:['expense-list',base,user?.id,filters.toString()],enabled:allowed&&me.isSuccess,queryFn:()=>apiFetch<{claims:Claim[];total:number;summary:Record<string,{count:number;amount_paise:string}>}>(base+'/claims?'+filters)});
