@@ -25,6 +25,7 @@ interface PosterRequest {
   createdByName: string;
   assignedToUid?: string;
   assignedToName?: string;
+  assignedToEmail?: string;
   finalPosterUrl?: string;
   caption?: string;
   marketerNotes?: string;
@@ -37,6 +38,7 @@ interface AttendanceLog {
   id: string;
   uid: string;
   name: string;
+  email?: string;
   date: string;
   punchInAt?: string | null;
   punchOutAt?: string | null;
@@ -51,6 +53,7 @@ interface MetaAd {
   leadsText?: string;
   screenshotUrl?: string;
   createdByUid?: string;
+  createdByEmail?: string;
   createdByName?: string;
   createdAt: string;
 }
@@ -503,7 +506,25 @@ export const AdminDigitalMarketing: React.FC = () => {
       )}
 
       {/* Full Staff Profile View (Work & Posters, Meta Ads & Leads, Attendance Log) */}
-      {selectedStaff && (
+      {selectedStaff && (() => {
+        const selEmail = String(selectedStaff.email || '').trim().toLowerCase();
+        const selName = String(selectedStaff.name || '').trim().toLowerCase();
+        const staffRequests = requests.filter((r) =>
+          r.assignedToUid === selectedStaff.id ||
+          (selEmail && String(r.assignedToEmail || '').trim().toLowerCase() === selEmail) ||
+          (selName && String(r.assignedToName || '').trim().toLowerCase() === selName)
+        );
+        const staffMetaAds = metaAds.filter((a) =>
+          a.createdByUid === selectedStaff.id ||
+          (selEmail && (String(a.createdByEmail || '').trim().toLowerCase() === selEmail || String(a.createdByName || '').trim().toLowerCase() === selEmail)) ||
+          (selName && String(a.createdByName || '').trim().toLowerCase() === selName)
+        );
+        const staffAttendance = attendanceLogs.filter((a) =>
+          a.uid === selectedStaff.id ||
+          (selEmail && (String(a.email || '').trim().toLowerCase() === selEmail || String(a.name || '').trim().toLowerCase() === selEmail)) ||
+          (selName && String(a.name || '').trim().toLowerCase() === selName)
+        );
+        return (
         <div className="fixed inset-0 bg-slate-50 z-50 overflow-y-auto">
           <div className="bg-white border-b border-slate-200 px-6 py-3 flex items-center justify-between sticky top-0 z-10">
             <div>
@@ -531,12 +552,12 @@ export const AdminDigitalMarketing: React.FC = () => {
               >
                 <div className="text-xs font-semibold text-slate-500 uppercase">Attendance (Latest)</div>
                 <div className="text-lg font-bold text-slate-900 mt-1">
-                  {attendanceLogs[0]?.punchInAt
-                    ? `In: ${new Date(attendanceLogs[0].punchInAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true })}`
+                  {staffAttendance[0]?.punchInAt
+                    ? `In: ${new Date(staffAttendance[0].punchInAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true })}`
                     : 'Not Punched In'}
                 </div>
                 <div className="text-xs text-slate-500 mt-1">
-                  Worked: {formatWorked(attendanceLogs[0]?.punchInAt, attendanceLogs[0]?.punchOutAt)} • {attendanceLogs.length} logs
+                  Worked: {formatWorked(staffAttendance[0]?.punchInAt, staffAttendance[0]?.punchOutAt)} • {staffAttendance.length} logs
                 </div>
               </button>
               <button
@@ -546,10 +567,10 @@ export const AdminDigitalMarketing: React.FC = () => {
               >
                 <div className="text-xs font-semibold text-slate-500 uppercase">Meta Ads &amp; Leads</div>
                 <div className="text-lg font-bold text-emerald-700 mt-1">
-                  {metaAds.reduce((sum, a) => sum + (Number(a.leadsCount) || 0), 0)} Leads
+                  {staffMetaAds.reduce((sum, a) => sum + (Number(a.leadsCount) || 0), 0)} Leads
                 </div>
                 <div className="text-xs text-slate-500 mt-1">
-                  {metaAds.length} Ads • ₹{metaAds.reduce((sum, a) => sum + (Number(a.budget) || 0), 0)} Spend
+                  {staffMetaAds.length} Ads • ₹{staffMetaAds.reduce((sum, a) => sum + (Number(a.budget) || 0), 0)} Spend
                 </div>
               </button>
               <button
@@ -559,10 +580,10 @@ export const AdminDigitalMarketing: React.FC = () => {
               >
                 <div className="text-xs font-semibold text-slate-500 uppercase">Works &amp; Posters</div>
                 <div className="text-lg font-bold text-indigo-700 mt-1">
-                  {requests.filter((r) => r.status === 'approved' || r.status === 'admin_review').length} Done / {requests.filter((r) => r.status !== 'approved' && r.status !== 'admin_review').length} Pending
+                  {staffRequests.filter((r) => r.status === 'approved' || r.status === 'admin_review').length} Done / {staffRequests.filter((r) => r.status !== 'approved' && r.status !== 'admin_review').length} Pending
                 </div>
                 <div className="text-xs text-slate-500 mt-1">
-                  {requests.length} total requests
+                  {staffRequests.length} total requests
                 </div>
               </button>
             </div>
@@ -576,7 +597,7 @@ export const AdminDigitalMarketing: React.FC = () => {
                   profileTab === 'works' ? 'bg-indigo-600 text-white' : 'bg-white text-slate-600 border border-slate-200'
                 }`}
               >
-                Work &amp; Posters ({requests.length})
+                Work &amp; Posters ({staffRequests.length})
               </button>
               <button
                 type="button"
@@ -585,7 +606,7 @@ export const AdminDigitalMarketing: React.FC = () => {
                   profileTab === 'meta_ads' ? 'bg-indigo-600 text-white' : 'bg-white text-slate-600 border border-slate-200'
                 }`}
               >
-                Meta Ads &amp; Leads ({metaAds.length})
+                Meta Ads &amp; Leads ({staffMetaAds.length})
               </button>
               <button
                 type="button"
@@ -594,17 +615,17 @@ export const AdminDigitalMarketing: React.FC = () => {
                   profileTab === 'attendance' ? 'bg-indigo-600 text-white' : 'bg-white text-slate-600 border border-slate-200'
                 }`}
               >
-                Attendance Log ({attendanceLogs.length})
+                Attendance Log ({staffAttendance.length})
               </button>
             </div>
 
             {/* Tab 1: Work & Posters (Admin/Developer + Sales) */}
             {profileTab === 'works' && (
               <div className="bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100">
-                {requests.length === 0 ? (
+                {staffRequests.length === 0 ? (
                   <div className="p-8 text-center text-sm text-slate-400">No work or poster requests yet.</div>
                 ) : (
-                  requests.map((r) => (
+                  staffRequests.map((r) => (
                     <div key={r.id} className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
                       <div className="space-y-1">
                         <div className="flex items-center gap-2 flex-wrap">
@@ -655,10 +676,10 @@ export const AdminDigitalMarketing: React.FC = () => {
             {/* Tab 2: Meta Ads & Leads */}
             {profileTab === 'meta_ads' && (
               <div className="bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100">
-                {metaAds.length === 0 ? (
+                {staffMetaAds.length === 0 ? (
                   <div className="p-8 text-center text-sm text-slate-400">No Meta Ads logged yet.</div>
                 ) : (
-                  metaAds.map((ad) => (
+                  staffMetaAds.map((ad) => (
                     <div key={ad.id} className="p-5 space-y-2">
                       <div className="flex items-center justify-between gap-2 flex-wrap">
                         <div className="font-bold text-slate-900 text-sm">{ad.adName}</div>
@@ -737,10 +758,10 @@ export const AdminDigitalMarketing: React.FC = () => {
             {/* Tab 3: Attendance Log */}
             {profileTab === 'attendance' && (
               <div className="bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100">
-                {attendanceLogs.length === 0 ? (
+                {staffAttendance.length === 0 ? (
                   <div className="p-8 text-center text-sm text-slate-400">No attendance logs yet.</div>
                 ) : (
-                  attendanceLogs.map((a) => (
+                  staffAttendance.map((a) => (
                     <div key={a.id} className="p-4 flex items-center justify-between text-sm">
                       <div>
                         <div className="font-semibold text-slate-900">{a.date}</div>
@@ -764,7 +785,8 @@ export const AdminDigitalMarketing: React.FC = () => {
             )}
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* Add Staff Modal */}
       {showAddStaff && (

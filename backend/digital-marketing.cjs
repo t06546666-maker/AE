@@ -156,6 +156,36 @@ function registerDigitalMarketing(app, { auth, adminRole, database, supabase, bc
     }
   });
 
+  // Resolve both Supabase Auth id and Firestore users doc id/name/email for accurate per-marketer filtering.
+  const resolveIdentity = async (req) => {
+    const uid = req.auth?.user?.id || req.auth?.profile?.id || req.user?.id || req.user?.uid || '';
+    const email = String(req.auth?.user?.email || req.user?.email || '').trim().toLowerCase();
+    const profileName = String(req.auth?.profile?.full_name || req.user?.name || '').trim().toLowerCase();
+    let fsId = '';
+    let fsName = '';
+    if (email) {
+      try {
+        const snap = await (await usersCol()).where('email', '==', email).limit(1).get();
+        if (!snap.empty) {
+          fsId = snap.docs[0].id;
+          fsName = String(snap.docs[0].data()?.name || '').trim().toLowerCase();
+        }
+      } catch {}
+    }
+    const names = Array.from(new Set([profileName, fsName].filter(Boolean)));
+    return { uid, email, fsId, names };
+  };
+
+  const matchesMarketer = (ident, targetUid, targetEmail, targetName) => {
+    const tUid = String(targetUid || '').trim();
+    const tEmail = String(targetEmail || '').trim().toLowerCase();
+    const tName = String(targetName || '').trim().toLowerCase();
+    if (tUid && (tUid === ident.uid || (ident.fsId && tUid === ident.fsId))) return true;
+    if (tEmail && ident.email && tEmail === ident.email) return true;
+    if (tName && (ident.names.includes(tName) || (ident.email && tName === ident.email))) return true;
+    return false;
+  };
+
   // 3. List poster requests (role-aware)
   app.get('/api/digital-marketing/requests', auth, async (req, res) => {
     try {
@@ -163,10 +193,14 @@ function registerDigitalMarketing(app, { auth, adminRole, database, supabase, bc
       let items = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
       const role = req.auth?.profile?.role || req.user?.role;
       const uid = req.auth?.user?.id || req.auth?.profile?.id || req.user?.id || req.user?.uid || '';
-      const dept = String(req.auth?.profile?.department || '').toLowerCase();
 
       if (role === 'digital_marketing' || role === 'staff') {
-        items = items.filter((r) => !r.assignedToUid || r.assignedToUid === uid || r.source === 'merchant' || r.source === 'admin' || r.source === 'sales');
+        const ident = await resolveIdentity(req);
+        items = items.filter((r) => {
+          const isUnassigned = !String(r.assignedToUid || '').trim() && !String(r.assignedToName || '').trim();
+          if (isUnassigned) return true;
+          return matchesMarketer(ident, r.assignedToUid, r.assignedToEmail, r.assignedToName);
+        });
       } else if (role === 'merchant') {
         items = items.filter((r) => r.createdByUid === uid || r.status === 'approved');
       } else if (role !== 'admin') {
@@ -192,6 +226,13 @@ function registerDigitalMarketing(app, { auth, adminRole, database, supabase, bc
       const uid = req.auth?.user?.id || req.auth?.profile?.id || req.user?.id || req.user?.uid || '';
       const creatorName = req.auth?.profile?.full_name || req.auth?.user?.email || req.user?.name || req.user?.email || 'Team Member';
       const source = role === 'admin' ? 'admin' : role === 'merchant' ? 'merchant' : 'sales';
+      let assignedToEmail = '';
+      if (assignedToUid) {
+        try {
+          const assignedDoc = await (await usersCol()).doc(String(assignedToUid)).get();
+          if (assignedDoc.exists) assignedToEmail = String(assignedDoc.data()?.email || '').trim().toLowerCase();
+        } catch {}
+      }
       const doc = {
         id,
         title: String(title).trim(),
@@ -206,6 +247,7 @@ function registerDigitalMarketing(app, { auth, adminRole, database, supabase, bc
         createdByRole: role,
         assignedToUid: assignedToUid || '',
         assignedToName: assignedToName || '',
+        assignedToEmail,
         finalPosterUrl: '',
         caption: '',
         marketerNotes: '',
@@ -230,10 +272,16 @@ function registerDigitalMarketing(app, { auth, adminRole, database, supabase, bc
       if (!assignedToUid) {
         return res.status(400).json({ ok: false, error: 'assignedToUid is required' });
       }
+      let assignedToEmail = '';
+      try {
+        const assignedDoc = await (await usersCol()).doc(String(assignedToUid)).get();
+        if (assignedDoc.exists) assignedToEmail = String(assignedDoc.data()?.email || '').trim().toLowerCase();
+      } catch {}
       const now = new Date().toISOString();
       await (await col()).doc(req.params.id).update({
         assignedToUid,
         assignedToName: assignedToName || 'Digital Marketer',
+        assignedToEmail,
         status: 'assigned',
         updatedAt: now,
       });
@@ -336,6 +384,7 @@ function registerDigitalMarketing(app, { auth, adminRole, database, supabase, bc
       const record = {
         uid,
         name,
+        email: String(req.auth?.user?.email || req.user?.email || '').trim().toLowerCase(),
         date: today,
         punchInAt: now,
         punchOutAt: null,
@@ -483,12 +532,24 @@ function registerDigitalMarketing(app, { auth, adminRole, database, supabase, bc
     }
   });
 
-  // 15. Meta Ads: List all Meta Ads
+  // 15. Meta Ads: List Meta Ads (role-aware)
   app.get('/api/digital-marketing/meta-ads', auth, async (req, res) => {
     try {
       const adsCol = (await database()).collection('dm_meta_ads');
       const snap = await adsCol.orderBy('createdAt', 'desc').limit(100).get();
-      const ads = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      let ads = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      const role = req.auth?.profile?.role || req.user?.role;
+      if (role === 'digital_marketing' || role === 'staff') {
+        const ident = await resolveIdentity(req);
+        ads = ads.filter((ad) => matchesMarketer(ident, ad.createdByUid, ad.createdByEmail, ad.createdByName));
+      } else if (role === 'sales' || role === 'field_manager') {
+        const ident = await resolveIdentity(req);
+        ads = ads.filter((ad) => {
+          if (ad.sharedTo !== 'sales_and_admin') return false;
+          if (!String(ad.sharedSalesUid || '').trim() && !String(ad.sharedSalesName || '').trim()) return true;
+          return matchesMarketer(ident, ad.sharedSalesUid, ad.sharedSalesEmail, ad.sharedSalesName);
+        });
+      }
       res.json({ ok: true, ads });
     } catch (err) {
       res.status(500).json({ ok: false, error: err.message });
@@ -515,6 +576,7 @@ function registerDigitalMarketing(app, { auth, adminRole, database, supabase, bc
         screenshotUrl: screenshotUrl || '',
         notes: notes ? String(notes).trim() : '',
         createdByUid: req.auth?.user?.id || req.auth?.profile?.id || '',
+        createdByEmail: String(req.auth?.user?.email || req.user?.email || '').trim().toLowerCase(),
         createdByName: req.auth?.profile?.full_name || req.auth?.user?.email || 'Digital Marketer',
         createdAt: now,
       };
@@ -552,12 +614,18 @@ function registerDigitalMarketing(app, { auth, adminRole, database, supabase, bc
       if (!adSnap.exists) {
         return res.status(404).json({ ok: false, error: 'Meta Ad not found' });
       }
+      let salesEmail = '';
+      if (target === 'sales' && salesUid) {
+        const sDoc = await (await usersCol()).doc(salesUid).get().catch(() => null);
+        salesEmail = sDoc?.exists ? String(sDoc.data()?.email || '').trim().toLowerCase() : '';
+      }
       const adData = adSnap.data();
       await adRef.update({
         sharedTo,
         sharedAt: now,
         sharedSalesUid: target === 'sales' ? salesUid : '',
         sharedSalesName: target === 'sales' ? salesName : '',
+        sharedSalesEmail: target === 'sales' ? salesEmail : '',
       });
 
       const notifCol = db.collection('dm_notifications');
@@ -570,6 +638,7 @@ function registerDigitalMarketing(app, { auth, adminRole, database, supabase, bc
             audience: 'sales',
             recipientUid: salesUid,
             recipientName: salesName,
+            recipientEmail: salesEmail,
             title: 'New Meta Ads Leads Shared',
             message: `${senderName} shared ${leadsSummary} to ${salesName || 'Sales'}.`,
             adId: req.params.id,
@@ -617,12 +686,6 @@ function registerDigitalMarketing(app, { auth, adminRole, database, supabase, bc
             adminEmails.push('info@affiliateinnovations.co.in');
           }
 
-          let salesEmail = '';
-          if (target === 'sales' && salesUid) {
-            const sDoc = await uCol.doc(salesUid).get().catch(() => null);
-            salesEmail = sDoc?.exists ? sDoc.data()?.email || '' : '';
-          }
-
           const toList = target === 'sales'
             ? Array.from(new Set([salesEmail, ...adminEmails].filter(Boolean)))
             : Array.from(new Set(adminEmails.filter(Boolean)));
@@ -657,13 +720,36 @@ function registerDigitalMarketing(app, { auth, adminRole, database, supabase, bc
     }
   });
 
-  // 19. Notifications: List recent notifications
+  // 19. Notifications: List recent notifications (role-aware)
   app.get('/api/digital-marketing/notifications', auth, async (req, res) => {
     try {
       const db = await database();
-      const snap = await db.collection('dm_notifications').limit(50).get();
-      const notifications = snap.docs
-        .map((d) => ({ id: d.id, ...d.data() }))
+      const snap = await db.collection('dm_notifications').limit(100).get();
+      const role = req.auth?.profile?.role || req.user?.role;
+      let notifications = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      if (role === 'admin') {
+        notifications = notifications.filter((n) => !n.audience || n.audience === 'admin' || n.audience === 'all');
+      } else if (role === 'sales' || role === 'field_manager') {
+        const ident = await resolveIdentity(req);
+        notifications = notifications.filter((n) => {
+          if (n.audience !== 'sales' && n.audience !== 'all') return false;
+          if (!String(n.recipientUid || '').trim() && !String(n.recipientName || '').trim()) return true;
+          return matchesMarketer(ident, n.recipientUid, n.recipientEmail, n.recipientName);
+        });
+      } else {
+        const ident = await resolveIdentity(req);
+        notifications = notifications.filter((n) => {
+          if (n.audience === 'all' || n.audience === 'digital_marketing') {
+            if (!String(n.recipientUid || '').trim() && !String(n.recipientName || '').trim()) return true;
+            return matchesMarketer(ident, n.recipientUid, n.recipientEmail, n.recipientName);
+          }
+          if (n.recipientUid || n.recipientEmail) {
+            return matchesMarketer(ident, n.recipientUid, n.recipientEmail, n.recipientName);
+          }
+          return false;
+        });
+      }
+      notifications = notifications
         .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
         .slice(0, 30);
       res.json({ ok: true, notifications });
@@ -672,12 +758,41 @@ function registerDigitalMarketing(app, { auth, adminRole, database, supabase, bc
     }
   });
 
-  // 20. Notifications: Mark all as read
+  // 20. Notifications: Mark visible notifications as read
   app.post('/api/digital-marketing/notifications/mark-read', auth, async (req, res) => {
     try {
       const db = await database();
-      const snap = await db.collection('dm_notifications').where('read', '==', false).limit(50).get();
-      await Promise.all(snap.docs.map((d) => d.ref.update({ read: true })));
+      const snap = await db.collection('dm_notifications').where('read', '==', false).limit(100).get();
+      const role = req.auth?.profile?.role || req.user?.role;
+      let docs = snap.docs;
+      if (role === 'admin') {
+        docs = docs.filter((d) => {
+          const n = d.data() || {};
+          return !n.audience || n.audience === 'admin' || n.audience === 'all';
+        });
+      } else if (role === 'sales' || role === 'field_manager') {
+        const ident = await resolveIdentity(req);
+        docs = docs.filter((d) => {
+          const n = d.data() || {};
+          if (n.audience !== 'sales' && n.audience !== 'all') return false;
+          if (!String(n.recipientUid || '').trim() && !String(n.recipientName || '').trim()) return true;
+          return matchesMarketer(ident, n.recipientUid, n.recipientEmail, n.recipientName);
+        });
+      } else {
+        const ident = await resolveIdentity(req);
+        docs = docs.filter((d) => {
+          const n = d.data() || {};
+          if (n.audience === 'all' || n.audience === 'digital_marketing') {
+            if (!String(n.recipientUid || '').trim() && !String(n.recipientName || '').trim()) return true;
+            return matchesMarketer(ident, n.recipientUid, n.recipientEmail, n.recipientName);
+          }
+          if (n.recipientUid || n.recipientEmail) {
+            return matchesMarketer(ident, n.recipientUid, n.recipientEmail, n.recipientName);
+          }
+          return false;
+        });
+      }
+      await Promise.all(docs.map((d) => d.ref.update({ read: true })));
       res.json({ ok: true });
     } catch (err) {
       res.status(500).json({ ok: false, error: err.message });
