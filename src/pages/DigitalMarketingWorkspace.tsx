@@ -942,6 +942,18 @@ export const DigitalMarketingWorkspace: React.FC<{ user: any; onLogout?: () => v
                             <Share2 className="w-3 h-3" />
                             Share to Admin Only
                           </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await apiFetch(`/api/digital-marketing/meta-ads/${ad.id}`, { method: 'DELETE' });
+                              await load();
+                            }}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-rose-200 bg-rose-50 text-rose-600 text-xs font-semibold hover:bg-rose-100"
+                            title="Delete Meta Ad"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            Delete
+                          </button>
                         </div>
                       </div>
                     </div>
