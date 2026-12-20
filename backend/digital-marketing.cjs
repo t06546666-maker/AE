@@ -44,11 +44,13 @@ function registerDigitalMarketing(app, { auth, adminRole, database, supabase, bc
         if (profErr) {
           console.error('[DM] profiles upsert error:', profErr.message);
         } else if (profileRole === 'staff') {
-          await supabase.from('expense_members').upsert({
-            profile_id: userId,
-            department: 'Marketing',
-            active: true,
-          }, { onConflict: 'profile_id' }).catch(() => {});
+          try {
+            await supabase.from('expense_members').upsert({
+              profile_id: userId,
+              department: 'Marketing',
+              active: true,
+            }, { onConflict: 'profile_id' });
+          } catch {}
         }
       }
     } catch (e) {

@@ -3802,11 +3802,13 @@ app.post('/api/auth/login', async (req, res) => {
       if (!upserted.error && upserted.data) {
         profile = upserted.data;
         profileError = null;
-        await supabaseAdmin.from('expense_members').upsert({
-          profile_id: data.user.id,
-          department: 'Marketing',
-          active: true,
-        }, { onConflict: 'profile_id' }).catch(() => {});
+        try {
+          await supabaseAdmin.from('expense_members').upsert({
+            profile_id: data.user.id,
+            department: 'Marketing',
+            active: true,
+          }, { onConflict: 'profile_id' });
+        } catch {}
       } else if (upserted.error) {
         console.error('[DM login profile upsert error]:', upserted.error.message);
       }
