@@ -1,7 +1,18 @@
 import React, { useEffect, useState } from 'react';
-import { Send, Image as ImageIcon, Upload } from 'lucide-react';
+import { Send, Image as ImageIcon, Upload, Download } from 'lucide-react';
 import { apiFetch } from '../api';
 import { uploadDigitalMarketingMedia, isVideoUrl } from '../utils/dmUpload';
+
+interface MetaAd {
+  id: string;
+  adName: string;
+  budget: number;
+  leadsCount: number;
+  leadsText?: string;
+  screenshotUrl?: string;
+  createdByName?: string;
+  createdAt: string;
+}
 
 interface PosterRequest {
   id: string;
@@ -18,6 +29,7 @@ interface PosterRequest {
 
 export const SalesPosterRequests: React.FC = () => {
   const [requests, setRequests] = useState<PosterRequest[]>([]);
+  const [metaAds, setMetaAds] = useState<MetaAd[]>([]);
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'given_work' | 'accepted'>('all');
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState('Offer');
@@ -30,8 +42,12 @@ export const SalesPosterRequests: React.FC = () => {
 
   const load = async () => {
     try {
-      const res = await apiFetch<{ requests: PosterRequest[] }>('/api/digital-marketing/requests');
-      setRequests(res.requests || []);
+      const [reqRes, adsRes] = await Promise.all([
+        apiFetch<{ requests: PosterRequest[] }>('/api/digital-marketing/requests'),
+        apiFetch<{ ads: MetaAd[] }>('/api/digital-marketing/meta-ads').catch(() => ({ ads: [] })),
+      ]);
+      setRequests(reqRes.requests || []);
+      setMetaAds(adsRes.ads || []);
     } catch {
       setRequests([]);
     }
@@ -243,6 +259,54 @@ export const SalesPosterRequests: React.FC = () => {
               ))
             )}
           </div>
+        </div>
+      </div>
+
+      {/* Meta Ads Leads from Digital Marketing */}
+      <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+        <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+          <span className="font-bold text-slate-900">
+            🔔 Meta Ads Leads from Digital Marketing ({metaAds.reduce((s, a) => s + (Number(a.leadsCount) || 0), 0)} Leads)
+          </span>
+        </div>
+        <div className="divide-y divide-slate-100">
+          {metaAds.length === 0 ? (
+            <div className="p-6 text-center text-sm text-slate-400">No Meta Ads leads shared yet.</div>
+          ) : (
+            metaAds.map((ad) => (
+              <div key={ad.id} className="p-4 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="font-semibold text-sm text-slate-900">{ad.adName}</div>
+                  <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700">
+                    Leads: {ad.leadsCount}
+                  </span>
+                </div>
+                {ad.leadsText && (
+                  <div className="space-y-1">
+                    <pre className="text-xs bg-slate-50 p-2.5 rounded-xl border border-slate-100 whitespace-pre-wrap max-h-28 overflow-y-auto">
+                      {ad.leadsText}
+                    </pre>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const blob = new Blob([ad.leadsText || ''], { type: 'text/csv;charset=utf-8;' });
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = url;
+                        a.download = `${ad.adName.replace(/[^a-z0-9]/gi, '_')}_leads.csv`;
+                        a.click();
+                        URL.revokeObjectURL(url);
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 text-xs font-semibold hover:bg-emerald-100"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      Download Leads CSV
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))
+          )}
         </div>
       </div>
     </div>

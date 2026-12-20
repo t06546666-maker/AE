@@ -250,6 +250,25 @@ export const AdminDigitalMarketing: React.FC = () => {
           </button>
         </div>
       )}
+      {metaAds.length > 0 && (
+        <div className="rounded-2xl bg-emerald-50 border border-emerald-200 px-4 py-3 flex items-center justify-between gap-3">
+          <div className="text-sm font-semibold text-emerald-900">
+            🔔 {metaAds.length} Meta {metaAds.length === 1 ? 'Ad' : 'Ads'} ({metaAds.reduce((s, a) => s + (Number(a.leadsCount) || 0), 0)} leads) shared with Sales.
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              if (staff[0]) {
+                setSelectedStaff(staff[0]);
+                setProfileTab('meta_ads');
+              }
+            }}
+            className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 shrink-0"
+          >
+            View Leads →
+          </button>
+        </div>
+      )}
 
       {/* Tabs */}
       <div className="flex gap-2 border-b border-slate-200 pb-2">
