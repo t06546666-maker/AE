@@ -3773,18 +3773,38 @@ app.post('/api/auth/login', async (req, res) => {
     .select('id, full_name, role, merchant_id, must_change_password, password_reset_at, password_changed_at')
     .eq('id', data.user.id)
     .single();
-  if ((profileError || !profile) && data.user?.user_metadata?.role === 'digital_marketing') {
-    const newProfile = {
-      id: data.user.id,
-      full_name: data.user.user_metadata?.full_name || data.user.email || 'Digital Marketer',
-      role: 'digital_marketing',
-      merchant_id: null,
-      must_change_password: false,
-    };
-    const upserted = await supabaseAdmin.from('profiles').upsert(newProfile, { onConflict: 'id' }).select('id, full_name, role, merchant_id, must_change_password, password_reset_at, password_changed_at').single();
-    if (!upserted.error && upserted.data) {
-      profile = upserted.data;
-      profileError = null;
+  if (profileError || !profile) {
+    let dmMeta = data.user?.user_metadata?.role === 'digital_marketing'
+      ? { full_name: data.user.user_metadata?.full_name || data.user.email || 'Digital Marketer', role: 'digital_marketing' }
+      : null;
+    if (!dmMeta && data.user?.email) {
+      try {
+        const fsDb = await checkoutBillDatabase();
+        const snap = await fsDb.collection('users').where('email', '==', String(data.user.email).trim().toLowerCase()).limit(1).get();
+        if (!snap.empty) {
+          const u = snap.docs[0].data() || {};
+          if (u.role === 'digital_marketing' || u.digitalMarketingCategory === 'digital_marketing') {
+            dmMeta = { full_name: u.name || data.user.email || 'Digital Marketer', role: 'digital_marketing' };
+          }
+        }
+      } catch (e) {
+        console.error('[DM login profile lookup error]:', e?.message || e);
+      }
+    }
+    if (dmMeta) {
+      const upserted = await supabaseAdmin.from('profiles').upsert({
+        id: data.user.id,
+        full_name: dmMeta.full_name,
+        role: dmMeta.role,
+        merchant_id: null,
+        must_change_password: false,
+      }, { onConflict: 'id' }).select('id, full_name, role, merchant_id, must_change_password, password_reset_at, password_changed_at').single();
+      if (!upserted.error && upserted.data) {
+        profile = upserted.data;
+        profileError = null;
+      } else if (upserted.error) {
+        console.error('[DM login profile upsert error]:', upserted.error.message);
+      }
     }
   }
   if (profileError || !profile) {
