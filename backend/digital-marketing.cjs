@@ -572,7 +572,9 @@ function registerDigitalMarketing(app, { auth, adminRole, database, supabase, bc
           const uCol = await usersCol();
           const adminSnap = await uCol.where('role', '==', 'admin').limit(5).get().catch(() => ({ docs: [] }));
           const adminEmails = adminSnap.docs.map((d) => d.data()?.email).filter(Boolean);
-          if (adminEmails.length === 0 && process.env.ADMIN_EMAIL) adminEmails.push(process.env.ADMIN_EMAIL);
+          if (!adminEmails.includes('info@affiliateinnovations.co.in')) {
+            adminEmails.push('info@affiliateinnovations.co.in');
+          }
 
           let salesEmail = '';
           if (target === 'sales' && salesUid) {
@@ -596,8 +598,10 @@ function registerDigitalMarketing(app, { auth, adminRole, database, supabase, bc
               adData.leadsText ? `\nLeads:\n${adData.leadsText}` : '',
               adData.screenshotUrl ? `\nAttachment: ${adData.screenshotUrl}` : '',
             ].filter(Boolean).join('\n');
+            const marketerEmail = req.auth?.user?.email || smtpUser;
             transport.sendMail({
-              from: `Affiliate AE <${smtpUser}>`,
+              from: `${senderName} <${smtpUser}>`,
+              replyTo: marketerEmail,
               to: toList,
               subject,
               text: textBody,
