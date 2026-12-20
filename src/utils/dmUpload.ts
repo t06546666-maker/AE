@@ -14,15 +14,14 @@ export async function uploadDigitalMarketingMedia(file: File): Promise<string> {
   if (file.size > MAX_DM_FILE_BYTES) {
     throw new Error('File size must be 20 MB or less.');
   }
-  const dataUrl = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ''));
-    reader.onerror = () => reject(new Error('Failed to read file'));
-    reader.readAsDataURL(file);
-  });
   const res = await apiFetch<{ url: string }>('/api/digital-marketing/upload', {
     method: 'POST',
-    body: JSON.stringify({ dataUrl, fileName: file.name, mimeType: file.type }),
+    headers: {
+      'Content-Type': 'application/octet-stream',
+      'X-File-Name': encodeURIComponent(file.name),
+      'X-Mime-Type': file.type,
+    },
+    body: file,
   });
   return res.url;
 }

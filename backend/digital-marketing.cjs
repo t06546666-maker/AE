@@ -320,24 +320,34 @@ function registerDigitalMarketing(app, { auth, adminRole, database, supabase, bc
   });
 
   // 12. Upload Image or Video (up to 20 MB) to Supabase Storage for exact-quality download
-  app.post('/api/digital-marketing/upload', express.json({ limit: '28mb' }), auth, async (req, res) => {
+  app.post('/api/digital-marketing/upload', express.raw({ type: 'application/octet-stream', limit: '25mb' }), express.json({ limit: '28mb' }), auth, async (req, res) => {
     try {
-      const { dataUrl, fileName, mimeType } = req.body || {};
-      if (!dataUrl || typeof dataUrl !== 'string' || !dataUrl.includes(',')) {
-        return res.status(400).json({ ok: false, error: 'Invalid file payload' });
+      let buffer;
+      let detectedMime = 'application/octet-stream';
+      let fileName = '';
+      if (Buffer.isBuffer(req.body)) {
+        buffer = req.body;
+        detectedMime = String(req.headers['x-mime-type'] || 'application/octet-stream');
+        fileName = decodeURIComponent(String(req.headers['x-file-name'] || ''));
+      } else {
+        const { dataUrl, fileName: fn, mimeType } = req.body || {};
+        if (!dataUrl || typeof dataUrl !== 'string' || !dataUrl.includes(',')) {
+          return res.status(400).json({ ok: false, error: 'Invalid file payload' });
+        }
+        const [meta, b64] = dataUrl.split(',');
+        detectedMime = mimeType || (meta.match(/data:([^;]+)/) || [])[1] || 'application/octet-stream';
+        fileName = fn || '';
+        buffer = Buffer.from(b64, 'base64');
       }
-      const [meta, b64] = dataUrl.split(',');
-      const detectedMime = mimeType || (meta.match(/data:([^;]+)/) || [])[1] || 'application/octet-stream';
       if (!detectedMime.startsWith('image/') && !detectedMime.startsWith('video/')) {
         return res.status(400).json({ ok: false, error: 'Only image and video files are allowed' });
       }
-      const buffer = Buffer.from(b64, 'base64');
       if (buffer.length > 20 * 1024 * 1024) {
         return res.status(413).json({ ok: false, error: 'File exceeds 20 MB limit' });
       }
       if (!supabase?.storage) {
         if (buffer.length <= 700 * 1024) {
-          return res.json({ ok: true, url: dataUrl, mimeType: detectedMime, size: buffer.length });
+          return res.json({ ok: true, url: `data:${detectedMime};base64,${buffer.toString('base64')}`, mimeType: detectedMime, size: buffer.length });
         }
         return res.status(503).json({ ok: false, error: 'Storage is not configured for large files' });
       }
