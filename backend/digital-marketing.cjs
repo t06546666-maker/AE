@@ -17,13 +17,14 @@ function registerDigitalMarketing(app, { auth, adminRole, database, supabase, bc
     try {
       const empty = { docs: [] };
       const uCol = await usersCol();
-      const [dmSnap, salesSnap, linkedSnap] = await Promise.all([
+      const [dmSnap, salesSnap, fmSnap, linkedSnap] = await Promise.all([
         uCol.where('role', '==', 'digital_marketing').get().catch(() => empty),
         uCol.where('role', '==', 'sales').get().catch(() => empty),
-        uCol.where('digitalMarketingCategory', 'in', ['digital_marketing', 'sales']).get().catch(() => empty),
+        uCol.where('role', '==', 'field_manager').get().catch(() => empty),
+        uCol.where('digitalMarketingCategory', 'in', ['digital_marketing', 'sales', 'field_manager']).get().catch(() => empty),
       ]);
       const byId = new Map();
-      [...dmSnap.docs, ...salesSnap.docs, ...linkedSnap.docs].forEach((d) => {
+      [...dmSnap.docs, ...salesSnap.docs, ...fmSnap.docs, ...linkedSnap.docs].forEach((d) => {
         if (byId.has(d.id)) return;
         const u = d.data() || {};
         byId.set(d.id, {

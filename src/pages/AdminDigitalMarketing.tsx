@@ -492,7 +492,7 @@ export const AdminDigitalMarketing: React.FC = () => {
                 </div>
                 <div className="flex items-center gap-2">
                   <span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${s.category === 'sales' ? 'bg-indigo-100 text-indigo-700' : 'bg-emerald-100 text-emerald-700'}`}>
-                    {s.category === 'sales' ? 'Sales' : 'Digital Marketing'}
+                    {s.category === 'sales' ? 'Field Manager' : 'Digital Marketing'}
                   </span>
                   <span className="text-xs font-semibold text-indigo-600">View Profile →</span>
                 </div>
@@ -782,7 +782,7 @@ export const AdminDigitalMarketing: React.FC = () => {
               className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
             >
               <option value="digital_marketing">Digital Marketing</option>
-              <option value="sales">Sales</option>
+              <option value="sales">Field Manager</option>
             </select>
             <input
               value={staffName}

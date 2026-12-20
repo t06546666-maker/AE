@@ -141,7 +141,7 @@ export const DigitalMarketingWorkspace: React.FC<{ user: any; onLogout?: () => v
       setMetaAds(adsRes.ads || []);
       setNotifications(notifRes.notifications || []);
       const allStaff = staffRes.staff || [];
-      const salesOnly = allStaff.filter((s) => s.role === 'sales' || s.digitalMarketingCategory === 'sales');
+      const salesOnly = allStaff.filter((s) => s.role === 'field_manager' || s.role === 'sales' || s.digitalMarketingCategory === 'sales');
       setSalesStaff(salesOnly.length > 0 ? salesOnly : allStaff);
       const notesMap: Record<string, string> = {};
       list.forEach((r) => {
@@ -889,7 +889,7 @@ export const DigitalMarketingWorkspace: React.FC<{ user: any; onLogout?: () => v
                             onChange={(e) => setSelectedSalesByAd((prev) => ({ ...prev, [ad.id]: e.target.value }))}
                             className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-xs text-slate-700"
                           >
-                            <option value="">Select Sales person...</option>
+                            <option value="">Select Field Manager...</option>
                             {salesStaff.map((s) => (
                               <option key={s.id} value={s.id}>
                                 {s.full_name || s.email || s.id}
