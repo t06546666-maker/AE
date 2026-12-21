@@ -3654,6 +3654,7 @@ const reminderDeps = {
   send: sendPushNotification,
 };
 merchantRemindersModule.registerMerchantReminders(app, reminderDeps);
+require('./backend/competition-reminders.cjs').registerCompetitionReminders(app, reminderDeps);
 require('./backend/customer-daily-reminders.cjs').registerCustomerDailyReminders(app, {
   auth: requireAuth, adminRole: requireRole('admin'), supabase: supabaseAdmin, firestore: reminderDeps.firestore, getTarget: getCustomerPushTarget, send: sendPushNotification,
   usageReady: async () => { if (!WA_TOKEN || !/^[0-9]+$/.test(WA_CUSTOMER_UPDATE_TEMPLATE_ID)) return false; try { const result = await axios.get(`https://graph.facebook.com/${WA_API_VERSION}/${WA_CUSTOMER_UPDATE_TEMPLATE_ID}`, { headers: { Authorization: `Bearer ${WA_TOKEN}` }, params: { fields: 'name,status,language,category,components' }, timeout: 8000 }); const language = String(result.data.language || '').toLowerCase(); return result.data.name === WA_CUSTOMER_UPDATE_TEMPLATE && result.data.status === 'APPROVED' && ['en', 'ml'].includes(language); } catch { return false; } },
