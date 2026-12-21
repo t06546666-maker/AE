@@ -24,8 +24,8 @@ function visitReport(rows,filters){
   return terms.every(term=>value.includes(term))&&(!filters.status||row.status===filters.status)&&(!(from||to)||!!row.visit_date)&&(!from||row.visit_date>=from)&&(!to||row.visit_date<=to)&&(!filters.mainLocation||row.main_location===filters.mainLocation)&&(!filters.routeName||(filters.routeName==='__unassigned'? !row.route_name:row.route_name===filters.routeName))&&(!filters.subRoute||row.sub_route===filters.subRoute)&&(!filters.outcome||(FLAGS.includes(filters.outcome)?row[filters.outcome]===true:row.visit_type===filters.outcome));
  }).sort((a,b)=>b.visit_date.localeCompare(a.visit_date)||String(b.created_at).localeCompare(String(a.created_at))||a.id.localeCompare(b.id));
  const daily=new Map(),routes=new Map();
- const summary={visits:result.length,onboarded:0,interested:0,follow_up:0,offers_collected:0};
- for(const row of result){const day=daily.get(row.visit_date)||{date:row.visit_date,visits:0,onboarded:0,interested:0,follow_up:0,offers_collected:0};const routeKey=JSON.stringify([row.route_name,row.main_location,row.route_from,row.route_to]);const route=routes.get(routeKey)||{route_name:row.route_name,main_location:row.main_location,route_from:row.route_from,route_to:row.route_to,visits:0,onboarded:0,interested:0,follow_up:0,offers_collected:0};day.visits++;route.visits++;for(const [field,key] of [['onboarded','onboarded'],['interested','interested'],['required_follow_up','follow_up'],['offers_collected','offers_collected']])if(row[field]===true){day[key]++;route[key]++;summary[key]++;}daily.set(row.visit_date,day);routes.set(routeKey,route);}
+ const summary={visits:result.length,revisits:result.filter(row=>row.visit_type==='repeat').length,onboarded:0,interested:0,follow_up:0,offers_collected:0};
+ for(const row of result){const day=daily.get(row.visit_date)||{date:row.visit_date,visits:0,revisits:0,onboarded:0,interested:0,follow_up:0,offers_collected:0};const routeKey=JSON.stringify([row.route_name,row.main_location,row.route_from,row.route_to]);const route=routes.get(routeKey)||{route_name:row.route_name,main_location:row.main_location,route_from:row.route_from,route_to:row.route_to,visits:0,revisits:0,onboarded:0,interested:0,follow_up:0,offers_collected:0};day.visits++;route.visits++;if(row.visit_type==='repeat'){day.revisits++;route.revisits++;}for(const [field,key] of [['onboarded','onboarded'],['interested','interested'],['required_follow_up','follow_up'],['offers_collected','offers_collected']])if(row[field]===true){day[key]++;route[key]++;summary[key]++;}daily.set(row.visit_date,day);routes.set(routeKey,route);}
  return {rows:result,summary,dailyCounts:[...daily.values()].sort((a,b)=>b.date.localeCompare(a.date)),routeCounts:[...routes.values()].sort((a,b)=>a.main_location.localeCompare(b.main_location)||a.route_name.localeCompare(b.route_name,undefined,{numeric:true}))};
 }
 function reportCsv(rows){
@@ -81,6 +81,34 @@ function registerShopProspects(app,{auth,database,routeCatalog=async()=>({routes
    const row={...data,visit_date:data.visit_date||indiaDate(at),manager_id:req.auth.profile.id,manager_name:req.auth.profile.full_name||'Field Manager',created_at:at,updated_at:at};
    const batch=db.batch();batch.set(ref,row);batch.set(ref.collection('history').doc(),{...row,at,action:'created'});await batch.commit();return res.status(201).json({visit:{id:ref.id,...row}});
   }catch{return res.status(503).json({error:'Visit could not be saved. Please retry.'});}
+ });
+ app.post('/api/shop-visit-tracking/:id/revisits',auth,permitted,async(req,res)=>{
+  if(req.auth.profile.role!=='field_manager')return res.status(403).json({error:'Only the recording Field Manager can record a revisit.'});
+  const requestKey=String(req.body?.request_key||'');
+  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestKey))return res.status(400).json({error:'Start a new revisit before saving. This prevents duplicate visits.'});
+  let data;try{data=validateProspect({...req.body,visit_type:'repeat'});}catch(error){return res.status(400).json({error:error.message});}
+  if(data.visit_date&&data.visit_date>indiaDate(new Date()))return res.status(400).json({error:'An actual revisit cannot have a future visit date. Use Follow-up date for a planned return.'});
+  try{
+   const db=await database(),source=db.collection('ae_shop_visit_tracking').doc(req.params.id);
+   const key=require('node:crypto').createHash('sha256').update(JSON.stringify([req.auth.profile.id,req.params.id,requestKey])).digest('hex');
+   const ref=db.collection('ae_shop_visit_tracking').doc('revisit-'+key);
+   const catalog=data.route_name?await routeCatalog():{routes:[]};
+   const result=await db.runTransaction(async tx=>{
+    const [snapshot,existing]=await Promise.all([tx.get(source),tx.get(ref)]);
+    if(!snapshot.exists)return {status:404,error:'Shop visit not found.'};
+    const old=snapshot.data();
+    if(!owner(req,old))return {status:403,error:'This shop belongs to another Field Manager.'};
+    if(existing.exists)return {visit:{id:ref.id,...existing.data()},duplicate:true};
+    let routed;try{routed=resolveVisitRoute(data,catalog);}catch(error){return {status:400,error:error.message};}
+    const at=new Date().toISOString(),shopId=old.shop_visit_id||source.id;
+    const row={...routed,visit_date:data.visit_date||indiaDate(at),visit_type:'repeat',entry_kind:'revisit',shop_visit_id:shopId,previous_visit_id:source.id,manager_id:req.auth.profile.id,manager_name:req.auth.profile.full_name||'Field Manager',created_at:at,updated_at:at};
+    const event={...row,visit_id:ref.id,at,action:'revisited'};
+    tx.set(ref,row);tx.set(ref.collection('history').doc(),event);
+    tx.set(db.collection('ae_shop_visit_tracking').doc(shopId).collection('history').doc(ref.id),event);
+    return {visit:{id:ref.id,...row},duplicate:false};
+   });
+   return result.error?res.status(result.status).json({error:result.error}):res.status(result.duplicate?200:201).json(result);
+  }catch{return res.status(503).json({error:'Revisit could not be saved. Retry this form without starting another revisit.'});}
  });
  app.put('/api/shop-visit-tracking/:id',auth,permitted,async(req,res)=>{
   if(req.auth.profile.role!=='field_manager')return res.status(403).json({error:'Only the recording Field Manager can update this visit.'});

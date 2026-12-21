@@ -9,7 +9,7 @@ const clean=validateProspect(full);assert.equal(clean.main_location,'Chittur');a
 for(const patch of [{visit_date:'2026-02-30'},{contact_number:'123'},{visit_type:'bad'},{onboarded:'false'},{offers_collected:1}])assert.throws(()=>validateProspect({...full,...patch}));
 const legacy=reportVisit(sample);assert.equal(legacy.visit_date,'2026-12-16');assert.equal(legacy.onboarded,null);assert.equal(legacy.interested,true);assert.equal(legacy.offers_collected,null);assert.equal(legacy.visit_type,'');assert.equal(reportVisit({...sample,interested:null}).interested,null);
 assert.equal(reportVisit({...sample,created_at:'2026-12-16T18:30:00Z'}).visit_date,'2026-12-17');
-const report=visitReport([full,sample],{from:'2026-12-14',to:'2026-12-14'});assert.equal(report.rows.length,1);assert.deepEqual(report.summary,{visits:1,onboarded:1,interested:1,follow_up:1,offers_collected:0});assert.equal(report.dailyCounts[0].date,'2026-12-14','Use visit date, not update or creation date');
+const report=visitReport([full,sample],{from:'2026-12-14',to:'2026-12-14'});assert.equal(report.rows.length,1);assert.deepEqual(report.summary,{visits:1,revisits:1,onboarded:1,interested:1,follow_up:1,offers_collected:0});assert.equal(report.dailyCounts[0].date,'2026-12-14','Use visit date, not update or creation date');
 assert.equal(visitReport([full],{mainLocation:'Chittur',subRoute:'Market Road',outcome:'required_follow_up'}).rows.length,1);
 assert.equal(visitReport([full],{search:'9000000000 Chittur Market'}).rows.length,1);
 assert.equal(visitReport([full],{outcome:'first'}).rows.length,0);
