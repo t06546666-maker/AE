@@ -13,7 +13,7 @@ async function run(){
  const supabase={from(){return{select(){return this},order(){return this},limit(){return this},gt(){return this},then(resolve){return Promise.resolve({data:customers}).then(resolve)}}}};
  const pushes=[],whatsapp=[],deps={supabase,firestore:async()=>db,getTarget:async id=>targets[id],send:async(...args)=>{pushes.push(args);return true},sendUsage:async(...args)=>{whatsapp.push(args);return true},usageReady:async()=>true,now:()=>new Date('2026-11-12T04:30:00Z')};
  const initialSize=db.rows.size;await processPage({...deps,dryRun:true});assert.equal(db.rows.size,initialSize);assert.equal(pushes.length+whatsapp.length,0);
- const first=await processPage(deps);assert.equal(first.counts.pushAccepted,2);assert.equal(first.counts.whatsappAccepted,1);assert.equal(whatsapp[0][0],'c');assert(!JSON.stringify([...db.rows]).includes('TOKEN_A'));assert(!JSON.stringify([...db.rows]).includes('919999999992'));
+ const first=await processPage(deps);assert.equal(first.counts.pushAccepted,2);assert.equal(first.counts.whatsappAccepted,1);assert.equal(whatsapp[0][0].id,'c');assert(!JSON.stringify([...db.rows]).includes('TOKEN_A'));assert(!JSON.stringify([...db.rows]).includes('919999999992'));
  const second=await processPage(deps);assert.equal(second.counts.pushAccepted+second.counts.whatsappAccepted,0);assert.equal(pushes.length,2);assert.equal(whatsapp.length,1);
  await processPage({...deps,now:()=>new Date('2026-11-12T11:30:00Z')});assert.equal(pushes.length,4);assert.equal(whatsapp.length,1);
  await processPage({...deps,now:()=>new Date('2026-11-13T04:30:00Z')});assert.equal(whatsapp.length,2);

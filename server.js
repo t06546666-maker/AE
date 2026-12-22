@@ -292,6 +292,7 @@ const supabaseAdmin = SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY
   : null;
 
 const merchantBilling = require('./backend/merchant-subscriptions.cjs').createMerchantSubscriptions({ db: supabaseAdmin, database: checkoutBillDatabase, razorpay, publicKey: process.env.RAZORPAY_KEY_ID || '' });
+const customerWhatsAppPreferences = require('./backend/customer-whatsapp-preferences.cjs').createCustomerWhatsAppPreferences({ db: supabaseAdmin, database: checkoutBillDatabase });
 merchantBilling.register(app, { auth: requireAuth, merchantRole: requireRole('merchant'), adminRole: requireRole('admin') });
 const { LIVE_PUC_TEST_ID, isHiddenLiveMerchant, excludeHiddenLiveMerchant } = require('./backend/live-puc-test.cjs');
 const privatePucTests = require('./backend/private-puc-test.cjs').privatePucTest({
@@ -1206,6 +1207,18 @@ async function sendWhatsAppTemplate({
     return { sent: false, error: 'WhatsApp Cloud API is not configured' };
   }
 
+  if (customerId && ['offer', 'announcement'].includes(messageType)) {
+    try {
+      const result = await supabaseAdmin.from('customers').select('id,phone,whatsapp_enabled,whatsapp_opt_in_at').eq('id', customerId).maybeSingle();
+      if (result.error || !result.data) throw Error('Customer messaging consent unavailable');
+      const preference = await customerWhatsAppPreferences.inspect(result.data);
+      if (!preference.eligible) {
+        if (logId) await supabaseAdmin.from('whatsapp_messages').update({ status: 'failed', error_code: 'AE_WHATSAPP_CONSENT', error_message: 'WhatsApp consent is not recorded or the customer opted out.', updated_at: new Date().toISOString() }).eq('id', logId);
+        return { sent: false, skipped: true, error: 'WhatsApp consent is not recorded or the customer opted out.' };
+      }
+    } catch { return { sent: false, skipped: true, error: 'Could not verify customer WhatsApp preferences.' }; }
+  }
+
   let messageLogId = logId;
   if (!messageLogId) {
     const { data: log, error: logError } = await supabaseAdmin
@@ -1686,6 +1699,7 @@ async function showCustomerOrderCart(customer, session) {
 async function handleIncomingCustomerWhatsApp(message) {
   const from = normalizePhone(message.from);
   if (!from) return;
+  if (await customerWhatsAppPreferences.stop(message)) return;
   const { data: customer } = await supabaseAdmin.from('customers')
     .select('id,name,phone').eq('phone', from).maybeSingle();
   if (!customer) {
@@ -2158,12 +2172,12 @@ app.post('/api/admin/customers/award-points', requireAuth, requireRole('admin'),
   return res.json({ success: true, awardedCount: Number(data?.awardedCount || 0), pointsPerCustomer: points, awardedCustomerIds });
 });
 require('./backend/manual-customer-update.cjs').registerManualCustomerUpdate(app, {
-  auth: requireAuth, adminRole: requireRole('admin'), db: supabaseAdmin, database: checkoutBillDatabase, normalizePhone, sendTemplate: sendWhatsAppTemplate, templateName: WA_CUSTOMER_UPDATE_TEMPLATE, inspectTemplate: async () => {
+  auth: requireAuth, adminRole: requireRole('admin'), db: supabaseAdmin, database: checkoutBillDatabase, normalizePhone, resolveWhatsApp: customerWhatsAppPreferences.inspect, sendTemplate: sendWhatsAppTemplate, templateName: WA_CUSTOMER_UPDATE_TEMPLATE, inspectTemplate: async () => {
     if (!/^\d+$/.test(WA_CUSTOMER_UPDATE_TEMPLATE_ID) || !WA_TOKEN) throw Error('Template metadata is not configured');
     const result = await axios.get(`https://graph.facebook.com/${WA_API_VERSION}/${WA_CUSTOMER_UPDATE_TEMPLATE_ID}`, { headers: { Authorization: `Bearer ${WA_TOKEN}` }, params: { fields: 'name,status,language,category,components' }, timeout: 10000 }); return result.data;
   }
 });
-require('./backend/admin-customer-guide.cjs').registerCustomerGuide(app, { auth: requireAuth, adminRole: requireRole('admin'), db: supabaseAdmin, normalizePhone, sendTemplate: sendWhatsAppTemplate, appLink: WA_CUSTOMER_APP_LINK, instagramLink: WA_CUSTOMER_INSTAGRAM_LINK, usageTemplate: WA_CUSTOMER_USAGE_TEMPLATE });
+require('./backend/admin-customer-guide.cjs').registerCustomerGuide(app, { auth: requireAuth, adminRole: requireRole('admin'), db: supabaseAdmin, normalizePhone, resolveWhatsApp: customerWhatsAppPreferences.inspect, sendTemplate: sendWhatsAppTemplate, appLink: WA_CUSTOMER_APP_LINK, instagramLink: WA_CUSTOMER_INSTAGRAM_LINK, usageTemplate: WA_CUSTOMER_USAGE_TEMPLATE });
 require('./backend/shop-coupons.cjs').registerShopCoupons(app, { auth: requireAuth, customerAuth: requireCustomerAuth, adminRole: requireRole('admin'), merchantRole: requireRole('merchant'), database: checkoutBillDatabase, supabase: supabaseAdmin });
 app.get('/api/admin/customers/:id/details', requireAuth, requireRole('admin'), async (req, res) => {
   const result = await supabaseAdmin.from('customers').select('id,customer_code,name,phone,email,created_at,registration_source,merchant_id').eq('id', req.params.id).maybeSingle();
@@ -3596,7 +3610,11 @@ app.put('/api/customer/preferences', requireCustomerAuth, async (req, res) => {
     if (typeof push_enabled !== 'boolean') return res.status(400).json({ success: false, error: 'push_enabled must be true or false.' });
     pushUpdates.push_enabled = push_enabled;
   }
-  if (whatsapp_enabled !== undefined) updates.whatsapp_enabled = Boolean(whatsapp_enabled);
+  if (whatsapp_enabled !== undefined) {
+    if (typeof whatsapp_enabled !== 'boolean') return res.status(400).json({ success: false, error: 'whatsapp_enabled must be true or false.' });
+    updates.whatsapp_enabled = whatsapp_enabled;
+    if (whatsapp_enabled) updates.whatsapp_opt_in_at = new Date().toISOString();
+  }
   if (location_enabled !== undefined) updates.location_enabled = Boolean(location_enabled);
 
   if (Object.keys(updates).length === 0 && Object.keys(pushUpdates).length === 0) {
@@ -3624,6 +3642,13 @@ app.put('/api/customer/preferences', requireCustomerAuth, async (req, res) => {
       console.error('Firestore phone registration failed:', error.message);
       return res.status(503).json({ success: false, error: 'Could not save phone registration in Firebase. Check Firestore setup and server permissions.' });
     }
+  }
+  if (whatsapp_enabled !== undefined) {
+    try {
+      const customer = await supabaseAdmin.from('customers').select('id,phone').eq('id', customerId).maybeSingle();
+      if (customer.error || !customer.data) throw Error('Customer unavailable');
+      await customerWhatsAppPreferences.record({ customerId, phone: customer.data.phone, enabled: whatsapp_enabled, source: 'customer_settings' });
+    } catch { return res.status(503).json({ success: false, error: 'Could not save WhatsApp preference. Please retry.' }); }
   }
   const { error } = Object.keys(updates).length ? await supabaseAdmin
     .from('customers')
@@ -7255,6 +7280,12 @@ app.post('/api/webhooks/whatsapp', async (req, res) => {
   const entries = req.body?.entry || [];
   const statuses = entries.flatMap((entry) => entry.changes?.flatMap((change) => change.value?.statuses || []) || []);
   const messages = entries.flatMap((entry) => entry.changes?.flatMap((change) => change.value?.messages || []) || []);
+  try {
+    // Persist opt-outs before acknowledging Meta; a storage failure must remain retryable.
+    for (const message of messages) {
+      if (require('./backend/customer-whatsapp-preferences.cjs').isStopMessage(message)) await customerWhatsAppPreferences.stop(message);
+    }
+  } catch { return res.sendStatus(503); }
   res.sendStatus(200);
   scheduleBackground(async () => {
     const statusRank = { queued: 0, sent: 1, delivered: 2, read: 3, failed: 4 };

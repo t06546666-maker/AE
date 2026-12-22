@@ -1,0 +1,33 @@
+const assert=require('node:assert/strict');
+const {classify,isStopMessage,phoneKey,createCustomerWhatsAppPreferences,PREFERENCES,EVENTS}=require('../backend/customer-whatsapp-preferences.cjs');
+function store(){const rows=new Map();const doc=key=>({key,get:async()=>({exists:rows.has(key),data:()=>rows.get(key)})});return{rows,collection:name=>({doc:id=>doc(name+'/'+id)}),runTransaction:async action=>action({get:ref=>ref.get(),set:(ref,value)=>rows.set(ref.key,structuredClone(value))})};}
+(async()=>{
+ const c={id:'customer',phone:'9999999999',whatsapp_enabled:false,whatsapp_opt_in_at:'2026-12-01T00:00:00Z'};
+ assert.equal(classify(c).eligible,true);assert.equal(classify({...c,whatsapp_opt_in_at:null}).status,'not_recorded');
+ assert.equal(classify({...c,whatsapp_enabled:true,whatsapp_opt_in_at:null}).source,'legacy_enabled');
+ assert.equal(classify(c,[{status:'opted_out',updatedAt:10}]).eligible,false);
+ assert.equal(classify(c,[{status:'opted_out',updatedAt:10},{status:'opted_in',updatedAt:20}]).eligible,true);
+ assert.equal(classify(c,[{status:'opted_in',updatedAt:20},{status:'opted_out',updatedAt:20}]).eligible,false);
+ assert.equal(phoneKey('9999999999'),'919999999999');
+ assert(isStopMessage({text:{body:' STOP! '}}));assert(isStopMessage({button:{payload:'stop_messages'}}));assert(isStopMessage({text:{body:'നിർത്തുക'}}));assert(!isStopMessage({text:{body:'cancel my order'}}));assert(!isStopMessage({text:{body:'where is the bus stop?'}}));
+ const firestore=store(),updates=[];
+ const db={from:table=>({update:values=>({in:async(field,keys)=>{updates.push({table,values,field,keys});return{};}})})};
+ const preferences=createCustomerWhatsAppPreferences({db,database:async()=>firestore,now:()=>1000});
+ assert.equal((await preferences.inspect(c)).eligible,true);
+ await preferences.record({customerId:c.id,phone:c.phone,enabled:false,source:'customer_settings',eventId:'choice-1',occurredAt:100});
+ assert.equal((await preferences.inspect(c)).eligible,false);
+ assert.equal((await preferences.inspect({...c,id:'duplicate-customer'})).eligible,false);
+ const events=()=>[...firestore.rows.keys()].filter(k=>k.startsWith(EVENTS+'/')).length;
+ assert.equal(events(),1);assert.equal((await preferences.record({customerId:c.id,phone:c.phone,enabled:false,source:'customer_settings',eventId:'choice-1',occurredAt:100})).duplicate,true);assert.equal(events(),1);
+ await preferences.record({customerId:c.id,phone:c.phone,enabled:true,source:'customer_settings',eventId:'choice-2',occurredAt:200});
+ assert.equal((await preferences.inspect(c)).eligible,true);
+ await preferences.record({phone:c.phone,enabled:false,source:'whatsapp_stop',eventId:'old-stop',occurredAt:50});
+ assert.equal((await preferences.inspect(c)).eligible,true);
+ assert.equal(await preferences.stop({id:'stop-1',from:'919999999999',timestamp:'1',text:{body:'unsubscribe'}}),true);
+ assert.equal((await preferences.inspect(c)).eligible,false);assert.equal(updates.length,1);assert.equal(updates[0].values.whatsapp_enabled,false);
+ assert.equal(await preferences.stop({text:{body:'hello'}}),false);
+ await assert.rejects(()=>preferences.record({phone:c.phone,enabled:'false',source:'customer_settings'}));
+ await assert.rejects(()=>createCustomerWhatsAppPreferences({database:async()=>{throw Error('offline')}}).inspect(c));
+ assert(firestore.rows.has(PREFERENCES+'/customer'));
+ console.log('PASS: recorded consent vs default OFF, explicit opt-outs, phone duplicates, re-opt-in ordering, idempotent audit events, STOP handling and fail-closed reads');
+})().catch(e=>{console.error(e);process.exitCode=1});
