@@ -372,8 +372,9 @@ function validateBookingWindow({ date, startTime, durationMins, settings, hours,
   };
 }
 
-function registerSalonBookings(app, { auth, customerAuth, merchantRole, database, supabase, pushCustomer, pushMerchant, sendWhatsApp, onboard, getNow, subscriptionAccess = async () => {} }) {
+function registerSalonBookings(app, { auth, customerAuth, merchantRole, database, supabase, pushCustomer, pushMerchant, sendWhatsApp, onboard, getNow, background, subscriptionAccess = async () => {} }) {
   const nowFn = getNow || (() => new Date());
+  const notifications = require('./salon-notification-delivery.cjs').createSalonNotificationDelivery({ database, background, now: nowFn });
 
   async function sendBookingUtilityWhatsApp(shop, booking, event = 'confirmation') {
     if (!sendWhatsApp || !booking?.customerPhone) return false;
@@ -395,13 +396,13 @@ function registerSalonBookings(app, { auth, customerAuth, merchantRole, database
     if (event === 'rejected') values.push(booking.cancelReason || 'The salon is unavailable at the selected time.');
     const params = values.map((text) => ({ type: 'text', text: text.slice(0, 150).replace(/[\r\n\t]+/g, ' ') || '-' }));
     try {
-      const delivery = await sendWhatsApp({
+      const delivery = await notifications.run(booking, event, 'customer_whatsapp', () => sendWhatsApp({
         event,
         customerId: booking.customerId || null,
         merchantId: shop?.id || booking.merchantId,
         recipient,
         components: [{ type: 'body', parameters: params }],
-      });
+      }));
       return delivery?.sent === true;
     } catch {
       return false;
@@ -678,16 +679,16 @@ function registerSalonBookings(app, { auth, customerAuth, merchantRole, database
 
     if (pushMerchant) {
       const srvNames = chosenServices.map(s => s.name).join(', ');
-      void pushMerchant(
+      notifications.queue(() => notifications.run(booking, 'created', 'merchant_push', () => pushMerchant(
         shop.id,
         settings.autoConfirm ? 'New Salon Booking ✓' : 'New Salon Booking Request',
         `Someone booked your salon (${srvNames}) for ${date} at ${formatSlotLabel(startTime)}. Check your Slot Board.`,
         { url: `/salon-bookings?date=${encodeURIComponent(date)}`, type: 'salon_booking', bookingId: booking.id }
-      );
+      )));
     }
 
     if (booking.status === 'confirmed') {
-      void sendBookingUtilityWhatsApp(shop, booking);
+      notifications.queue(() => sendBookingUtilityWhatsApp(shop, booking));
     }
 
     res.status(201).json({ success: true, booking });
@@ -742,12 +743,12 @@ function registerSalonBookings(app, { auth, customerAuth, merchantRole, database
     });
 
     if (pushMerchant) {
-      void pushMerchant(
+      notifications.queue(() => notifications.run(cancelled, 'customer_cancelled', 'merchant_push', () => pushMerchant(
         cancelled.merchantId,
         `Booking Cancelled (${cancelled.bookingNo})`,
         `${cancelled.customerName} cancelled ${cancelled.date} at ${formatSlotLabel(cancelled.startTime)}. The slot is now open again.`,
         { url: `/salon-bookings?date=${encodeURIComponent(cancelled.date)}`, type: 'salon_booking_cancelled', bookingId }
-      );
+      )));
     }
 
     res.json({ success: true, booking: cancelled });
@@ -953,7 +954,7 @@ function registerSalonBookings(app, { auth, customerAuth, merchantRole, database
     });
 
     if (booking.status === 'confirmed') {
-      void sendBookingUtilityWhatsApp(shop, booking);
+      notifications.queue(() => sendBookingUtilityWhatsApp(shop, booking));
     }
 
     res.status(201).json({ success: true, booking });
@@ -1133,26 +1134,26 @@ function registerSalonBookings(app, { auth, customerAuth, merchantRole, database
 
     if (pushCustomer && updated.customerId) {
       if (action === 'confirm') {
-        void pushCustomer(
+        notifications.queue(() => pushCustomer(
           updated.customerId,
           `Appointment Confirmed ✓ (${shop.name})`,
           `Your salon booking ${updated.bookingNo} is confirmed for ${updated.date} at ${formatSlotLabel(updated.startTime)}.`,
           { url: '/customer/bookings', type: 'salon_booking_confirmed', bookingId }
-        );
+        ));
       } else if (action === 'cancel') {
-        void pushCustomer(
+        notifications.queue(() => pushCustomer(
           updated.customerId,
           `Appointment Rejected (${shop.name})`,
           `Your booking ${updated.bookingNo} for ${updated.date} at ${formatSlotLabel(updated.startTime)} was rejected. Reason: ${updated.cancelReason}`,
           { url: '/customer/bookings', type: 'salon_booking_cancelled', bookingId }
-        );
+        ));
       } else if (action === 'reschedule') {
-        void pushCustomer(
+        notifications.queue(() => pushCustomer(
           updated.customerId,
           `Appointment Rescheduled (${shop.name})`,
           `Your booking ${updated.bookingNo} moved to ${updated.date} at ${formatSlotLabel(updated.startTime)}.`,
           { url: '/customer/bookings', type: 'salon_booking_rescheduled', bookingId }
-        );
+        ));
       }
     }
 

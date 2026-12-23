@@ -1249,6 +1249,7 @@ async function sendWhatsAppTemplate({
       messaging_product: 'whatsapp',
       to: recipient,
       type: 'template',
+      ...(messageType === 'salon_confirmation' ? { biz_opaque_callback_data: `ae_salon:${messageLogId}` } : {}),
       template: {
         name: templateName,
         language: { code: languageCode },
@@ -1259,15 +1260,21 @@ async function sendWhatsAppTemplate({
         Authorization: `Bearer ${WA_TOKEN}`,
         'Content-Type': 'application/json',
       },
-      timeout: WA_REQUEST_TIMEOUT_MS,
+      timeout: messageType === 'salon_confirmation'
+        ? require('./backend/salon-notification-delivery.cjs').salonWhatsAppTimeout(WA_REQUEST_TIMEOUT_MS)
+        : WA_REQUEST_TIMEOUT_MS,
     });
     const messageId = response.data?.messages?.[0]?.id;
-    await supabaseAdmin.from('whatsapp_messages').update({
+    if (messageType === 'salon_confirmation' && !messageId) throw new Error('Meta did not return a booking message ID; delivery is unconfirmed.');
+    let acceptedUpdate = supabaseAdmin.from('whatsapp_messages').update({
       meta_message_id: messageId || null,
       status: 'sent',
       status_timestamp: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     }).eq('id', messageLogId);
+    // A delivery webhook may arrive before the HTTP response. Never downgrade it.
+    if (messageType === 'salon_confirmation') acceptedUpdate = acceptedUpdate.in('status', ['queued', 'sent']);
+    await acceptedUpdate;
     return { sent: true, messageId, logId: messageLogId };
   } catch (error) {
     const apiError = error.response?.data?.error;
@@ -1275,15 +1282,19 @@ async function sendWhatsAppTemplate({
     const errorMessage = [apiError?.message || error.message, apiDetails]
       .filter(Boolean)
       .join(' - ');
-    await supabaseAdmin.from('whatsapp_messages').update({
-      status: 'failed',
-      error_code: apiError?.code ? String(apiError.code) : null,
+    const unconfirmed = messageType === 'salon_confirmation' && !error.response;
+    let failureUpdate = supabaseAdmin.from('whatsapp_messages').update({
+      status: unconfirmed ? 'queued' : 'failed',
+      error_code: unconfirmed ? 'AE_DELIVERY_UNCONFIRMED' : apiError?.code ? String(apiError.code) : null,
       error_message: errorMessage,
       status_timestamp: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     }).eq('id', messageLogId);
+    if (messageType === 'salon_confirmation') failureUpdate = failureUpdate.in('status', ['queued']);
+    await failureUpdate;
     return {
       sent: false,
+      unconfirmed,
       error: errorMessage,
       errorCode: apiError?.code ? String(apiError.code) : null,
       httpStatus: Number(error.response?.status || 0),
@@ -6152,7 +6163,7 @@ async function resolvePucReminderTemplate(shop) {
 require('./backend/puc-reminders.cjs').registerPucReminders(app, { db: supabaseAdmin, database: checkoutBillDatabase, auth: requireAuth, merchantRole: requireRole('merchant'), send: sendWhatsAppTemplate, resolveTemplate: resolvePucReminderTemplate, pushCustomer: pushToCustomer });
 require('./backend/puc-subscription.cjs').registerPucSubscription(app, { db: supabaseAdmin, database: checkoutBillDatabase, billing: merchantBilling, auth: requireAuth, merchantRole: requireRole('merchant'), razorpay, publicKey: process.env.RAZORPAY_KEY_ID || '' });
 require('./backend/puc-register.cjs').registerPuc(app, { db: supabaseAdmin, database: checkoutBillDatabase, auth: requireAuth, merchantRole: requireRole('merchant'), rewards: getAdminRewardConfig, billingAvailable: Boolean(razorpay && process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET && process.env.RAZORPAY_PUC_MONTHLY_PLAN_ID && process.env.RAZORPAY_PUC_WEBHOOK_SECRET), onboard: async (req, value, key) => { let status = 200, body; await onboardShopCustomer({ ...req, body: { name: value.name, phone: value.phone, amount: value.amount, rewardPercentage: value.rate, location: 'PUC vehicle test' }, get: header => header.toLowerCase() === 'idempotency-key' ? key : req.get(header) }, { status(code) { status = code; return this; }, json(data) { body = data; return this; } }); return { status, body }; } });
-require('./backend/salon-bookings.cjs').registerSalonBookings(app, { subscriptionAccess: merchantBilling.authorize, auth: requireAuth, customerAuth: requireCustomerAuth, merchantRole: requireRole('merchant'), database: checkoutBillDatabase, supabase: supabaseAdmin, pushCustomer: pushToCustomer, pushMerchant: pushToMerchant, sendWhatsApp: (WA_TOKEN && WA_PHONE_ID && WA_SALON_CONFIRM_TEMPLATE) ? ({ customerId, merchantId, recipient, components, event }) => sendWhatsAppTemplate({ customerId, merchantId, messageType: 'salon_confirmation', recipient, templateName: event === 'rejected' ? WA_SALON_REJECT_TEMPLATE : event === 'rescheduled' ? WA_SALON_RESCHEDULE_TEMPLATE : WA_SALON_CONFIRM_TEMPLATE, components, languageCode: WA_TEMPLATE_LANGUAGE }) : null, onboard: async (req, value, key) => { let status = 200, body; await onboardShopCustomer({ ...req, body: { name: value.name, phone: value.phone, amount: value.amount, rewardPercentage: value.rate, location: value.location || 'Salon Appointment' }, get: header => header.toLowerCase() === 'idempotency-key' ? key : req.get(header) }, { status(code) { status = code; return this; }, json(data) { body = data; return this; } }); return { status, body }; } });
+require('./backend/salon-bookings.cjs').registerSalonBookings(app, { subscriptionAccess: merchantBilling.authorize, auth: requireAuth, customerAuth: requireCustomerAuth, merchantRole: requireRole('merchant'), database: checkoutBillDatabase, supabase: supabaseAdmin, background: scheduleBackground, pushCustomer: pushToCustomer, pushMerchant: pushToMerchant, sendWhatsApp: (WA_TOKEN && WA_PHONE_ID && WA_SALON_CONFIRM_TEMPLATE) ? ({ customerId, merchantId, recipient, components, event }) => sendWhatsAppTemplate({ customerId, merchantId, messageType: 'salon_confirmation', recipient, templateName: event === 'rejected' ? WA_SALON_REJECT_TEMPLATE : event === 'rescheduled' ? WA_SALON_RESCHEDULE_TEMPLATE : WA_SALON_CONFIRM_TEMPLATE, components, languageCode: WA_TEMPLATE_LANGUAGE }) : null, onboard: async (req, value, key) => { let status = 200, body; await onboardShopCustomer({ ...req, body: { name: value.name, phone: value.phone, amount: value.amount, rewardPercentage: value.rate, location: value.location || 'Salon Appointment' }, get: header => header.toLowerCase() === 'idempotency-key' ? key : req.get(header) }, { status(code) { status = code; return this; }, json(data) { body = data; return this; } }); return { status, body }; } });
 require('./backend/shop-chat.cjs').registerShopChat(app, { auth: requireAuth, customerAuth: requireCustomerAuth, merchantRole: requireRole('merchant'), database: checkoutBillDatabase, supabase: supabaseAdmin, pushCustomer: pushToCustomer, pushMerchant: pushToMerchant, cleanText });
 require('./backend/digital-marketing.cjs').registerDigitalMarketing(app, { auth: requireAuth, adminRole: requireRole('admin'), database: checkoutBillDatabase, supabase: supabaseAdmin, bcrypt: null });
 
@@ -7292,15 +7303,28 @@ app.post('/api/webhooks/whatsapp', async (req, res) => {
     for (const item of statuses) {
       const status = item.status;
       if (!(status in statusRank) || !item.id) continue;
-      const { data: existing } = await supabaseAdmin
+      let { data: existing } = await supabaseAdmin
         .from('whatsapp_messages')
-        .select('id,status,offer_recipient_id,campaign_id')
+        .select('id,status,offer_recipient_id,campaign_id,meta_message_id')
         .eq('meta_message_id', item.id)
         .maybeSingle();
+      // If Meta accepted a booking message but its HTTP response timed out, the
+      // signed webhook can still identify the original log without resending it.
+      const callbackLogId = require('./backend/salon-notification-delivery.cjs').salonCallbackLogId(item);
+      if (!existing && callbackLogId && item.recipient_id) {
+        const match = await supabaseAdmin.from('whatsapp_messages')
+          .select('id,status,offer_recipient_id,campaign_id,meta_message_id')
+          .eq('id', callbackLogId).eq('recipient', normalizePhone(item.recipient_id))
+          .in('template_name', [WA_SALON_CONFIRM_TEMPLATE, WA_SALON_REJECT_TEMPLATE, WA_SALON_RESCHEDULE_TEMPLATE])
+          .maybeSingle();
+        if (match.error) throw match.error;
+        if (match.data && (!match.data.meta_message_id || match.data.meta_message_id === item.id)) existing = match.data;
+      }
       if (!existing || statusRank[status] < statusRank[existing.status]) continue;
       const error = item.errors?.[0];
       await supabaseAdmin.from('whatsapp_messages').update({
         status,
+        ...(callbackLogId ? { meta_message_id: item.id } : {}),
         error_code: error?.code ? String(error.code) : null,
         error_message: error?.title || error?.message || null,
         status_timestamp: item.timestamp ? new Date(Number(item.timestamp) * 1000).toISOString() : new Date().toISOString(),

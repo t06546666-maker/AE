@@ -137,6 +137,8 @@ function createMemorySupabase() {
 
   const alerts = [];
   const waSent = [];
+  const backgroundTasks = [];
+  let protectedTasks = 0;
   let awarded = 0;
   const routes = {};
   const pass = (_req, _res, next) => next && next();
@@ -154,8 +156,9 @@ function createMemorySupabase() {
     database: async () => db,
     supabase,
     pushCustomer: async (id, title) => alerts.push({ to: id, title }),
-    pushMerchant: async (id, title) => alerts.push({ to: id, title }),
+    pushMerchant: async (id, title) => { alerts.push({ to: id, title }); return { accepted: 1, recipients: 1 }; },
     sendWhatsApp: async (payload) => { waSent.push(payload); return { sent: true }; },
+    background: task => { protectedTasks++; backgroundTasks.push(task); },
     onboard: async (_req, value) => {
       awarded++;
       return { status: 201, body: { success: true, order: { order_id: 'ord-1', order_no: 'AE099', points_earned: Math.round(value.amount * value.rate / 100) } } };
@@ -170,6 +173,7 @@ function createMemorySupabase() {
       { body, query, params, customer, auth: { profile: { merchant_id: merchantId } }, get: () => undefined },
       { set() {}, status(c) { statusCode = c; return this; }, json(d) { payload = d; return this; } }
     );
+    while (backgroundTasks.length) await Promise.all(backgroundTasks.splice(0).map(task => task()));
     return { statusCode, payload };
   };
 
@@ -207,6 +211,9 @@ function createMemorySupabase() {
   });
   assert.equal(b1.statusCode, 201);
   assert.equal(b1.payload.booking.status, 'confirmed');
+  assert.equal(protectedTasks, 2, 'New booking push and WhatsApp must both use protected background tasks');
+  assert.ok(alerts.some(alert => alert.to === SALON_ID));
+  assert.equal(waSent.length, 1);
 
   // 5a. Direct phone booking WITHOUT valid 10-digit Indian phone MUST be rejected (400)
   const missingPhone = await invoke('POST /api/merchant/salon/bookings', {
