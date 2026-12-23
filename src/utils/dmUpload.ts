@@ -34,6 +34,42 @@ export async function uploadDigitalMarketingMedia(file: File): Promise<string> {
     throw new Error('File size must be 20 MB or less.');
   }
   const mimeType = file.type || DOC_MIME_BY_EXT[ext] || 'application/octet-stream';
+
+  // Prefer direct signed upload to Supabase Storage to bypass Vercel's 4.5 MB body limit.
+  try {
+    const ticket = await apiFetch<{ signedUrl: string; publicUrl: string; mimeType?: string }>(
+      '/api/digital-marketing/upload-url',
+      {
+        method: 'POST',
+        body: JSON.stringify({ fileName: file.name, mimeType, size: file.size }),
+      },
+    );
+    if (ticket?.signedUrl && ticket?.publicUrl) {
+      const putRes = await fetch(ticket.signedUrl, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': ticket.mimeType || mimeType,
+          'x-upsert': 'false',
+        },
+        body: file,
+      });
+      if (!putRes.ok) {
+        const msg = await putRes.text().catch(() => '');
+        throw new Error(msg || `Direct storage upload failed (HTTP ${putRes.status}).`);
+      }
+      return ticket.publicUrl;
+    }
+  } catch (err: any) {
+    // Fall back to server proxy only if the signed-URL endpoint is unavailable (404/503) or file fits under 4 MB.
+    const status = Number(err?.status || 0);
+    if (status && status !== 404 && status !== 503) {
+      throw err;
+    }
+    if (file.size > 4 * 1024 * 1024) {
+      throw new Error(err?.message || 'File is too large for fallback upload. Please try again.');
+    }
+  }
+
   const res = await apiFetch<{ url: string }>('/api/digital-marketing/upload', {
     method: 'POST',
     headers: {

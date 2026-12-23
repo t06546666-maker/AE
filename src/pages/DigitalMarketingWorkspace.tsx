@@ -201,6 +201,7 @@ export const DigitalMarketingWorkspace: React.FC<{ user: any; onLogout?: () => v
       setUploadError(err?.message || 'Upload failed');
     } finally {
       setUploadingFile(false);
+      e.target.value = '';
     }
   };
 
@@ -740,9 +741,13 @@ export const DigitalMarketingWorkspace: React.FC<{ user: any; onLogout?: () => v
                       if (!f) return;
                       setUploadingAdPost(true);
                       try {
+                        setUploadError('');
                         setAdPostUrl(await uploadDigitalMarketingMedia(f));
+                      } catch (err: any) {
+                        setUploadError(err?.message || 'Ad post upload failed');
                       } finally {
                         setUploadingAdPost(false);
+                        e.target.value = '';
                       }
                     }}
                   />
@@ -809,6 +814,7 @@ export const DigitalMarketingWorkspace: React.FC<{ user: any; onLogout?: () => v
                         setUploadError(err?.message || 'File upload failed');
                       } finally {
                         setUploadingAdShot(false);
+                        e.target.value = '';
                       }
                     }}
                   />
@@ -828,10 +834,10 @@ export const DigitalMarketingWorkspace: React.FC<{ user: any; onLogout?: () => v
               </div>
               <button
                 type="submit"
-                disabled={savingAd}
+                disabled={savingAd || uploadingAdPost || uploadingAdShot}
                 className="w-full py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700 disabled:opacity-50"
               >
-                {savingAd ? 'Saving...' : 'Save Meta Ad'}
+                {uploadingAdPost || uploadingAdShot ? 'Waiting for upload...' : savingAd ? 'Saving...' : 'Save Meta Ad'}
               </button>
             </form>
 

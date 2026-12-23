@@ -413,7 +413,67 @@ function registerDigitalMarketing(app, { auth, adminRole, database, supabase, bc
     }
   });
 
-  // 12. Upload Image or Video (up to 20 MB) to Supabase Storage for exact-quality download
+  const DM_DOC_MIMES = {
+    pdf: 'application/pdf',
+    csv: 'text/csv',
+    xls: 'application/vnd.ms-excel',
+    xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    doc: 'application/msword',
+    docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  };
+  const DM_ALLOWED_DOC_MIMES = new Set(Object.values(DM_DOC_MIMES));
+
+  function resolveDmMime(fileName, rawMime) {
+    let detectedMime = String(rawMime || 'application/octet-stream').split(';')[0].trim().toLowerCase() || 'application/octet-stream';
+    const extLower = (String(fileName || '').split('.').pop() || '').toLowerCase();
+    if (detectedMime === 'application/octet-stream' && DM_DOC_MIMES[extLower]) {
+      detectedMime = DM_DOC_MIMES[extLower];
+    }
+    const allowed = detectedMime.startsWith('image/') || detectedMime.startsWith('video/') || DM_ALLOWED_DOC_MIMES.has(detectedMime);
+    const ext = (extLower || detectedMime.split('/')[1] || 'bin').replace(/[^a-z0-9]/gi, '').slice(0, 8) || 'bin';
+    return { detectedMime, allowed, ext };
+  }
+
+  // 12a. Create signed direct upload URL (bypasses Vercel 4.5 MB body limit; supports up to 20 MB)
+  app.post('/api/digital-marketing/upload-url', auth, async (req, res) => {
+    try {
+      const { fileName, mimeType, size } = req.body || {};
+      const fileSize = Number(size || 0);
+      if (fileSize > 20 * 1024 * 1024) {
+        return res.status(413).json({ ok: false, error: 'File exceeds 20 MB limit' });
+      }
+      const { detectedMime, allowed, ext } = resolveDmMime(fileName, mimeType);
+      if (!allowed) {
+        return res.status(400).json({ ok: false, error: 'Only image, video, PDF, CSV, Excel, and Word files are allowed' });
+      }
+      if (!supabase?.storage) {
+        return res.status(503).json({ ok: false, error: 'Storage is not configured for direct uploads' });
+      }
+      const today = new Date().toISOString().slice(0, 10);
+      const bucket = 'digital-marketing';
+      await supabase.storage.createBucket(bucket, { public: true }).catch(() => {});
+      const cleanName = `${Date.now()}-${crypto.randomBytes(4).toString('hex')}.${ext}`;
+      const path = `${today}/${cleanName}`;
+      const { data: signed, error: signErr } = await supabase.storage.from(bucket).createSignedUploadUrl(path);
+      if (signErr || !signed?.signedUrl) {
+        return res.status(500).json({ ok: false, error: signErr?.message || 'Could not create upload URL' });
+      }
+      const { data: pub } = supabase.storage.from(bucket).getPublicUrl(path);
+      return res.json({
+        ok: true,
+        signedUrl: signed.signedUrl,
+        token: signed.token || '',
+        path,
+        publicUrl: pub.publicUrl,
+        mimeType: detectedMime,
+        folder: today,
+      });
+    } catch (err) {
+      return res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  // 12b. Upload Image or Video (up to 20 MB) to Supabase Storage for exact-quality download
   app.post('/api/digital-marketing/upload', express.raw({ type: 'application/octet-stream', limit: '25mb' }), express.json({ limit: '28mb' }), auth, async (req, res) => {
     try {
       let buffer;
@@ -433,20 +493,9 @@ function registerDigitalMarketing(app, { auth, adminRole, database, supabase, bc
         fileName = fn || '';
         buffer = Buffer.from(b64, 'base64');
       }
-      const extLower = (String(fileName || '').split('.').pop() || '').toLowerCase();
-      const docMimes = {
-        pdf: 'application/pdf',
-        csv: 'text/csv',
-        xls: 'application/vnd.ms-excel',
-        xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        doc: 'application/msword',
-        docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-      };
-      if (detectedMime === 'application/octet-stream' && docMimes[extLower]) {
-        detectedMime = docMimes[extLower];
-      }
-      const allowedDocs = new Set(Object.values(docMimes));
-      if (!detectedMime.startsWith('image/') && !detectedMime.startsWith('video/') && !allowedDocs.has(detectedMime)) {
+      const resolved = resolveDmMime(fileName, detectedMime);
+      detectedMime = resolved.detectedMime;
+      if (!resolved.allowed) {
         return res.status(400).json({ ok: false, error: 'Only image, video, PDF, CSV, Excel, and Word files are allowed' });
       }
       if (buffer.length > 20 * 1024 * 1024) {
@@ -461,7 +510,7 @@ function registerDigitalMarketing(app, { auth, adminRole, database, supabase, bc
       const today = new Date().toISOString().slice(0, 10);
       const bucket = 'digital-marketing';
       await supabase.storage.createBucket(bucket, { public: true }).catch(() => {});
-      const ext = (String(fileName || '').split('.').pop() || detectedMime.split('/')[1] || 'bin').replace(/[^a-z0-9]/gi, '').slice(0, 8);
+      const ext = resolved.ext;
       const cleanName = `${Date.now()}-${crypto.randomBytes(4).toString('hex')}.${ext}`;
       const path = `${today}/${cleanName}`;
       const { error: upErr } = await supabase.storage.from(bucket).upload(path, buffer, {

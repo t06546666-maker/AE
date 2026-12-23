@@ -38,7 +38,9 @@ export const SalesPosterRequests: React.FC = () => {
   const [deadline, setDeadline] = useState('');
   const [referenceImageUrl, setReferenceImageUrl] = useState('');
   const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
 
   const load = async () => {
     try {
@@ -64,18 +66,23 @@ export const SalesPosterRequests: React.FC = () => {
   const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setUploadError('');
     setUploading(true);
     try {
       const url = await uploadDigitalMarketingMedia(file);
       setReferenceImageUrl(url);
+    } catch (err: any) {
+      setUploadError(err?.message || 'Upload failed. Please try again.');
     } finally {
       setUploading(false);
+      e.target.value = '';
     }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title) return;
+    if (!title || uploading) return;
+    setSubmitError('');
     setSubmitting(true);
     try {
       await apiFetch('/api/digital-marketing/requests', {
@@ -93,7 +100,10 @@ export const SalesPosterRequests: React.FC = () => {
       setDetails('');
       setDeadline('');
       setReferenceImageUrl('');
+      setUploadError('');
       await load();
+    } catch (err: any) {
+      setSubmitError(err?.message || 'Could not submit request. Please try again.');
     } finally {
       setSubmitting(false);
     }
@@ -156,6 +166,9 @@ export const SalesPosterRequests: React.FC = () => {
               <span>{uploading ? 'Uploading...' : 'Choose Image / Video'}</span>
               <input type="file" accept="image/*,video/*" onChange={handleFile} className="hidden" />
             </label>
+            {uploadError && (
+              <div className="mt-1 text-xs font-medium text-rose-600">{uploadError}</div>
+            )}
             {referenceImageUrl && (
               isVideoUrl(referenceImageUrl) ? (
                 <video src={referenceImageUrl} controls className="mt-2 max-h-32 rounded-xl border w-full" />
@@ -183,13 +196,16 @@ export const SalesPosterRequests: React.FC = () => {
               className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
             />
           </div>
+          {submitError && (
+            <div className="text-xs font-medium text-rose-600">{submitError}</div>
+          )}
           <button
             type="submit"
-            disabled={submitting}
-            className="w-full py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700 flex items-center justify-center gap-2"
+            disabled={submitting || uploading}
+            className="w-full py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700 disabled:opacity-50 flex items-center justify-center gap-2"
           >
             <Send className="w-4 h-4" />
-            {submitting ? 'Submitting...' : 'Submit to Digital Marketing'}
+            {uploading ? 'Waiting for upload...' : submitting ? 'Submitting...' : 'Submit to Digital Marketing'}
           </button>
         </form>
 
@@ -241,7 +257,11 @@ export const SalesPosterRequests: React.FC = () => {
                 <div key={r.id} className="p-4 flex items-center justify-between gap-4">
                   <div className="flex items-center gap-3">
                     {r.finalPosterUrl || r.referenceImageUrl ? (
-                      <img src={r.finalPosterUrl || r.referenceImageUrl} alt={r.title} className="w-12 h-12 rounded-xl object-cover border" />
+                      isVideoUrl(r.finalPosterUrl || r.referenceImageUrl) ? (
+                        <video src={r.finalPosterUrl || r.referenceImageUrl} className="w-12 h-12 rounded-xl object-cover border" muted />
+                      ) : (
+                        <img src={r.finalPosterUrl || r.referenceImageUrl} alt={r.title} className="w-12 h-12 rounded-xl object-cover border" />
+                      )
                     ) : (
                       <div className="w-12 h-12 rounded-xl bg-slate-100 flex items-center justify-center text-slate-400">
                         <ImageIcon className="w-5 h-5" />

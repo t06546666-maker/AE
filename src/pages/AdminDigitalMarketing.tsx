@@ -89,6 +89,7 @@ export const AdminDigitalMarketing: React.FC = () => {
   const [deadline, setDeadline] = useState('');
   const [referenceImageUrl, setReferenceImageUrl] = useState('');
   const [uploadingRef, setUploadingRef] = useState(false);
+  const [refUploadError, setRefUploadError] = useState('');
   const [savingProject, setSavingProject] = useState(false);
 
   // Add Staff Modal
@@ -143,18 +144,23 @@ export const AdminDigitalMarketing: React.FC = () => {
   const handleRefFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setRefUploadError('');
     setUploadingRef(true);
     try {
       const url = await uploadDigitalMarketingMedia(file);
       setReferenceImageUrl(url);
+    } catch (err: any) {
+      setRefUploadError(err?.message || 'Upload failed. Please try again.');
     } finally {
       setUploadingRef(false);
+      e.target.value = '';
     }
   };
 
   const handleCreateProject = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title) return;
+    if (!title || uploadingRef) return;
+    setAdminError('');
     setSavingProject(true);
     try {
       const chosen = staff.find((s) => s.id === assignedToUid);
@@ -174,7 +180,10 @@ export const AdminDigitalMarketing: React.FC = () => {
       setDetails('');
       setDeadline('');
       setReferenceImageUrl('');
+      setRefUploadError('');
       await load();
+    } catch (err: any) {
+      setAdminError(err?.message || 'Failed to assign project.');
     } finally {
       setSavingProject(false);
     }
@@ -401,6 +410,9 @@ export const AdminDigitalMarketing: React.FC = () => {
                 <span>{uploadingRef ? 'Uploading...' : 'Choose Image / Video'}</span>
                 <input type="file" accept="image/*,video/*" onChange={handleRefFile} className="hidden" />
               </label>
+              {refUploadError && (
+                <div className="mt-1 text-xs font-medium text-rose-600">{refUploadError}</div>
+              )}
               {referenceImageUrl && (
                 isVideoUrl(referenceImageUrl) ? (
                   <video src={referenceImageUrl} controls className="mt-2 max-h-32 rounded-xl border w-full" />
@@ -421,11 +433,11 @@ export const AdminDigitalMarketing: React.FC = () => {
             </div>
             <button
               type="submit"
-              disabled={savingProject}
-              className="w-full py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700 flex items-center justify-center gap-2"
+              disabled={savingProject || uploadingRef}
+              className="w-full py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700 disabled:opacity-50 flex items-center justify-center gap-2"
             >
               <Send className="w-4 h-4" />
-              {savingProject ? 'Assigning...' : 'Assign Project'}
+              {uploadingRef ? 'Waiting for upload...' : savingProject ? 'Assigning...' : 'Assign Project'}
             </button>
           </form>
 
@@ -439,7 +451,11 @@ export const AdminDigitalMarketing: React.FC = () => {
                   <div key={r.id} className="p-4 flex items-center justify-between gap-4">
                     <div className="flex items-center gap-3">
                       {r.finalPosterUrl || r.referenceImageUrl ? (
-                        <img src={r.finalPosterUrl || r.referenceImageUrl} alt={r.title} className="w-12 h-12 rounded-xl object-cover border" />
+                        isVideoUrl(r.finalPosterUrl || r.referenceImageUrl) ? (
+                          <video src={r.finalPosterUrl || r.referenceImageUrl} className="w-12 h-12 rounded-xl object-cover border" muted />
+                        ) : (
+                          <img src={r.finalPosterUrl || r.referenceImageUrl} alt={r.title} className="w-12 h-12 rounded-xl object-cover border" />
+                        )
                       ) : (
                         <div className="w-12 h-12 rounded-xl bg-slate-100 flex items-center justify-center text-slate-400">
                           <ImageIcon className="w-5 h-5" />
@@ -689,6 +705,18 @@ export const AdminDigitalMarketing: React.FC = () => {
                           </span>
                         </div>
                         {r.details && <p className="text-xs text-slate-500">{r.details}</p>}
+                        {r.referenceImageUrl && (
+                          <div className="pt-2 flex items-center gap-3 flex-wrap">
+                            <span className="text-[11px] font-semibold text-slate-500 uppercase">Reference:</span>
+                            {isVideoUrl(r.referenceImageUrl) ? (
+                              <video src={r.referenceImageUrl} controls className="max-h-28 rounded-xl border" />
+                            ) : (
+                              <a href={r.referenceImageUrl} target="_blank" rel="noreferrer">
+                                <img src={r.referenceImageUrl} alt={`${r.title} reference`} className="max-h-24 rounded-xl border" />
+                              </a>
+                            )}
+                          </div>
+                        )}
                         {r.finalPosterUrl && (
                           <div className="pt-2 flex items-center gap-3 flex-wrap">
                             {isVideoUrl(r.finalPosterUrl) ? (
