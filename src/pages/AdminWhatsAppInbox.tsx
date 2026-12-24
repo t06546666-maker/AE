@@ -655,7 +655,13 @@ export function AdminWhatsAppInbox() {
               <input
                 placeholder="Search customer, phone, message…"
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setSearch(next);
+                  if (next.trim() && statusFilter !== 'all') {
+                    setStatusFilter('all');
+                  }
+                }}
               />
             </div>
 
@@ -685,8 +691,27 @@ export function AdminWhatsAppInbox() {
             ) : conversations.length === 0 ? (
               <div className="wa-empty-chat">
                 <MessageCircle size={28} />
-                <div style={{ fontWeight: 700, color: 'var(--text)' }}>No conversations yet</div>
-                <small>Incoming WhatsApp messages and outgoing AE templates will appear here automatically.</small>
+                <div style={{ fontWeight: 700, color: 'var(--text)' }}>
+                  {search.trim()
+                    ? `No match for "${search.trim()}" in ${statusFilter}`
+                    : statusFilter !== 'all'
+                      ? `No ${statusFilter} conversations`
+                      : 'No conversations yet'}
+                </div>
+                <small>
+                  {statusFilter !== 'all'
+                    ? `Try switching to All (${counts.all}) to view every conversation.`
+                    : 'Incoming WhatsApp messages and outgoing AE templates will appear here automatically.'}
+                </small>
+                {statusFilter !== 'all' && (
+                  <button
+                    type="button"
+                    className="button secondary"
+                    onClick={() => setStatusFilter('all')}
+                  >
+                    Show All ({counts.all})
+                  </button>
+                )}
               </div>
             ) : (
               conversations.map((conv) => {

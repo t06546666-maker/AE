@@ -1089,10 +1089,22 @@ function createWhatsAppInboxService({
         const search = String(req.query.search || '').trim().toLowerCase();
         const limit = Math.min(200, Math.max(1, Number(req.query.limit || 100)));
         const db = await database();
-        const snap = await db.collection(CONVERSATIONS_COL).limit(300).get();
-        const all = snap.docs
-          .map((d) => decorateConversation(d.data() || {}, d.id))
-          .sort((a, b) => b.lastMessageAt - a.lastMessageAt);
+        let snap;
+        try {
+          snap = await db.collection(CONVERSATIONS_COL).orderBy('lastMessageAt', 'desc').limit(500).get();
+        } catch {
+          snap = await db.collection(CONVERSATIONS_COL).limit(500).get();
+        }
+        const byId = new Map();
+        snap.docs.forEach((d) => byId.set(d.id, decorateConversation(d.data() || {}, d.id)));
+        if (search) {
+          const exactPhone = canonicalPhone(search);
+          if (exactPhone && !byId.has(exactPhone)) {
+            const direct = await db.collection(CONVERSATIONS_COL).doc(exactPhone).get();
+            if (direct.exists) byId.set(direct.id, decorateConversation(direct.data() || {}, direct.id));
+          }
+        }
+        const all = Array.from(byId.values()).sort((a, b) => b.lastMessageAt - a.lastMessageAt);
 
         const counts = {
           all: all.length,
