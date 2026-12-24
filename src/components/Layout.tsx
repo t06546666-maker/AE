@@ -32,6 +32,7 @@ const adminNav = [
   ['/admin/banners', 'Ad Banners', ImagePlus],
   ['/admin/customer-ui', 'Customer UI Editor', Settings2],
   ['/admin/notifications', 'Push Notifications', Bell],
+  ['/admin/whatsapp-inbox', 'WhatsApp Inbox', MessageSquare],
   ['/qr-common', 'QR Common', QrCode],
   ['/customers', 'nav.customers', Users],
   ['/admin/counter-staff', 'Counter Staff', UserCog],
@@ -89,6 +90,12 @@ export function Layout({ user, onLogout, children }: { user: UserProfile; onLogo
     queryFn: ({ signal }) => apiFetch<{ supabase: boolean; resend: boolean; whatsapp: boolean }>('/api/status', { signal }),
     staleTime: 60_000,
     refetchInterval: 120_000,
+  });
+  const waUnread = useQuery({
+    queryKey: ['wa-inbox-unread'],
+    queryFn: ({ signal }) => apiFetch<{ unreadConversations: number; unreadMessages: number }>('/api/admin/whatsapp-inbox/unread-count', { signal }),
+    enabled: user.role === 'admin',
+    refetchInterval: 10_000,
   });
   const notifications = useQuery({
     queryKey: ['notifications'],
@@ -275,7 +282,7 @@ export function Layout({ user, onLogout, children }: { user: UserProfile; onLogo
           <nav>
             {nav.map(([to, label, Icon]) => (
               <NavLink key={to} to={to} className={({ isActive }) => (user.role === 'field_manager' ? location.pathname === '/field' && new URLSearchParams(to.split('?')[1]).get('section') === (new URLSearchParams(location.search).get('section') || 'home') : isActive || (to === '/merchants' && location.pathname.startsWith('/merchants/'))) ? 'active' : ''}>
-                <Icon size={18} /><span>{label.startsWith('nav.') ? t(label) : uiText(label)}</span>{to === '/customer-orders' && user.role === 'merchant' && notifications.data?.unreadCount ? <b className="nav-badge">{notifications.data.unreadCount}</b> : null}
+                <Icon size={18} /><span>{label.startsWith('nav.') ? t(label) : uiText(label)}</span>{to === '/customer-orders' && user.role === 'merchant' && notifications.data?.unreadCount ? <b className="nav-badge">{notifications.data.unreadCount}</b> : null}{to === '/admin/whatsapp-inbox' && user.role === 'admin' && waUnread.data?.unreadMessages ? <b className="nav-badge">{waUnread.data.unreadMessages}</b> : null}
               </NavLink>
             ))}
           </nav>

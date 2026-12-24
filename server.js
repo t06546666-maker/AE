@@ -292,6 +292,40 @@ const supabaseAdmin = SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY
   : null;
 
 const merchantBilling = require('./backend/merchant-subscriptions.cjs').createMerchantSubscriptions({ db: supabaseAdmin, database: checkoutBillDatabase, razorpay, publicKey: process.env.RAZORPAY_KEY_ID || '' });
+const whatsappInbox = require('./backend/whatsapp-inbox.cjs').createWhatsAppInboxService({
+  database: checkoutBillDatabase,
+  supabase: supabaseAdmin,
+  pushToRole: (...args) => pushToRole(...args),
+  cleanText: (...args) => cleanText(...args),
+  getConfig: () => ({
+    apiVersion: WA_API_VERSION,
+    phoneId: WA_PHONE_ID,
+    token: WA_TOKEN,
+    verifyToken: WA_VERIFY_TOKEN,
+    appSecret: WA_APP_SECRET,
+    wabaId: process.env.WA_BUSINESS_ACCOUNT_ID || process.env.WABA_ID || '',
+    templateLanguage: WA_TEMPLATE_LANGUAGE,
+    timeoutMs: WA_REQUEST_TIMEOUT_MS,
+  }),
+  getConfiguredTemplates: () => [
+    { name: WA_REGISTRATION_TEMPLATE, language: WA_TEMPLATE_LANGUAGE, category: 'UTILITY', bodyText: 'Customer welcome / onboarding message' },
+    { name: WA_TEMPORARY_TEMPLATE, language: WA_TEMPLATE_LANGUAGE, category: 'UTILITY', bodyText: 'Customer temporary login credentials' },
+    { name: WA_CUSTOMER_UPDATE_TEMPLATE, language: WA_TEMPLATE_LANGUAGE, category: 'UTILITY', bodyText: 'Customer update message' },
+    { name: WA_CUSTOMER_USAGE_TEMPLATE, language: WA_TEMPLATE_LANGUAGE, category: 'UTILITY', bodyText: 'Customer AE usage guide' },
+    { name: WA_REWARD_TEMPLATE, language: WA_TEMPLATE_LANGUAGE, category: 'UTILITY', bodyText: 'Reward points receipt' },
+    { name: WA_REDEEM_TEMPLATE, language: WA_TEMPLATE_LANGUAGE, category: 'UTILITY', bodyText: 'Redemption receipt' },
+    { name: WA_MERCHANT_WELCOME_TEMPLATE, language: WA_TEMPLATE_LANGUAGE, category: 'UTILITY', bodyText: 'Merchant welcome message' },
+    { name: WA_MERCHANT_CREDENTIALS_TEMPLATE, language: WA_TEMPLATE_LANGUAGE, category: 'UTILITY', bodyText: 'Merchant account ready credentials' },
+    { name: WA_OFFER_TEMPLATE, language: WA_TEMPLATE_LANGUAGE, category: 'MARKETING', bodyText: 'Merchant offer campaign', headerType: 'IMAGE' },
+    { name: WA_MERCHANT_ORDER_TEMPLATE, language: WA_TEMPLATE_LANGUAGE, category: 'UTILITY', bodyText: 'Merchant new order alert' },
+    { name: WA_CUSTOMER_ORDER_STATUS_TEMPLATE, language: WA_TEMPLATE_LANGUAGE, category: 'UTILITY', bodyText: 'Customer order status update' },
+    { name: WA_SALON_CONFIRM_TEMPLATE, language: WA_TEMPLATE_LANGUAGE, category: 'UTILITY', bodyText: 'Salon booking confirmation' },
+    { name: WA_SALON_RESCHEDULE_TEMPLATE, language: WA_TEMPLATE_LANGUAGE, category: 'UTILITY', bodyText: 'Salon booking rescheduled' },
+    { name: WA_SALON_REJECT_TEMPLATE, language: WA_TEMPLATE_LANGUAGE, category: 'UTILITY', bodyText: 'Salon booking rejected' },
+    { name: WA_MILESTONE_TEMPLATE, language: WA_TEMPLATE_LANGUAGE, category: 'UTILITY', bodyText: 'AE milestone reward' },
+    { name: WA_OTP_TEMPLATE, language: WA_TEMPLATE_LANGUAGE, category: 'AUTHENTICATION', bodyText: 'Customer login OTP' },
+  ].filter((t) => Boolean(t.name)),
+});
 const customerWhatsAppPreferences = require('./backend/customer-whatsapp-preferences.cjs').createCustomerWhatsAppPreferences({ db: supabaseAdmin, database: checkoutBillDatabase });
 merchantBilling.register(app, { auth: requireAuth, merchantRole: requireRole('merchant'), adminRole: requireRole('admin') });
 const { LIVE_PUC_TEST_ID, isHiddenLiveMerchant, excludeHiddenLiveMerchant } = require('./backend/live-puc-test.cjs');
@@ -1275,6 +1309,15 @@ async function sendWhatsAppTemplate({
     // A delivery webhook may arrive before the HTTP response. Never downgrade it.
     if (messageType === 'salon_confirmation') acceptedUpdate = acceptedUpdate.in('status', ['queued', 'sent']);
     await acceptedUpdate;
+    void whatsappInbox.recordOutgoingMessage({
+      phone: recipient,
+      metaMessageId: messageId || null,
+      type: 'template',
+      template: { name: templateName, language: languageCode, components: components || [] },
+      source: 'automation',
+      automationType: messageType,
+      status: 'sent',
+    }).catch(() => {});
     return { sent: true, messageId, logId: messageLogId };
   } catch (error) {
     const apiError = error.response?.data?.error;
@@ -1292,6 +1335,17 @@ async function sendWhatsAppTemplate({
     }).eq('id', messageLogId);
     if (messageType === 'salon_confirmation') failureUpdate = failureUpdate.in('status', ['queued']);
     await failureUpdate;
+    void whatsappInbox.recordOutgoingMessage({
+      phone: recipient,
+      metaMessageId: null,
+      type: 'template',
+      template: { name: templateName, language: languageCode, components: components || [] },
+      source: 'automation',
+      automationType: messageType,
+      status: unconfirmed ? 'queued' : 'failed',
+      errorCode: unconfirmed ? 'AE_DELIVERY_UNCONFIRMED' : apiError?.code ? String(apiError.code) : null,
+      errorMessage,
+    }).catch(() => {});
     return {
       sent: false,
       unconfirmed,
@@ -1503,7 +1557,8 @@ async function sendOfferWhatsApp(recipientRow, mediaId) {
 }
 
 async function sendWhatsAppInteractive(recipient, interactive) {
-  if (WA_REGISTRATION_ONLY) return { sent: false, skipped: true, error: 'WhatsApp is limited to registration messages' };
+  const botAllowed = !WA_REGISTRATION_ONLY || await whatsappInbox.isBotAutoReplyEnabled();
+  if (!botAllowed) return { sent: false, skipped: true, error: 'WhatsApp is limited to registration messages' };
   if (!WA_TOKEN || !WA_PHONE_ID) {
     return { sent: false, error: 'WhatsApp Cloud API is not configured' };
   }
@@ -1517,14 +1572,25 @@ async function sendWhatsAppInteractive(recipient, interactive) {
       headers: { Authorization: `Bearer ${WA_TOKEN}`, 'Content-Type': 'application/json' },
       timeout: WA_REQUEST_TIMEOUT_MS,
     });
-    return { sent: true, messageId: response.data?.messages?.[0]?.id };
+    const messageId = response.data?.messages?.[0]?.id;
+    void whatsappInbox.recordOutgoingMessage({
+      phone: recipient,
+      metaMessageId: messageId || null,
+      type: 'interactive',
+      text: interactive?.body?.text || 'Interactive message',
+      source: 'automation',
+      automationType: 'bot_interactive',
+      status: 'sent',
+    }).catch(() => {});
+    return { sent: true, messageId };
   } catch (error) {
     return { sent: false, error: error.response?.data?.error?.message || error.message };
   }
 }
 
 async function sendWhatsAppText(recipient, body) {
-  if (WA_REGISTRATION_ONLY) return { sent: false, skipped: true, error: 'WhatsApp is limited to registration messages' };
+  const botAllowed = !WA_REGISTRATION_ONLY || await whatsappInbox.isBotAutoReplyEnabled();
+  if (!botAllowed) return { sent: false, skipped: true, error: 'WhatsApp is limited to registration messages' };
   if (!WA_TOKEN || !WA_PHONE_ID) {
     return { sent: false, error: 'WhatsApp Cloud API is not configured' };
   }
@@ -1538,7 +1604,17 @@ async function sendWhatsAppText(recipient, body) {
       headers: { Authorization: `Bearer ${WA_TOKEN}`, 'Content-Type': 'application/json' },
       timeout: WA_REQUEST_TIMEOUT_MS,
     });
-    return { sent: true, messageId: response.data?.messages?.[0]?.id };
+    const messageId = response.data?.messages?.[0]?.id;
+    void whatsappInbox.recordOutgoingMessage({
+      phone: recipient,
+      metaMessageId: messageId || null,
+      type: 'text',
+      text: body,
+      source: 'automation',
+      automationType: 'bot_reply',
+      status: 'sent',
+    }).catch(() => {});
+    return { sent: true, messageId };
   } catch (error) {
     return { sent: false, error: error.response?.data?.error?.message || error.message };
   }
@@ -6166,6 +6242,7 @@ require('./backend/puc-register.cjs').registerPuc(app, { db: supabaseAdmin, data
 require('./backend/salon-bookings.cjs').registerSalonBookings(app, { subscriptionAccess: merchantBilling.authorize, auth: requireAuth, customerAuth: requireCustomerAuth, merchantRole: requireRole('merchant'), database: checkoutBillDatabase, supabase: supabaseAdmin, background: scheduleBackground, pushCustomer: pushToCustomer, pushMerchant: pushToMerchant, sendWhatsApp: (WA_TOKEN && WA_PHONE_ID && WA_SALON_CONFIRM_TEMPLATE) ? ({ customerId, merchantId, recipient, components, event }) => sendWhatsAppTemplate({ customerId, merchantId, messageType: 'salon_confirmation', recipient, templateName: event === 'rejected' ? WA_SALON_REJECT_TEMPLATE : event === 'rescheduled' ? WA_SALON_RESCHEDULE_TEMPLATE : WA_SALON_CONFIRM_TEMPLATE, components, languageCode: WA_TEMPLATE_LANGUAGE }) : null, onboard: async (req, value, key) => { let status = 200, body; await onboardShopCustomer({ ...req, body: { name: value.name, phone: value.phone, amount: value.amount, rewardPercentage: value.rate, location: value.location || 'Salon Appointment' }, get: header => header.toLowerCase() === 'idempotency-key' ? key : req.get(header) }, { status(code) { status = code; return this; }, json(data) { body = data; return this; } }); return { status, body }; } });
 require('./backend/shop-chat.cjs').registerShopChat(app, { auth: requireAuth, customerAuth: requireCustomerAuth, merchantRole: requireRole('merchant'), database: checkoutBillDatabase, supabase: supabaseAdmin, pushCustomer: pushToCustomer, pushMerchant: pushToMerchant, cleanText });
 require('./backend/digital-marketing.cjs').registerDigitalMarketing(app, { auth: requireAuth, adminRole: requireRole('admin'), database: checkoutBillDatabase, supabase: supabaseAdmin, bcrypt: null });
+whatsappInbox.registerRoutes(app, { auth: requireAuth, adminRole: requireRole('admin') });
 
 app.get('/api/customers/scan/:code', requireAuth, requireRole('merchant'), async (req, res) => {
   const identifier = cleanText(req.params.code, 100);
@@ -7270,7 +7347,11 @@ app.get('/api/webhooks/whatsapp', (req, res) => {
   const mode = req.query['hub.mode'];
   const token = req.query['hub.verify_token'];
   const challenge = req.query['hub.challenge'];
-  if (mode === 'subscribe' && WA_VERIFY_TOKEN && token === WA_VERIFY_TOKEN) {
+  const validToken = typeof token === 'string'
+    && Boolean(WA_VERIFY_TOKEN)
+    && token.length === WA_VERIFY_TOKEN.length
+    && crypto.timingSafeEqual(Buffer.from(token), Buffer.from(WA_VERIFY_TOKEN));
+  if (mode === 'subscribe' && validToken) {
     return res.status(200).send(challenge);
   }
   return res.sendStatus(403);
@@ -7279,18 +7360,23 @@ app.get('/api/webhooks/whatsapp', (req, res) => {
 app.post('/api/webhooks/whatsapp', async (req, res) => {
   if (!WA_APP_SECRET || !req.rawBody) return res.sendStatus(503);
   const signature = req.headers['x-hub-signature-256'];
-  const expected = `sha256=${crypto
-    .createHmac('sha256', WA_APP_SECRET)
-    .update(req.rawBody)
-    .digest('hex')}`;
-  const validSignature = typeof signature === 'string'
-    && signature.length === expected.length
-    && crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected));
-  if (!validSignature) return res.sendStatus(401);
+  if (!whatsappInbox.verifyMetaWebhookSignature(req.rawBody, signature, WA_APP_SECRET)) {
+    return res.sendStatus(401);
+  }
 
   const entries = req.body?.entry || [];
   const statuses = entries.flatMap((entry) => entry.changes?.flatMap((change) => change.value?.statuses || []) || []);
   const messages = entries.flatMap((entry) => entry.changes?.flatMap((change) => change.value?.messages || []) || []);
+  const contactByWaId = new Map();
+  for (const entry of entries) {
+    for (const change of (entry.changes || [])) {
+      const contacts = Array.isArray(change.value?.contacts) ? change.value.contacts : [];
+      for (const c of contacts) {
+        const key = String(c?.wa_id || '').replace(/\D/g, '');
+        if (key) contactByWaId.set(key, c);
+      }
+    }
+  }
   try {
     // Persist opt-outs before acknowledging Meta; a storage failure must remain retryable.
     for (const message of messages) {
@@ -7303,6 +7389,10 @@ app.post('/api/webhooks/whatsapp', async (req, res) => {
     for (const item of statuses) {
       const status = item.status;
       if (!(status in statusRank) || !item.id) continue;
+      // Keep WhatsApp Inbox message delivery statuses synced in Firestore.
+      await whatsappInbox.recordStatusUpdate(item).catch((err) => {
+        console.warn('[wa-inbox] status sync warning:', err?.message || err);
+      });
       let { data: existing } = await supabaseAdmin
         .from('whatsapp_messages')
         .select('id,status,offer_recipient_id,campaign_id,meta_message_id')
@@ -7343,6 +7433,11 @@ app.post('/api/webhooks/whatsapp', async (req, res) => {
     }
     for (const message of messages) {
       if (!message?.id || !message?.from) continue;
+      // Record in Firestore WhatsApp Inbox with atomic deduplication and admin push alert.
+      const contact = contactByWaId.get(String(message.from || '').replace(/\D/g, '')) || null;
+      await whatsappInbox.recordIncomingMessage(message, contact).catch((err) => {
+        console.warn('[wa-inbox] inbound record warning:', err?.message || err);
+      });
       const { error } = await supabaseAdmin.from('whatsapp_inbound_messages').insert({
         meta_message_id: message.id,
         sender: normalizePhone(message.from),

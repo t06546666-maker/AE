@@ -40,6 +40,7 @@ const AdminDashboard = lazy(() => import('./pages/AdminDashboard').then(m => ({ 
 const AdminBanners = lazy(() => import('./pages/AdminBanners').then(m => ({ default: m.AdminBanners })));
 const AdminCustomerUi = lazy(() => import('./pages/AdminCustomerUi').then(m => ({ default: m.AdminCustomerUi })));
 const AdminNotifications = lazy(() => import('./pages/AdminNotifications').then(m => ({ default: m.AdminNotifications })));
+const AdminWhatsAppInbox = lazy(() => import('./pages/AdminWhatsAppInbox').then(m => ({ default: m.AdminWhatsAppInbox })));
 const MerchantOverview = lazy(() => import('./pages/MerchantOverview').then(m => ({ default: m.MerchantOverview })));
 const MerchantPoints = lazy(() => import('./pages/MerchantPoints').then(m => ({ default: m.MerchantPoints })));
 const ForgotPassword = lazy(() => import('./pages/ForgotPassword').then(m => ({ default: m.ForgotPassword })));
@@ -545,6 +546,7 @@ export function App() {
           <Route path="/admin/customer-ui" element={<RoleRoute user={user} role="admin"><AdminCustomerUi /></RoleRoute>} />
           <Route path="/banners" element={<Navigate to="/admin/banners" replace />} />
           <Route path="/admin/notifications" element={<RoleRoute user={user} role="admin"><AdminNotifications /></RoleRoute>} />
+          <Route path="/admin/whatsapp-inbox" element={<RoleRoute user={user} role="admin"><AdminWhatsAppInbox /></RoleRoute>} />
           <Route path="/field-managers/:id" element={<RoleRoute user={user} role="admin"><ReadOnlyProfiles kind="manager" /></RoleRoute>} />
           <Route path="/locations" element={<RoleRoute user={user} role="admin"><Locations /></RoleRoute>} />
           <Route path="/locations/:id" element={<RoleRoute user={user} role="admin"><LocationProfile /></RoleRoute>} />

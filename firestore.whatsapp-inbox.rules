@@ -1,0 +1,27 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Only Firebase-authenticated admins (custom claim `admin == true` or `role == 'admin'`)
+    // may read WhatsApp Inbox collections directly. All writes happen exclusively through
+    // the AE backend server using the Firebase Admin SDK (which bypasses client rules).
+    function isAeAdmin() {
+      return request.auth != null
+        && (request.auth.token.admin == true || request.auth.token.role == 'admin');
+    }
+
+    match /ae_wa_conversations/{phone} {
+      allow read: if isAeAdmin();
+      allow write: if false;
+
+      match /messages/{messageId} {
+        allow read: if isAeAdmin();
+        allow write: if false;
+      }
+    }
+
+    match /ae_wa_message_index/{indexId} {
+      allow read: if isAeAdmin();
+      allow write: if false;
+    }
+  }
+}
