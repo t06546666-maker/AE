@@ -1,3 +1,4 @@
+import {useAppUpdateSuccess} from './useAppUpdateSuccess';
 import {AdminAppUpdates} from './pages/AdminAppUpdates';
 import { useToast } from './toast';
 import { MerchantSubscriptionGate } from './components/MerchantSubscription';
@@ -144,6 +145,7 @@ export function App() {
   const [user, setUser] = useState<UserProfile | null>(null);
   useUsageTracking(user);
   const [restoring, setRestoring] = useState(Boolean(getAccessToken()));
+  useAppUpdateSuccess(!restoring);
   const [restoreError, setRestoreError] = useState('');
   const [restoreAttempt, setRestoreAttempt] = useState(0);
   const [pushSetupAttempt,setPushSetupAttempt]=useState(0);

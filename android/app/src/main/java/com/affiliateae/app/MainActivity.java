@@ -21,6 +21,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(UpiAppsPlugin.class);
+        registerPlugin(AppUpdateStatusPlugin.class);
         registerPlugin(AeVoiceAlertPlugin.class);
         super.onCreate(savedInstanceState);
 
