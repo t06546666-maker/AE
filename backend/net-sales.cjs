@@ -7,7 +7,7 @@ function salesAmount(order,details){
 }
 async function netOrders(db,orders,database){
  const details=await orderRewardDetails(db,orders);
- if(database){const bills=await require('./order-coupon-details.cjs').orderCouponDetails(database,orders);for(const [id,bill] of bills)details.set(id,{discountAmount:bill.discount});}
+ if(database){const bills=await require('./order-coupon-details.cjs').orderCouponDetails(database,orders);for(const [id,bill] of bills)details.set(id,{discountAmount:bill.merchantDiscount});}
  return orders.map(order=>({...order,amount:salesAmount(order,details.get(order.id))}));
 }
 async function netSales(db,orders,database){const rows=await netOrders(db,orders,database);return Math.round(rows.reduce((sum,row)=>sum+Math.round(row.amount*100),0))/100;}

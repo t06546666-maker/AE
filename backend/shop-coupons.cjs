@@ -12,18 +12,33 @@ function rewardRule(settings) {
  return {mode:rule.mode,amount:Number(rule.amount??100),min:Number(rule.min??0),max:Number(rule.max??200)};
 }
 function pickReward(rule, randomInt=crypto.randomInt) {return rule.mode==='fixed'?rule.amount:randomInt(rule.min,rule.max+1);}
+function qualifyingPurchaseNumber(settings) {
+ const value=settings?.qualifyingPurchaseNumber===undefined?1:settings.qualifyingPurchaseNumber;
+ if(!['string','number'].includes(typeof value)||String(value).trim()===''||!Number.isSafeInteger(Number(value))||Number(value)<1||Number(value)>10000)throw Object.assign(Error('Choose a completed purchase number from 1 to 10,000.'),{status:400});
+ return Number(value);
+}
 async function issueCoupon({database,customerId,orderId,purchaseMerchantId,push}){
  if(!customerId||!orderId||!purchaseMerchantId)return null;
  const db=await database(),ref=db.collection('ae_shop_coupons').doc(customerId),configRef=db.collection('ae_coupon_settings').doc('campaign');
  const result=await db.runTransaction(async tx=>{
   const existing=await tx.get(ref),config=await tx.get(configRef);if(existing.exists)return null;
   const current=config.data(),trigger=(current?.triggerShops||[]).find(s=>s.merchantId===purchaseMerchantId);
-  if(!current?.active||!trigger||trigger.issued>=trigger.limit)return null;
+  if(!current?.active||!trigger)return null;
+  const target=qualifyingPurchaseNumber(current),progressRef=db.collection('ae_coupon_purchase_progress').doc(customerId);
+  const eventRef=db.collection('ae_coupon_purchase_events').doc(crypto.createHash('sha256').update(JSON.stringify([customerId,orderId])).digest('hex'));
+  const [progress,event]=await Promise.all([tx.get(progressRef),tx.get(eventRef)]);
+  if(event.exists)return null; // A replay or an edit never advances the purchase count.
+  const previous=progress.data()?.completedPurchases??0;
+  if(!Number.isSafeInteger(previous)||previous<0)throw Error('Coupon purchase count needs review.');
+  const count=previous+1,completedAt=new Date().toISOString();
   const available=(current.shops||[]).filter(s=>s.merchantId!==purchaseMerchantId&&(s.issued||0)<s.limit);
-  if(!available.length)return null;
+  const eligible=count>=target&&(trigger.issued||0)<trigger.limit&&available.length>0;
+  tx.set(progressRef,{completedPurchases:count,lastOrderId:orderId,updatedAt:completedAt});
+  tx.create(eventRef,{customerId,orderId,purchaseMerchantId,purchaseNumber:count,requiredPurchaseNumber:target,rewardIssued:eligible,completedAt});
+  if(!eligible)return null;
   const shop=available[crypto.randomInt(available.length)],code=crypto.randomBytes(16).toString('hex'),now=Date.now();
   const value=pickReward(rewardRule(current));
-  const coupon={value,merchantId:shop.merchantId,merchantName:shop.name,code,status:'available',revealed:false,qualifyingOrderId:orderId,qualifyingMerchantId:purchaseMerchantId,issuedAt:new Date(now).toISOString(),expiresAt:new Date(now+7*86400000).toISOString()};
+  const coupon={value,merchantId:shop.merchantId,merchantName:shop.name,code,status:'available',revealed:false,qualifyingOrderId:orderId,qualifyingMerchantId:purchaseMerchantId,qualifyingPurchaseNumber:count,requiredPurchaseNumber:target,issuedAt:new Date(now).toISOString(),expiresAt:new Date(now+7*86400000).toISOString()};
   tx.create(db.collection('ae_coupon_codes').doc(code),{customerId});tx.create(ref,coupon);
   tx.update(configRef,{shops:current.shops.map(s=>s.merchantId===shop.merchantId?{...s,issued:(s.issued||0)+1}:s),triggerShops:current.triggerShops.map(s=>s.merchantId===purchaseMerchantId?{...s,issued:(s.issued||0)+1}:s)});
   return coupon;
@@ -50,7 +65,7 @@ function registerShopCoupons(app,{auth,customerAuth,adminRole,merchantRole,datab
  app.get('/api/admin/shop-coupons',auth,adminRole,wrap(async(req,res)=>{
   const db=await database(),doc=await db.collection('ae_coupon_settings').doc('campaign').get();
   const shops=await supabase.from('active_merchants').select('id,name').order('name');if(shops.error)throw shops.error;
-  const stored=doc.data()||{active:false,shops:[]},settings={...stored,triggerShops:stored.triggerShops||[]};
+  const stored=doc.data()||{active:false,shops:[]},settings={...stored,triggerShops:stored.triggerShops||[],qualifyingPurchaseNumber:qualifyingPurchaseNumber(stored)};
   const ready=configurationReady(settings);
   res.json({settings:{...settings,configurationReady:ready,issuanceEnabled:settings.active===true&&ready,...(!ready?{configurationMessage:'Select purchase-trigger shops and at least one different redemption shop for every trigger shop.'}:{})},merchants:shops.data||[]});
  }));
@@ -77,7 +92,8 @@ function registerShopCoupons(app,{auth,customerAuth,adminRole,merchantRole,datab
    const triggerShops=req.body.triggerShops===undefined?(old.triggerShops||[]):allocation(req.body.triggerShops,old.triggerShops||[],'purchase-trigger shops');
    if(req.body.triggerShops===undefined&&JSON.stringify(old.triggerShops||[])!==JSON.stringify(before.triggerShops||[]))fail('Campaign changed. Refresh and save again.');
    const reward=rewardRule({reward:req.body.reward===undefined?old.reward:req.body.reward});
-   const settings={active:req.body.active===true,shops,triggerShops,reward,schemaVersion:3,updatedAt:new Date().toISOString()};
+   const milestone=qualifyingPurchaseNumber({qualifyingPurchaseNumber:req.body.qualifyingPurchaseNumber===undefined?old.qualifyingPurchaseNumber:req.body.qualifyingPurchaseNumber});
+   const settings={active:req.body.active===true,shops,triggerShops,reward,qualifyingPurchaseNumber:milestone,schemaVersion:4,updatedAt:new Date().toISOString()};
    if(settings.active&&!configurationReady(settings))fail('Select purchase-trigger shops and a different redemption shop for each. Coupons cannot be used at the purchase shop.');
    tx.set(ref,settings);
   });res.json({success:true});
@@ -92,4 +108,4 @@ function registerShopCoupons(app,{auth,customerAuth,adminRole,merchantRole,datab
  app.post('/api/customer/shop-coupon/reveal',customerAuth,wrap(async(req,res)=>{const db=await database(),ref=db.collection('ae_shop_coupons').doc(req.customer.id);const coupon=await db.runTransaction(async tx=>{const doc=await tx.get(ref);if(!doc.exists)fail('No coupon is available.');const c=doc.data();if(display(c).status!=='available')fail('This coupon is no longer available.');tx.update(ref,{revealed:true,revealedAt:new Date().toISOString()});return {...c,revealed:true};});res.json({coupon:display(coupon)});}));
  app.post('/api/merchant/shop-coupons/redeem',auth,merchantRole,wrap(async(req,res)=>{const code=String(req.body.code||'').trim(),bill=Number(req.body.billAmount);if(!/^[a-f0-9]{32}$/.test(code)||!Number.isFinite(bill)||bill<1)fail('Enter the coupon code and a valid bill amount.');const db=await database();const result=await db.runTransaction(async tx=>{const index=await tx.get(db.collection('ae_coupon_codes').doc(code));if(!index.exists)fail('Coupon not found.');if(index.data().manualCouponId)fail('Open this coupon checkout link to redeem it with a purchase.');const ref=db.collection('ae_shop_coupons').doc(index.data().customerId),doc=await tx.get(ref),coupon=doc.data();if(!coupon||coupon.merchantId!==req.auth.profile.merchant_id)fail('This coupon is valid only at its selected shop.');if(coupon.qualifyingMerchantId===req.auth.profile.merchant_id)fail('This coupon cannot be used at the shop where it was earned.');if(coupon.status==='processing')fail('This coupon has a checkout in progress. Retry that checkout.');if(coupon.status==='redeemed')fail('This coupon has already been redeemed.');if(display(coupon).status==='expired')fail('This coupon has expired.');if(!coupon.revealed)fail('Ask the customer to scratch and reveal the coupon first.');const value=require('./checkout-coupon.cjs').couponValue(coupon);if(bill<value)fail('Bill must be at least ₹'+value+'.');tx.update(ref,{status:'redeemed',redeemedAt:new Date().toISOString(),redeemedBy:req.auth.profile.id,billAmount:bill,amountPayable:Math.round((bill-value)*100)/100});return {discount:value,amountPayable:Math.round((bill-value)*100)/100};});res.json({success:true,...result});}));
 }
-module.exports={registerShopCoupons,issueCoupon,configurationReady,rewardRule,pickReward};
+module.exports={registerShopCoupons,issueCoupon,configurationReady,rewardRule,pickReward,qualifyingPurchaseNumber};

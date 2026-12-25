@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict');
 const {registerShopCoupons,issueCoupon}=require('../backend/shop-coupons.cjs');
 const routes={},records=new Map(),pass=(req,res,next)=>next();
-const db={collection:name=>({doc:id=>({key:name+'/'+id})}),runTransaction:async fn=>fn({get:async ref=>({exists:records.has(ref.key),data:()=>records.get(ref.key)}),create:(ref,value)=>{assert(!records.has(ref.key));records.set(ref.key,value);},update:(ref,value)=>records.set(ref.key,{...records.get(ref.key),...value})})};
+const db={collection:name=>({doc:id=>({key:name+'/'+id})}),runTransaction:async fn=>fn({get:async ref=>({exists:records.has(ref.key),data:()=>records.get(ref.key)}),set:(ref,value)=>records.set(ref.key,value),create:(ref,value)=>{assert(!records.has(ref.key));records.set(ref.key,value);},update:(ref,value)=>records.set(ref.key,{...records.get(ref.key),...value})})};
 registerShopCoupons({get(){},put(){},post(path,...handlers){routes[path]=handlers.at(-1);}},{auth:pass,customerAuth:pass,adminRole:pass,merchantRole:pass,database:async()=>db,supabase:{}});
 const code='a'.repeat(32);records.set('ae_coupon_codes/'+code,{customerId:'customer'});records.set('ae_shop_coupons/customer',{merchantId:'shop',status:'available',value:100,revealed:true,expiresAt:new Date(Date.now()+86400000).toISOString()});
 async function redeem(shop,bill){let status=200,body;const res={set(){},status(s){status=s;return this;},json(value){body=value;}};await routes['/api/merchant/shop-coupons/redeem']({body:{code,billAmount:bill},auth:{profile:{merchant_id:shop,id:'merchant'}}},res);return {status,body};}

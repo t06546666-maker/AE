@@ -6440,7 +6440,7 @@ async function runMerchantCheckout(req, res) {
         const billRef = database.collection('ae_checkout_bills').doc(billId);
         const billReplay = await database.runTransaction(async tx => {
           if ((await tx.get(billRef)).exists) return true;
-          tx.set(billRef, { customerId: purchase.customer_id, merchantId: req.auth.profile.merchant_id, merchantName, total: amount, discount: totalDiscount, regularDiscount: Number(redemptionContext?.discountAmount || 0), campaignDiscount, campaignRevision: campaignQuote.revision, couponDiscount, couponCode: req.body.couponCode || null, payable: cashAmount, paymentMode: req.body.paymentMode === 'cash' ? 'cash' : 'customer_payment', paymentStatus: req.body.paymentMode === 'cash' ? 'paid' : 'pending', createdAt: Date.now(), dismissed: false });
+          tx.set(billRef, { customerId: purchase.customer_id, merchantId: req.auth.profile.merchant_id, merchantName, total: amount, discount: totalDiscount, regularDiscount: Number(redemptionContext?.discountAmount || 0), campaignDiscount, campaignRevision: campaignQuote.revision, campaignFunding: 'ae', aeContribution: campaignDiscount, merchantSalesAmount: Math.round((amount-Number(redemptionContext?.discountAmount||0)-couponDiscount)*100)/100, couponDiscount, couponCode: req.body.couponCode || null, payable: cashAmount, paymentMode: req.body.paymentMode === 'cash' ? 'cash' : 'customer_payment', paymentStatus: req.body.paymentMode === 'cash' ? 'paid' : 'pending', createdAt: Date.now(), dismissed: false });
         });
         if (couponReplay || billReplay) return res.status(200).json({ success: true, purchase, redemption, discountAmount: totalDiscount, campaignDiscount, couponDiscount, paymentMode: req.body.paymentMode || 'pilot_app_only', whatsapp: { skipped: true, reason: 'replay' } });
         if (req.body.paymentMode === 'cash') {
@@ -6512,11 +6512,11 @@ app.get('/api/orders', requireAuth, (req, res, next) => {
     orders: data.map((row) => ({
       earningPointsPer100: null, discountType: null, discountPercentage: null, discountAmount: null,
       ...rewardDetails.get(row.id),
-      ...(checkoutDiscounts.has(row.id)?{totalDiscountAmount:checkoutDiscounts.get(row.id).discount,campaignDiscount:checkoutDiscounts.get(row.id).campaignDiscount,couponDiscount:checkoutDiscounts.get(row.id).couponDiscount}:{}),
+      ...(checkoutDiscounts.has(row.id)?{totalDiscountAmount:checkoutDiscounts.get(row.id).discount,campaignDiscount:checkoutDiscounts.get(row.id).campaignDiscount,aeContribution:checkoutDiscounts.get(row.id).aeContribution,merchantSalesAmount:checkoutDiscounts.get(row.id).merchantSalesAmount,customerPayable:checkoutDiscounts.get(row.id).payable,couponDiscount:checkoutDiscounts.get(row.id).couponDiscount}:{}),
       id: row.id, orderNo: row.order_no, cid: row.customers?.customer_code,
       customer: row.customers?.name, phone: row.customers?.phone,
       email: row.customers?.email || '', amount: Number(row.amount),
-      salesAmount: require('./backend/net-sales.cjs').salesAmount(row, checkoutDiscounts.has(row.id) ? {discountAmount:checkoutDiscounts.get(row.id).discount} : rewardDetails.get(row.id)),
+      salesAmount: require('./backend/net-sales.cjs').salesAmount(row, checkoutDiscounts.has(row.id) ? {discountAmount:checkoutDiscounts.get(row.id).merchantDiscount} : rewardDetails.get(row.id)),
       merchant: row.merchants?.name || '', location: row.location,
       rewardPoints: Number(row.reward_points),
       rewardPercentage: Number(row.reward_percentage),

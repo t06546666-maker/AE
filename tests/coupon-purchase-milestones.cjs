@@ -1,0 +1,31 @@
+const assert=require('node:assert/strict');
+const {registerShopCoupons,issueCoupon,qualifyingPurchaseNumber}=require('../backend/shop-coupons.cjs');
+const A='11111111-1111-4111-8111-111111111111',B='22222222-2222-4222-8222-222222222222',rows=new Map(),routes={};let serial=Promise.resolve();
+const snapshot=key=>({exists:rows.has(key),data:()=>structuredClone(rows.get(key))});
+const db={collection:name=>({doc:id=>({key:name+'/'+id,get:async()=>snapshot(name+'/'+id)})}),runTransaction:fn=>{const next=serial.then(async()=>{let writing=false;const changes=[];const tx={get:async ref=>{assert(!writing,'Firestore reads must precede writes');return snapshot(ref.key);},set:(ref,value)=>{writing=true;changes.push(()=>rows.set(ref.key,structuredClone(value)));},create:(ref,value)=>{assert(!rows.has(ref.key));writing=true;changes.push(()=>rows.set(ref.key,structuredClone(value)));},update:(ref,value)=>{writing=true;changes.push(()=>rows.set(ref.key,{...rows.get(ref.key),...structuredClone(value)}));}};const result=await fn(tx);changes.forEach(fn=>fn());return result;});serial=next.catch(()=>{});return next;}};
+const database=async()=>db,settings=()=>rows.get('ae_coupon_settings/campaign');
+const config={active:true,qualifyingPurchaseNumber:5,reward:{mode:'fixed',amount:125},triggerShops:[{merchantId:A,name:'A',limit:100,issued:0},{merchantId:B,name:'B',limit:100,issued:0}],shops:[{merchantId:A,name:'A',limit:100,issued:0},{merchantId:B,name:'B',limit:100,issued:0}]};
+rows.set('ae_coupon_settings/campaign',structuredClone(config));
+const merchants=[{id:A,name:'A'},{id:B,name:'B'}],supabase={from:()=>({select(){return this;},in:async(_,ids)=>({data:merchants.filter(m=>ids.includes(m.id))}),order:async()=>({data:merchants})})};
+registerShopCoupons(Object.fromEntries(['get','put','post'].map(method=>[method,(path,...handlers)=>routes[method+path]=handlers.at(-1)])),{database,supabase});
+async function request(method,path,body){const res={code:200,set(){},status(n){this.code=n;return this;},json(body){this.body=body;return this;}};await routes[method+path]({body},res);return res;}
+const issue=(customerId,n,purchaseMerchantId=A)=>issueCoupon({database,customerId,orderId:'order-'+customerId+'-'+n,purchaseMerchantId});
+const count=customer=>rows.get('ae_coupon_purchase_progress/'+customer)?.completedPurchases||0;
+(async()=>{
+ assert.equal(qualifyingPurchaseNumber({}),1);for(const value of [0,-1,1.5,10001,'',null,true,[],{}])assert.throws(()=>qualifyingPurchaseNumber({qualifyingPurchaseNumber:value}));
+ assert.equal(await issue('outside',1,'unselected'),null);assert.equal(count('outside'),0);
+ settings().active=false;assert.equal(await issue('paused',1),null);assert.equal(count('paused'),0);settings().active=true;
+ for(let n=1;n<=3;n++)assert.equal(await issue('five',n,n%2?A:B),null);
+ await Promise.all([issue('five',4),issue('five',4)]);assert.equal(count('five'),4,'same completed transaction counts once');assert(!rows.has('ae_shop_coupons/five'));
+ const results=await Promise.all([issue('five',5,B),issue('five',5,B)]);assert.equal(results.filter(Boolean).length,1);assert.equal(results.find(Boolean).qualifyingPurchaseNumber,5);assert.equal(results.find(Boolean).requiredPurchaseNumber,5);assert.equal(results.find(Boolean).value,125);assert.equal(count('five'),5);
+ settings().qualifyingPurchaseNumber=6;for(let n=1;n<=5;n++)assert.equal(await issue('six',n),null);assert.equal((await issue('six',6)).qualifyingPurchaseNumber,6);
+ const body={active:true,shops:settings().shops.map(({merchantId,limit})=>({merchantId,limit})),triggerShops:settings().triggerShops.map(({merchantId,limit})=>({merchantId,limit}))};
+ let res=await request('put','/api/admin/shop-coupons',body);assert.equal(res.code,200);assert.equal(settings().qualifyingPurchaseNumber,6,'old admin clients preserve the configured milestone');
+ res=await request('put','/api/admin/shop-coupons',{...body,qualifyingPurchaseNumber:0});assert.equal(res.code,400);assert.equal(settings().qualifyingPurchaseNumber,6);
+ for(let n=1;n<=2;n++)assert.equal(await issue('changed',n),null);
+ res=await request('put','/api/admin/shop-coupons',{...body,qualifyingPurchaseNumber:1});assert.equal(res.code,200);assert(!rows.has('ae_shop_coupons/changed'),'changing settings alone does not award');
+ assert.equal(await issue('changed',2),null,'replaying a completed order after changing the rule never re-evaluates it');assert.equal(count('changed'),2);assert.equal((await issue('changed',3)).qualifyingPurchaseNumber,3);
+ assert.equal(await issue('five',6),null,'a changed milestone never reissues a previous automatic coupon');
+ assert.equal((await request('get','/api/admin/shop-coupons')).body.settings.qualifyingPurchaseNumber,1);
+ console.log('PASS: first/fifth/sixth completed-purchase settings, cross-shop count, pause/excluded shops, strict validation, duplicate/concurrent retry protection, old admin compatibility, future rule changes and no reissue/manual-coupon interference');
+})().catch(e=>{console.error(e);process.exitCode=1;});
