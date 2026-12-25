@@ -6329,6 +6329,23 @@ require('./backend/counter-customers.cjs').registerCounterCustomers(app, { ...co
 require('./backend/admin-counter-report.cjs').registerAdminCounterReport(app, { database: checkoutBillDatabase, supabase: supabaseAdmin, auth: requireAuth, adminRole: requireRole('admin') });
 require('./backend/counter-history.cjs').registerCounterHistory(app, { ...counterStaffAccess, database: checkoutBillDatabase, auth: requireAuth, merchantRole: requireRole('merchant') });
 require('./backend/counter-product-lists.cjs').registerCounterProductLists(app, { ...counterStaffAccess, db: supabaseAdmin, database: checkoutBillDatabase, imageUrl: signedOfferImageUrl, pushToCustomer, pushToMerchant, pushToRole });
+// Customer-entered amounts stay pending until the authenticated shop owner
+// confirms receipt. Never accept this internal receipt marker from a request body.
+function customerAmountBody(args) {
+  return { customerCode: args.customerCode, amount: args.amount, rewardPercentage: args.quote.pointsPer100, pointsToRedeem: args.quote.pointsToRedeem, discountType: args.quote.discountType, discountValue: args.quote.discountValue, campaignRevision: args.quote.campaignRevision, paymentMode: args.paymentMethod === 'cash' ? 'cash' : 'upi', location: 'Customer-entered checkout' };
+}
+require('./backend/customer-amount-checkout.cjs').register(app, {
+  database: checkoutBillDatabase, supabase: supabaseAdmin, customerAuth: requireCustomerAuth, auth: requireAuth, merchantRole: requireRole('merchant'), discount: redemptionDiscount, points: calculateFixedPurchasePoints, subscriptionAccess: merchantBilling.authorize, push: pushToMerchant, background: scheduleBackground,
+  reserve: args => {
+    const body = customerAmountBody(args);
+    return require('./backend/campaign-discounts.cjs').prepare({ database: checkoutBillDatabase, merchantId: args.merchantId, operationKey: 'customer-payment-' + args.requestId, bill: args.amount, regularDiscount: Number(args.quote.regularDiscount ?? args.quote.discountAmount - (args.quote.campaignDiscount || 0)), expectedRevision: args.quote.campaignRevision, context: { customerCode: body.customerCode, couponCode: null, requestedRate: body.rewardPercentage, pointsToRedeem: body.pointsToRedeem, paymentMode: body.paymentMode, location: body.location } });
+  },
+  checkout: async args => {
+    let status = 200, body;
+    await runMerchantCheckout({ customerAmountReceipt: { minimumBillAmount: args.minimumBillAmount }, auth: { profile: { role: 'merchant', merchant_id: args.merchantId } }, body: customerAmountBody(args), get: name => name.toLowerCase() === 'idempotency-key' ? 'customer-payment-' + args.requestId : undefined }, { status(code) { status = code; return this; }, json(value) { body = value; return this; } });
+    return { status, body };
+  },
+});
 require('./backend/shop-checkout-requests.cjs').registerShopRequests(app, { database: checkoutBillDatabase, supabase: supabaseAdmin, customerAuth: requireCustomerAuth, auth: requireAuth, merchantRole: requireRole('merchant'), adminRole: requireRole('admin'), push: pushToMerchant, background: scheduleBackground });
 
 require('./backend/counter-coupons.cjs').registerCounterCoupons(app, { ...counterStaffAccess, database: checkoutBillDatabase, subscriptionAccess: merchantBilling.authorize });
@@ -6374,7 +6391,7 @@ async function runMerchantCheckout(req, res) {
   let redemptionContext = null;
   if (pointsToRedeem > 0) {
     let minimumBill;
-    try { minimumBill = await redemptionMinimumBill(req.auth.profile.merchant_id); }
+    try { minimumBill = req.customerAmountReceipt ? req.customerAmountReceipt.minimumBillAmount : await redemptionMinimumBill(req.auth.profile.merchant_id); }
     catch { return res.status(503).json({ success: false, error: 'Could not verify the shop minimum bill. Please retry.' }); }
     if (amount < minimumBill) return res.status(400).json({ success: false, error: 'This shop requires a bill of at least ₹' + minimumBill + ' for redemption.' });
     const customerIsUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(customerCode);
@@ -6412,7 +6429,7 @@ async function runMerchantCheckout(req, res) {
       const isUuid = /^[a-f0-9-]{36}$/i.test(customerCode); const found = await supabaseAdmin.from('customers').select('id').eq(isUuid ? 'id' : 'customer_code', customerCode).maybeSingle();
       if (found.error || !found.data) return res.status(400).json({ error: 'Unable to verify coupon customer.' });
       checkoutResult = await require('./backend/checkout-coupon.cjs').checkoutWithCoupon({ database: checkoutBillDatabase, code: req.body.couponCode, merchantId: req.auth.profile.merchant_id, customerId: found.data.id, bill: amount, discount: Number(redemptionContext?.discountAmount || 0) + campaignDiscount, rate: requestedRate, pointsToRedeem, operationKey: checkoutOperationKey, context: { location: purchaseParameters.p_location, paymentMode: req.body.paymentMode || 'pilot_app_only' }, run: async key => { req.checkoutPurchaseStarted = true; return processPurchase(purchaseParameters, key, redemptionContext, true); } });
-    } else { req.checkoutPurchaseStarted = true; checkoutResult = await processPurchase(purchaseParameters, checkoutOperationKey, redemptionContext, campaignDiscount>0); }
+    } else { req.checkoutPurchaseStarted = true; checkoutResult = await processPurchase(purchaseParameters, checkoutOperationKey, redemptionContext, campaignDiscount>0 || Boolean(req.customerAmountReceipt)); }
   } catch (error) { return res.status(error.status || 503).json({ success: false, error: error.message || 'Coupon checkout unavailable.' }); }
   const { data, error, redemption: atomicRedemption, couponDiscount = 0, couponReplay = false } = checkoutResult;
   if (error || !data?.[0]) {
@@ -6440,7 +6457,7 @@ async function runMerchantCheckout(req, res) {
         const billRef = database.collection('ae_checkout_bills').doc(billId);
         const billReplay = await database.runTransaction(async tx => {
           if ((await tx.get(billRef)).exists) return true;
-          tx.set(billRef, { customerId: purchase.customer_id, merchantId: req.auth.profile.merchant_id, merchantName, total: amount, discount: totalDiscount, regularDiscount: Number(redemptionContext?.discountAmount || 0), campaignDiscount, campaignRevision: campaignQuote.revision, campaignFunding: 'ae', aeContribution: campaignDiscount, merchantSalesAmount: Math.round((amount-Number(redemptionContext?.discountAmount||0)-couponDiscount)*100)/100, couponDiscount, couponCode: req.body.couponCode || null, payable: cashAmount, paymentMode: req.body.paymentMode === 'cash' ? 'cash' : 'customer_payment', paymentStatus: req.body.paymentMode === 'cash' ? 'paid' : 'pending', createdAt: Date.now(), dismissed: false });
+          tx.set(billRef, { customerId: purchase.customer_id, merchantId: req.auth.profile.merchant_id, merchantName, total: amount, discount: totalDiscount, regularDiscount: Number(redemptionContext?.discountAmount || 0), campaignDiscount, campaignRevision: campaignQuote.revision, campaignFunding: 'ae', aeContribution: campaignDiscount, merchantSalesAmount: Math.round((amount-Number(redemptionContext?.discountAmount||0)-couponDiscount)*100)/100, couponDiscount, couponCode: req.body.couponCode || null, payable: cashAmount, paymentMode: req.customerAmountReceipt ? req.body.paymentMode : req.body.paymentMode === 'cash' ? 'cash' : 'customer_payment', paymentStatus: req.customerAmountReceipt || req.body.paymentMode === 'cash' ? 'paid' : 'pending', ...(req.customerAmountReceipt ? { paymentConfirmedBy: 'merchant', providerVerified: false } : {}), createdAt: Date.now(), dismissed: Boolean(req.customerAmountReceipt) });
         });
         if (couponReplay || billReplay) return res.status(200).json({ success: true, purchase, redemption, discountAmount: totalDiscount, campaignDiscount, couponDiscount, paymentMode: req.body.paymentMode || 'pilot_app_only', whatsapp: { skipped: true, reason: 'replay' } });
         if (req.body.paymentMode === 'cash') {
@@ -6455,7 +6472,9 @@ async function runMerchantCheckout(req, res) {
           cashPaymentRecorded = !cashPaymentError;
           if (cashPaymentError) console.warn('Cash payment record could not be saved:', cashPaymentError.message);
         }
-        if (req.body.paymentMode === 'cash') {
+        if (req.customerAmountReceipt) {
+          await pushToCustomer(purchase.customer_id, 'Payment confirmed by shop', `${merchantName} confirmed receipt of ₹${cashAmount.toFixed(2)}.`, { url: '/customer/transactions', orderId: billId, type: 'purchase' });
+        } else if (req.body.paymentMode === 'cash') {
           await pushToCustomer(purchase.customer_id, 'Cash payment confirmed ✓', `${merchantName}: ₹${cashAmount.toFixed(2)} received in cash. Your bill is ready in AE.`, { url: '/customer/home', type: 'checkout_bill', billId, paymentMode: 'cash' });
         } else {
           await pushToCustomer(purchase.customer_id, 'Your checkout bill', `${merchantName}: total ₹${amount.toFixed(2)}, discount ₹${totalDiscount.toFixed(2)}, payable ₹${cashAmount.toFixed(2)}.`, { url: '/customer/home', type: 'checkout_bill', billId });
