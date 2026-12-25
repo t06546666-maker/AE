@@ -1,4 +1,5 @@
 import './shop-coupons.css';
+import {AdminCampaignDiscounts} from './AdminCampaignDiscounts';
 import {AdminManualCoupons} from './ManualCoupons';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useQuery, useMutation } from '@tanstack/react-query';
@@ -28,12 +29,14 @@ function CouponShopPicker({kind,title,description,merchants,selected,onChange,bu
 export function AdminShopCoupons(){
  const visibility=useQuery({queryKey:['admin-coupon-visibility'],queryFn:()=>apiFetch<{visible:boolean}>('/api/admin/coupon-visibility')});
  const toggleVisibility=useMutation({mutationFn:(visible:boolean)=>apiFetch<{visible:boolean}>('/api/admin/coupon-visibility',{method:'PUT',body:JSON.stringify({visible})}),onSuccess:()=>{void visibility.refetch();}});
- const query=useQuery({queryKey:['shop-coupon-settings'],queryFn:({signal})=>apiFetch<{settings:{active:boolean;shops:Shop[];triggerShops?:Shop[];configurationReady?:boolean;issuanceEnabled?:boolean};merchants:{id:string;name:string}[]}>('/api/admin/shop-coupons',{signal}),refetchOnWindowFocus:false});
+ const query=useQuery({queryKey:['shop-coupon-settings'],queryFn:({signal})=>apiFetch<{settings:{active:boolean;reward?:{mode:'fixed'|'random';amount:number;min:number;max:number};shops:Shop[];triggerShops?:Shop[];configurationReady?:boolean;issuanceEnabled?:boolean};merchants:{id:string;name:string}[]}>('/api/admin/shop-coupons',{signal}),refetchOnWindowFocus:false});
+ const [reward,setReward]=useState<{mode:'fixed'|'random';amount:number;min:number;max:number}>({mode:'fixed',amount:100,min:0,max:200});
  const [shops,setShops]=useState<Shop[]>([]),[triggerShops,setTriggerShops]=useState<Shop[]>([]),[active,setActive]=useState(false),[message,setMessage]=useState('');
- useEffect(()=>{if(query.data){setShops(query.data.settings.shops);setTriggerShops(query.data.settings.triggerShops||[]);setActive(query.data.settings.active);}},[query.data]);
- const save=useMutation({mutationFn:()=>apiFetch('/api/admin/shop-coupons',{method:'PUT',body:JSON.stringify({shops:shops.map(({merchantId,limit})=>({merchantId,limit})),triggerShops:triggerShops.map(({merchantId,limit})=>({merchantId,limit})),active})}),onSuccess:()=>{setMessage('Purchase shops and redemption shops saved.');void query.refetch();}});
+ useEffect(()=>{if(query.data){setShops(query.data.settings.shops);setTriggerShops(query.data.settings.triggerShops||[]);setActive(query.data.settings.active);setReward(query.data.settings.reward||{mode:'fixed',amount:100,min:0,max:200});}},[query.data]);
+ const save=useMutation({mutationFn:()=>apiFetch('/api/admin/shop-coupons',{method:'PUT',body:JSON.stringify({shops:shops.map(({merchantId,limit})=>({merchantId,limit})),triggerShops:triggerShops.map(({merchantId,limit})=>({merchantId,limit})),active,reward})}),onSuccess:()=>{setMessage('Purchase shops and redemption shops saved.');void query.refetch();}});
  const merchants=query.data?.merchants||[],total=shops.reduce((n,s)=>n+s.limit,0),issued=shops.reduce((n,s)=>n+(s.issued||0),0),allowance=triggerShops.reduce((n,s)=>n+s.limit,0);
- const invalid=[...shops,...triggerShops].some(s=>!Number.isInteger(s.limit)||s.limit<Math.max(1,s.issued||0)||s.limit>10000)||shops.length>100||triggerShops.length>100;
+ const invalidReward=(reward.mode==='fixed'?[reward.amount]:[reward.min,reward.max]).some(n=>!Number.isInteger(n)||n<0||n>100000)||(reward.mode==='random'&&reward.min>reward.max);
+ const invalid=invalidReward||[...shops,...triggerShops].some(s=>!Number.isInteger(s.limit)||s.limit<Math.max(1,s.issued||0)||s.limit>10000)||shops.length>100||triggerShops.length>100;
  const uncovered=triggerShops.filter(t=>!shops.some(s=>s.merchantId!==t.merchantId));
  const ready=triggerShops.length>0&&uncovered.length===0;
  const busy=save.isPending||query.isPending||query.isError;
@@ -41,14 +44,15 @@ export function AdminShopCoupons(){
  return <main className="ac-coupons ac-admin">
   <header className="ac-title"><span className="ac-icon"><Gift/></span><div><h1>Coupon campaign</h1><p>Choose where customers earn coupons and where they can use them.</p></div><span className={'ac-status '+(query.data?.settings.issuanceEnabled?'ac-live':'')}>{query.data?.settings.issuanceEnabled?'Active':query.data?.settings.active?'Setup needed':'Inactive'}</span></header>
   <section className="panel" style={{padding:20,marginBottom:20}}><label className="ac-activation"><span><strong>Show coupon features</strong><small>Show My Coupons, scratch popup and checkout coupon redemption. Other app screens stay unchanged. Supported apps refresh within 30 seconds.</small></span><input type="checkbox" role="switch" aria-label="Show coupon features" checked={visibility.data?.visible===true} disabled={visibility.isPending||visibility.isError||toggleVisibility.isPending} onChange={e=>toggleVisibility.mutate(e.target.checked)}/></label>{(visibility.isError||toggleVisibility.isError)&&<p role="alert">Could not update coupon visibility. Please retry.</p>}</section>
+  <AdminCampaignDiscounts/>
   <AdminManualCoupons merchants={merchants}/>
-  <div className="ac-rules"><span>Automatic campaign: ₹100 per coupon</span><span>1 per customer</span><span>Valid for 7 days</span><span>Never at the purchase shop</span></div>
+  <div className="ac-rules"><span>{reward.mode==='fixed'?`Automatic coupon: ₹${reward.amount}`:`Automatic coupon: ₹${reward.min}–₹${reward.max}`}</span><span>Once after the first completed campaign purchase</span><span>Valid for 7 days</span><span>Never at the purchase shop</span></div>
   <div className="ac-campaign-layout"><div className="ac-picker-sections">
    {query.isPending?<section className="panel ac-picker"><p role="status">Loading shops…</p></section>:query.isError?<section className="panel ac-picker"><p role="alert">{query.error.message}</p><button className="button secondary" onClick={()=>void query.refetch()}>Retry</button></section>:<>
     <CouponShopPicker kind="purchase" title="Purchase shops" description="Only completed purchases at these shops trigger a coupon. Set each shop’s maximum allowance." merchants={merchants} selected={triggerShops} onChange={rows=>{setTriggerShops(rows);setMessage('');}} busy={busy}/>
     <CouponShopPicker kind="redemption" title="Redemption shops" description="Coupons are assigned from these shops while stock lasts. The purchase shop is always excluded." merchants={merchants} selected={shops} onChange={rows=>{setShops(rows);setMessage('');}} busy={busy}/>
    </>}
-  </div><aside className="ac-campaign-side"><section className="panel ac-allocation"><span className="ac-eyebrow">03 · CAMPAIGN SUMMARY</span><h2>Your allocation</h2><div className="ac-allocation-total"><strong>{Number.isFinite(total)?total:0}</strong><span>redemption coupons</span></div>
+  </div><aside className="ac-campaign-side"><section className="panel ac-allocation"><span className="ac-eyebrow">03 · CAMPAIGN SUMMARY</span><h2>Your allocation</h2><label>Coupon value<select value={reward.mode} disabled={busy} onChange={e=>setReward({...reward,mode:e.target.value as 'fixed'|'random'})}><option value="fixed">Fixed amount</option><option value="random">Random whole-rupee range</option></select></label>{(reward.mode==='fixed'?['amount'] as const:['min','max'] as const).map(key=><label key={key}>{key==='amount'?'Amount ₹':key==='min'?'Minimum ₹':'Maximum ₹'}<input type="number" min="0" max="100000" step="1" disabled={busy} value={Number.isNaN(reward[key])?'':reward[key]} onChange={e=>setReward({...reward,[key]:e.target.value===''?NaN:Number(e.target.value)})}/></label>)}<p>New coupons use this rule. Each value is picked once; existing coupons keep their amount. ₹0 is allowed in a random range.</p><div className="ac-allocation-total"><strong>{Number.isFinite(total)?total:0}</strong><span>redemption coupons</span></div>
    <div className="ac-totals-row"><span>Purchase shops</span><strong>{triggerShops.length}</strong></div><div className="ac-totals-row"><span>Purchase allowance</span><strong>{Number.isFinite(allowance)?allowance:0}</strong></div><div className="ac-totals-row"><span>Redemption shops</span><strong>{shops.length}</strong></div><div className="ac-totals-row"><span>Already issued</span><strong>{issued}</strong></div><div className="ac-totals-row"><span>Redemption stock remaining</span><strong>{Math.max(0,total-issued)||0}</strong></div>
    <div className="ac-selection-summary"><h3>Purchase shops</h3>{triggerShops.length?triggerShops.map(s=><div key={s.merchantId}><span>{name(s)}</span><strong>{s.limit}</strong></div>):<p>None selected</p>}<h3>Redeem at</h3>{shops.length?shops.map(s=><div key={s.merchantId}><span>{name(s)}</span><strong>{s.limit}</strong></div>):<p>None selected</p>}</div>
    <p className="ac-picker-description">Example: buy at AE → receive a Buy Chicken coupon → redeem only at Buy Chicken. The destination is assigned when the coupon is issued.</p>
@@ -80,13 +84,13 @@ export function CustomerShopCoupon() {
         <p role="alert">{(q.error as Error).message}</p>
       ) : c ? (
         <>
-          <strong className="text-3xl text-emerald-600">₹100 OFF</strong>
+          <strong className="text-3xl text-emerald-600">₹{c.value} OFF</strong>
           <p className="font-semibold text-gray-800">{c.merchantName} only</p>
           <p className="text-xs text-gray-500">Status: {c.status}</p>
           {c.status === 'available' && (
             <>
               <p className="text-sm text-gray-600 mt-2">
-                Show this code to the merchant at checkout for a bill of ₹100 or more:
+                Show this code to the merchant at checkout for a bill of ₹{Math.max(1,c.value)} or more:
               </p>
               <code style={{ overflowWrap: 'anywhere', userSelect: 'all', fontSize: 13, background: '#f1f5f9', padding: '4px 8px', borderRadius: 6, display: 'inline-block', marginTop: 4 }}>
                 {c.code}
@@ -116,13 +120,12 @@ export function MerchantShopCoupons() {
   });
 
   const bill = parseFloat(billAmount);
-  const validBill = Number.isFinite(bill) && bill >= 100;
-  const payable = validBill ? Math.max(0, bill - 100) : 0;
+  const validBill = Number.isFinite(bill) && bill >= 1;
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (!validBill || !code.trim() || redeem.isPending) return;
-    if (window.confirm(`Apply ₹100 coupon discount to this bill?\n\nOriginal Bill: ₹${bill.toFixed(2)}\nDiscount: ₹100.00\nCustomer Pays: ₹${payable.toFixed(2)}`)) {
+    if (window.confirm(`Redeem this coupon against the ₹${bill.toFixed(2)} bill? The saved coupon value will be applied.`)) {
       redeem.mutate();
     }
   }
@@ -130,8 +133,8 @@ export function MerchantShopCoupons() {
   return (
     <>
       <PageHeader
-        title="Redeem ₹100 Coupon"
-        subtitle="Apply a customer's ₹100 shop coupon discount to their bill. Minimum bill of ₹100 required."
+        title="Redeem Shop Coupon"
+        subtitle="Apply the coupon’s saved value at its assigned shop. The bill must cover the coupon value."
       />
 
       <section className="panel" style={{ maxWidth: 520, margin: '0 auto' }}>
@@ -152,52 +155,14 @@ export function MerchantShopCoupons() {
             <input
               required
               type="number"
-              min="100"
+              min="1"
               step="any"
-              placeholder="Minimum ₹100"
+              placeholder="Bill amount"
               value={billAmount}
               onChange={e => setBill(e.target.value)}
             />
           </label>
 
-          {validBill && (
-            <div
-              style={{
-                padding: '12px 14px',
-                background: '#f0fdf4',
-                border: '1px solid #bbf7d0',
-                borderRadius: 10,
-                fontSize: 13,
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 4
-              }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', color: '#374151' }}>
-                <span>Bill Total:</span>
-                <span>{formatCurrency(bill)}</span>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', color: '#16a34a', fontWeight: 700 }}>
-                <span>Coupon Discount:</span>
-                <span>- ₹100.00</span>
-              </div>
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  fontWeight: 800,
-                  fontSize: 14,
-                  borderTop: '1px solid #bbf7d0',
-                  paddingTop: 4,
-                  marginTop: 2,
-                  color: '#15803d'
-                }}
-              >
-                <span>Customer Amount Payable:</span>
-                <span>{formatCurrency(payable)}</span>
-              </div>
-            </div>
-          )}
 
           <button
             type="submit"
@@ -222,7 +187,7 @@ export function MerchantShopCoupons() {
                 <CheckCircle2 size={16} /> Coupon Redeemed Successfully!
               </div>
               <div style={{ fontSize: 12 }}>
-                Discount applied: ₹100.00 · Customer pays: {formatCurrency(redeem.data.amountPayable)}
+                Discount applied: {formatCurrency(redeem.data.discount)} · Customer pays: {formatCurrency(redeem.data.amountPayable)}
               </div>
             </div>
           )}

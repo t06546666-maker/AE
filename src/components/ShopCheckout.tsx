@@ -16,7 +16,7 @@ import './customer-scanner.css';
 import QrScanner from './QrScanner';
 import {ManualCouponCheckout,ManualCouponShopConfirm} from './ManualCoupons';
 
-type Request = {id:string;customerCode:string;merchantName:string;action:'earn'|'combined';status:string;expiresAt:number;manualCoupon?:boolean;counterFlow?:boolean;awaitingStaffAmount?:boolean;staffAmountFlow?:boolean;amount?:number;revision?:number;reason?:string;quote?:{discountAmount:number;payable:number;pointsToEarn:number;pointsToRedeem:number}};
+type Request = {id:string;customerCode:string;merchantName:string;action:'earn'|'combined';status:string;expiresAt:number;manualCoupon?:boolean;counterFlow?:boolean;awaitingStaffAmount?:boolean;staffAmountFlow?:boolean;amount?:number;revision?:number;reason?:string;quote?:{discountAmount:number;campaignDiscount?:number;regularDiscount?:number;payable:number;pointsToEarn:number;pointsToRedeem:number}};
 // Foreground fallback for web users or delayed FCM. React Query pauses it in
 // background tabs; push still invalidates this query immediately on phones.
 const REQUEST_POLL_MS = 1500;

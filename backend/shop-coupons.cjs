@@ -3,6 +3,15 @@ function configurationReady(settings) {
  const triggers=settings?.triggerShops||[],shops=settings?.shops||[];
  return triggers.length>0&&triggers.every(trigger=>shops.some(shop=>shop.merchantId!==trigger.merchantId&&shop.limit>0));
 }
+function rewardRule(settings) {
+ const rule=settings?.reward||{mode:'fixed',amount:100,min:0,max:200};
+ if(!['fixed','random'].includes(rule.mode))throw Object.assign(Error('Choose fixed or random coupon value.'),{status:400});
+ const integer=v=>['string','number'].includes(typeof v)&&v!==null&&v!==undefined&&typeof v!=='boolean'&&String(v).trim()!==''&&Number.isInteger(Number(v))&&Number(v)>=0&&Number(v)<=100000;
+ if(rule.mode==='fixed'&&!integer(rule.amount))throw Object.assign(Error('Enter a whole coupon amount from ₹0 to ₹1,00,000.'),{status:400});
+ if(rule.mode==='random'&&(!integer(rule.min)||!integer(rule.max)||Number(rule.max)<Number(rule.min)))throw Object.assign(Error('Enter a valid whole-rupee coupon range.'),{status:400});
+ return {mode:rule.mode,amount:Number(rule.amount??100),min:Number(rule.min??0),max:Number(rule.max??200)};
+}
+function pickReward(rule, randomInt=crypto.randomInt) {return rule.mode==='fixed'?rule.amount:randomInt(rule.min,rule.max+1);}
 async function issueCoupon({database,customerId,orderId,purchaseMerchantId,push}){
  if(!customerId||!orderId||!purchaseMerchantId)return null;
  const db=await database(),ref=db.collection('ae_shop_coupons').doc(customerId),configRef=db.collection('ae_coupon_settings').doc('campaign');
@@ -13,12 +22,13 @@ async function issueCoupon({database,customerId,orderId,purchaseMerchantId,push}
   const available=(current.shops||[]).filter(s=>s.merchantId!==purchaseMerchantId&&(s.issued||0)<s.limit);
   if(!available.length)return null;
   const shop=available[crypto.randomInt(available.length)],code=crypto.randomBytes(16).toString('hex'),now=Date.now();
-  const coupon={value:100,merchantId:shop.merchantId,merchantName:shop.name,code,status:'available',revealed:false,qualifyingOrderId:orderId,qualifyingMerchantId:purchaseMerchantId,issuedAt:new Date(now).toISOString(),expiresAt:new Date(now+7*86400000).toISOString()};
+  const value=pickReward(rewardRule(current));
+  const coupon={value,merchantId:shop.merchantId,merchantName:shop.name,code,status:'available',revealed:false,qualifyingOrderId:orderId,qualifyingMerchantId:purchaseMerchantId,issuedAt:new Date(now).toISOString(),expiresAt:new Date(now+7*86400000).toISOString()};
   tx.create(db.collection('ae_coupon_codes').doc(code),{customerId});tx.create(ref,coupon);
   tx.update(configRef,{shops:current.shops.map(s=>s.merchantId===shop.merchantId?{...s,issued:(s.issued||0)+1}:s),triggerShops:current.triggerShops.map(s=>s.merchantId===purchaseMerchantId?{...s,issued:(s.issued||0)+1}:s)});
   return coupon;
  });
- if(result&&push)await push(customerId,'Your ₹100 coupon is ready','Open My Coupons and scratch to reveal your selected shop.',{url:'/customer/coupons',type:'shop_coupon'});return result;
+ if(result&&push)await push(customerId,`Your ₹${result.value} coupon is ready`,'Open My Coupons and scratch to reveal your selected shop.',{url:'/customer/coupons',type:'shop_coupon'});return result;
 }
 function registerShopCoupons(app,{auth,customerAuth,adminRole,merchantRole,database,supabase}){
  const wrap=fn=>async(req,res)=>{res.set('Cache-Control','no-store');try{await fn(req,res);}catch(e){res.status(e.status||503).json({error:e.publicMessage||(e.status?e.message:null)||'Coupons are unavailable. Please try again.'});}};
@@ -66,7 +76,8 @@ function registerShopCoupons(app,{auth,customerAuth,adminRole,merchantRole,datab
    const shops=allocation(req.body.shops,old.shops||[],'redemption shops');
    const triggerShops=req.body.triggerShops===undefined?(old.triggerShops||[]):allocation(req.body.triggerShops,old.triggerShops||[],'purchase-trigger shops');
    if(req.body.triggerShops===undefined&&JSON.stringify(old.triggerShops||[])!==JSON.stringify(before.triggerShops||[]))fail('Campaign changed. Refresh and save again.');
-   const settings={active:req.body.active===true,shops,triggerShops,schemaVersion:2,updatedAt:new Date().toISOString()};
+   const reward=rewardRule({reward:req.body.reward===undefined?old.reward:req.body.reward});
+   const settings={active:req.body.active===true,shops,triggerShops,reward,schemaVersion:3,updatedAt:new Date().toISOString()};
    if(settings.active&&!configurationReady(settings))fail('Select purchase-trigger shops and a different redemption shop for each. Coupons cannot be used at the purchase shop.');
    tx.set(ref,settings);
   });res.json({success:true});
@@ -74,11 +85,11 @@ function registerShopCoupons(app,{auth,customerAuth,adminRole,merchantRole,datab
  app.post('/api/merchant/shop-coupons/verify',auth,merchantRole,wrap(async(req,res)=>{
   const customerCode=String(req.body.customerCode||'');const uuid=/^[a-f0-9-]{36}$/i.test(customerCode);const found=await supabase.from('customers').select('id').eq(uuid?'id':'customer_code',customerCode).maybeSingle();if(found.error)throw found.error;if(!found.data)fail('Customer not found.');
   const {coupon}=await require('./checkout-coupon.cjs').inspect({database,code:req.body.code,merchantId:req.auth.profile.merchant_id,customerId:found.data.id,bill:Number(req.body.billAmount),discount:Number(req.body.regularDiscount||0)});
-  res.json({valid:true,value:Math.min(Number(coupon.value||100),Math.max(0,Math.round((Number(req.body.billAmount)-Number(req.body.regularDiscount||0))*100)/100)),merchantName:coupon.merchantName,expiresAt:coupon.expiresAt});
+  res.json({valid:true,value:Math.min(Number(coupon.value??100),Math.max(0,Math.round((Number(req.body.billAmount)-Number(req.body.regularDiscount||0))*100)/100)),merchantName:coupon.merchantName,expiresAt:coupon.expiresAt});
  }));
  const display=c=>{if(!c)return null;const expiresAt=c.expiresAt||new Date(Date.parse(c.issuedAt)+7*86400000).toISOString();const expired=Date.parse(expiresAt)<=Date.now();return {value:c.value,revealed:!!c.revealed,issuedAt:c.issuedAt,code:c.code,merchantName:c.merchantName,merchantId:c.merchantId,...(c.revealed?{redeemAt:{merchantId:c.merchantId,name:c.merchantName},qrPayload:JSON.stringify({type:'ae-shop-coupon',version:1,code:c.code})}:{}),expiresAt,status:c.status==='redeemed'?'redeemed':c.status==='processing'?'processing':expired?'expired':'available',...(!c.revealed?{code:undefined,merchantName:undefined,merchantId:undefined}:{})};};
  app.get('/api/customer/shop-coupon',customerAuth,wrap(async(req,res)=>{const db=await database(),doc=await db.collection('ae_shop_coupons').doc(req.customer.id).get();res.json({coupon:display(doc.data())});}));
  app.post('/api/customer/shop-coupon/reveal',customerAuth,wrap(async(req,res)=>{const db=await database(),ref=db.collection('ae_shop_coupons').doc(req.customer.id);const coupon=await db.runTransaction(async tx=>{const doc=await tx.get(ref);if(!doc.exists)fail('No coupon is available.');const c=doc.data();if(display(c).status!=='available')fail('This coupon is no longer available.');tx.update(ref,{revealed:true,revealedAt:new Date().toISOString()});return {...c,revealed:true};});res.json({coupon:display(coupon)});}));
- app.post('/api/merchant/shop-coupons/redeem',auth,merchantRole,wrap(async(req,res)=>{const code=String(req.body.code||'').trim(),bill=Number(req.body.billAmount);if(!/^[a-f0-9]{32}$/.test(code)||!Number.isFinite(bill)||bill<100)fail('Enter the coupon code and a bill of at least ₹100.');const db=await database();const result=await db.runTransaction(async tx=>{const index=await tx.get(db.collection('ae_coupon_codes').doc(code));if(!index.exists)fail('Coupon not found.');if(index.data().manualCouponId)fail('Open this coupon checkout link to redeem it with a purchase.');const ref=db.collection('ae_shop_coupons').doc(index.data().customerId),doc=await tx.get(ref),coupon=doc.data();if(!coupon||coupon.merchantId!==req.auth.profile.merchant_id)fail('This coupon is valid only at its selected shop.');if(coupon.qualifyingMerchantId===req.auth.profile.merchant_id)fail('This coupon cannot be used at the shop where it was earned.');if(coupon.status==='processing')fail('This coupon has a checkout in progress. Retry that checkout.');if(coupon.status==='redeemed')fail('This coupon has already been redeemed.');if(display(coupon).status==='expired')fail('This coupon has expired.');if(!coupon.revealed)fail('Ask the customer to scratch and reveal the coupon first.');tx.update(ref,{status:'redeemed',redeemedAt:new Date().toISOString(),redeemedBy:req.auth.profile.id,billAmount:bill,amountPayable:Math.round((bill-100)*100)/100});return {discount:100,amountPayable:Math.round((bill-100)*100)/100};});res.json({success:true,...result});}));
+ app.post('/api/merchant/shop-coupons/redeem',auth,merchantRole,wrap(async(req,res)=>{const code=String(req.body.code||'').trim(),bill=Number(req.body.billAmount);if(!/^[a-f0-9]{32}$/.test(code)||!Number.isFinite(bill)||bill<1)fail('Enter the coupon code and a valid bill amount.');const db=await database();const result=await db.runTransaction(async tx=>{const index=await tx.get(db.collection('ae_coupon_codes').doc(code));if(!index.exists)fail('Coupon not found.');if(index.data().manualCouponId)fail('Open this coupon checkout link to redeem it with a purchase.');const ref=db.collection('ae_shop_coupons').doc(index.data().customerId),doc=await tx.get(ref),coupon=doc.data();if(!coupon||coupon.merchantId!==req.auth.profile.merchant_id)fail('This coupon is valid only at its selected shop.');if(coupon.qualifyingMerchantId===req.auth.profile.merchant_id)fail('This coupon cannot be used at the shop where it was earned.');if(coupon.status==='processing')fail('This coupon has a checkout in progress. Retry that checkout.');if(coupon.status==='redeemed')fail('This coupon has already been redeemed.');if(display(coupon).status==='expired')fail('This coupon has expired.');if(!coupon.revealed)fail('Ask the customer to scratch and reveal the coupon first.');const value=require('./checkout-coupon.cjs').couponValue(coupon);if(bill<value)fail('Bill must be at least ₹'+value+'.');tx.update(ref,{status:'redeemed',redeemedAt:new Date().toISOString(),redeemedBy:req.auth.profile.id,billAmount:bill,amountPayable:Math.round((bill-value)*100)/100});return {discount:value,amountPayable:Math.round((bill-value)*100)/100};});res.json({success:true,...result});}));
 }
-module.exports={registerShopCoupons,issueCoupon,configurationReady};
+module.exports={registerShopCoupons,issueCoupon,configurationReady,rewardRule,pickReward};

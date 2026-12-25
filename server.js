@@ -2266,6 +2266,7 @@ require('./backend/manual-customer-update.cjs').registerManualCustomerUpdate(app
 });
 require('./backend/admin-customer-guide.cjs').registerCustomerGuide(app, { auth: requireAuth, adminRole: requireRole('admin'), db: supabaseAdmin, normalizePhone, resolveWhatsApp: customerWhatsAppPreferences.inspect, sendTemplate: sendWhatsAppTemplate, appLink: WA_CUSTOMER_APP_LINK, instagramLink: WA_CUSTOMER_INSTAGRAM_LINK, usageTemplate: WA_CUSTOMER_USAGE_TEMPLATE });
 require('./backend/shop-coupons.cjs').registerShopCoupons(app, { auth: requireAuth, customerAuth: requireCustomerAuth, adminRole: requireRole('admin'), merchantRole: requireRole('merchant'), database: checkoutBillDatabase, supabase: supabaseAdmin });
+require('./backend/campaign-discounts.cjs').register(app, { auth: requireAuth, adminRole: requireRole('admin'), merchantRole: requireRole('merchant'), database: checkoutBillDatabase, supabase: supabaseAdmin });
 app.get('/api/admin/customers/:id/details', requireAuth, requireRole('admin'), async (req, res) => {
   const result = await supabaseAdmin.from('customers').select('id,customer_code,name,phone,email,created_at,registration_source,merchant_id').eq('id', req.params.id).maybeSingle();
   if (result.error) return res.status(500).json({ error: result.error.message });
@@ -6318,7 +6319,7 @@ app.post('/api/customer/checkout-bills/:id/dismiss', requireCustomerAuth, async 
 
 async function executeCounterCheckout(args) {
   let status=200,body;
-  await runMerchantCheckout({auth:{profile:{role:'merchant',merchant_id:args.merchantId}},body:{customerCode:args.customerCode,amount:args.amount,rewardPercentage:args.quote.pointsPer100,pointsToRedeem:args.quote.pointsToRedeem,discountType:args.quote.discountType,discountValue:args.quote.discountValue,couponCode:args.couponCode,paymentMode:'pilot_app_only',location:args.couponCode?'Coupon checkout':'Counter Staff: '+args.staffName},get:name=>name.toLowerCase()==='idempotency-key'?(args.couponCode?'coupon-request-':'counter-')+args.requestId:undefined},{status(code){status=code;return this;},json(value){body=value;return this;}});
+  await runMerchantCheckout({auth:{profile:{role:'merchant',merchant_id:args.merchantId}},body:{customerCode:args.customerCode,amount:args.amount,rewardPercentage:args.quote.pointsPer100,pointsToRedeem:args.quote.pointsToRedeem,discountType:args.quote.discountType,discountValue:args.quote.discountValue,couponCode:args.couponCode,campaignRevision:args.quote.campaignRevision,paymentMode:'pilot_app_only',location:args.couponCode?'Coupon checkout':'Counter Staff: '+args.staffName},get:name=>name.toLowerCase()==='idempotency-key'?(args.couponCode?'coupon-request-':'counter-')+args.requestId:undefined},{status(code){status=code;return this;},json(value){body=value;return this;}});
   return {status,body};
 }
 const counterStaffAccess = require('./backend/counter-staff.cjs').registerCounterStaff(app, { database: checkoutBillDatabase, supabase: supabaseAdmin, auth: requireAuth, merchantRole: requireRole('merchant'), customerAuth: requireCustomerAuth, normalizePhone, subscriptionAccess: merchantBilling.authorize, signingSecret: () => process.env.COUNTER_STAFF_JWT_SECRET || process.env.CUSTOMER_JWT_SECRET, discount: redemptionDiscount, points: calculateFixedPurchasePoints, pushCustomer: pushToCustomer, merchantPush: pushToMerchant, sendPush: sendPushNotification, background: scheduleBackground, checkout: executeCounterCheckout });
@@ -6388,6 +6389,12 @@ async function runMerchantCheckout(req, res) {
   }
 
   if (req.body.couponCode && redemptionContext) redemptionContext.discountAmount = Math.round(redemptionContext.discountAmount * 100) / 100;
+  let campaignQuote;
+  const checkoutOperationKey = cleanText(req.get('Idempotency-Key'), 120) || crypto.randomUUID();
+  try {
+    campaignQuote = await require('./backend/campaign-discounts.cjs').prepare({ database: checkoutBillDatabase, merchantId: req.auth.profile.merchant_id, operationKey: checkoutOperationKey, bill: amount, regularDiscount: Number(redemptionContext?.discountAmount || 0), expectedRevision: req.body.campaignRevision, context: { customerCode, couponCode: req.body.couponCode || null, requestedRate, pointsToRedeem, paymentMode: req.body.paymentMode || 'pilot_app_only', location: cleanText(req.body.location,160) } });
+  } catch (error) { return res.status(error.status || 503).json({ error: error.status ? error.message : 'Could not verify campaign discount. Retry this checkout.' }); }
+  const campaignDiscount = campaignQuote.campaignDiscount;
   let checkoutResult;
   try {
     const purchaseParameters = {
@@ -6404,8 +6411,8 @@ async function runMerchantCheckout(req, res) {
     if (req.body.couponCode) {
       const isUuid = /^[a-f0-9-]{36}$/i.test(customerCode); const found = await supabaseAdmin.from('customers').select('id').eq(isUuid ? 'id' : 'customer_code', customerCode).maybeSingle();
       if (found.error || !found.data) return res.status(400).json({ error: 'Unable to verify coupon customer.' });
-      checkoutResult = await require('./backend/checkout-coupon.cjs').checkoutWithCoupon({ database: checkoutBillDatabase, code: req.body.couponCode, merchantId: req.auth.profile.merchant_id, customerId: found.data.id, bill: amount, discount: Number(redemptionContext?.discountAmount || 0), rate: requestedRate, pointsToRedeem, operationKey: req.get('Idempotency-Key'), context: { location: purchaseParameters.p_location, paymentMode: req.body.paymentMode || 'pilot_app_only' }, run: async key => { req.checkoutPurchaseStarted = true; return processPurchase(purchaseParameters, key, redemptionContext, true); } });
-    } else { req.checkoutPurchaseStarted = true; checkoutResult = await processPurchase(purchaseParameters, req.get('Idempotency-Key'), redemptionContext); }
+      checkoutResult = await require('./backend/checkout-coupon.cjs').checkoutWithCoupon({ database: checkoutBillDatabase, code: req.body.couponCode, merchantId: req.auth.profile.merchant_id, customerId: found.data.id, bill: amount, discount: Number(redemptionContext?.discountAmount || 0) + campaignDiscount, rate: requestedRate, pointsToRedeem, operationKey: checkoutOperationKey, context: { location: purchaseParameters.p_location, paymentMode: req.body.paymentMode || 'pilot_app_only' }, run: async key => { req.checkoutPurchaseStarted = true; return processPurchase(purchaseParameters, key, redemptionContext, true); } });
+    } else { req.checkoutPurchaseStarted = true; checkoutResult = await processPurchase(purchaseParameters, checkoutOperationKey, redemptionContext, campaignDiscount>0); }
   } catch (error) { return res.status(error.status || 503).json({ success: false, error: error.message || 'Coupon checkout unavailable.' }); }
   const { data, error, redemption: atomicRedemption, couponDiscount = 0, couponReplay = false } = checkoutResult;
   if (error || !data?.[0]) {
@@ -6414,7 +6421,6 @@ async function runMerchantCheckout(req, res) {
   const purchase = data[0];
   const orderId = purchase.order_id || purchase.id;
   if (req.body.couponCode) await notifyAdminCouponRedemption(req.body.couponCode);
-  if (couponReplay) return res.status(200).json({ success: true, purchase, redemption: atomicRedemption || null, discountAmount: Number(redemptionContext?.discountAmount || 0) + couponDiscount, couponDiscount, paymentMode: req.body.paymentMode || 'pilot_app_only', whatsapp: { skipped: true, reason: 'push_only' } });
   let redemption = atomicRedemption || null;
   const { data: merchantForNotification } = await supabaseAdmin
     .from('active_merchants')
@@ -6422,37 +6428,39 @@ async function runMerchantCheckout(req, res) {
     .eq('id', req.auth.profile.merchant_id)
     .maybeSingle();
   const merchantName = merchantForNotification?.name || 'your merchant';
-  const totalDiscount = Number(redemptionContext?.discountAmount || 0) + couponDiscount;
+  const totalDiscount = Math.round((Number(redemptionContext?.discountAmount || 0) + campaignDiscount + couponDiscount)*100)/100;
   const cashAmount = Math.max(0, Math.round((amount - totalDiscount) * 100) / 100);
   let cashPaymentRecorded = null;
-  if (req.body.paymentMode === 'cash') {
-    const { error: cashPaymentError } = await supabaseAdmin.from('payment_transactions').insert({
-      order_id: purchase.order_id || purchase.id,
-      merchant_id: req.auth.profile.merchant_id,
-      customer_id: purchase.customer_id,
-      amount: cashAmount,
-      status: 'paid',
-      metadata: { provider: 'cash', paymentMode: 'cash' },
-    });
-    cashPaymentRecorded = !cashPaymentError;
-    if (cashPaymentError) console.warn('Cash payment record could not be saved:', cashPaymentError.message);
-  }
-  if (['pilot_app_only', 'cash'].includes(req.body.paymentMode)) {
+
+  {
     const billId = String(purchase.order_id || purchase.id || '');
     if (/^[a-zA-Z0-9_-]{1,150}$/.test(billId)) {
       try {
         const database = await checkoutBillDatabase();
         const billRef = database.collection('ae_checkout_bills').doc(billId);
-        await database.runTransaction(async tx => {
-          if ((await tx.get(billRef)).exists) return;
-          tx.set(billRef, { customerId: purchase.customer_id, merchantId: req.auth.profile.merchant_id, merchantName, total: amount, discount: totalDiscount, regularDiscount: Number(redemptionContext?.discountAmount || 0), couponDiscount, couponCode: req.body.couponCode || null, payable: cashAmount, paymentMode: req.body.paymentMode === 'cash' ? 'cash' : 'customer_payment', paymentStatus: req.body.paymentMode === 'cash' ? 'paid' : 'pending', createdAt: Date.now(), dismissed: false });
+        const billReplay = await database.runTransaction(async tx => {
+          if ((await tx.get(billRef)).exists) return true;
+          tx.set(billRef, { customerId: purchase.customer_id, merchantId: req.auth.profile.merchant_id, merchantName, total: amount, discount: totalDiscount, regularDiscount: Number(redemptionContext?.discountAmount || 0), campaignDiscount, campaignRevision: campaignQuote.revision, couponDiscount, couponCode: req.body.couponCode || null, payable: cashAmount, paymentMode: req.body.paymentMode === 'cash' ? 'cash' : 'customer_payment', paymentStatus: req.body.paymentMode === 'cash' ? 'paid' : 'pending', createdAt: Date.now(), dismissed: false });
         });
+        if (couponReplay || billReplay) return res.status(200).json({ success: true, purchase, redemption, discountAmount: totalDiscount, campaignDiscount, couponDiscount, paymentMode: req.body.paymentMode || 'pilot_app_only', whatsapp: { skipped: true, reason: 'replay' } });
+        if (req.body.paymentMode === 'cash') {
+          const { error: cashPaymentError } = await supabaseAdmin.from('payment_transactions').insert({
+            order_id: purchase.order_id || purchase.id,
+            merchant_id: req.auth.profile.merchant_id,
+            customer_id: purchase.customer_id,
+            amount: cashAmount,
+            status: 'paid',
+            metadata: { provider: 'cash', paymentMode: 'cash' },
+          });
+          cashPaymentRecorded = !cashPaymentError;
+          if (cashPaymentError) console.warn('Cash payment record could not be saved:', cashPaymentError.message);
+        }
         if (req.body.paymentMode === 'cash') {
           await pushToCustomer(purchase.customer_id, 'Cash payment confirmed ✓', `${merchantName}: ₹${cashAmount.toFixed(2)} received in cash. Your bill is ready in AE.`, { url: '/customer/home', type: 'checkout_bill', billId, paymentMode: 'cash' });
         } else {
           await pushToCustomer(purchase.customer_id, 'Your checkout bill', `${merchantName}: total ₹${amount.toFixed(2)}, discount ₹${totalDiscount.toFixed(2)}, payable ₹${cashAmount.toFixed(2)}.`, { url: '/customer/home', type: 'checkout_bill', billId });
         }
-      } catch (error) { console.warn('Checkout bill notification failed:', error.message); }
+      } catch (error) { console.warn('Checkout bill confirmation pending:', error.message); return res.status(503).json({success:false,error:'Purchase recorded; bill confirmation is pending. Retry this same checkout.'}); }
     }
   }
   if (req.body.paymentMode === 'cash') {
@@ -6464,7 +6472,7 @@ async function runMerchantCheckout(req, res) {
   await pushToRole('admin', 'Customer purchase recorded', `${merchantName} recorded a purchase of ₹${amount}.`, { url: `/orders?orderId=${encodeURIComponent(orderId)}`, orderId, type: 'purchase' });
   // Purchases use native push notifications only. WhatsApp is reserved for
   // onboarding (welcome and temporary-password messages).
-  res.status(201).json({ success: true, purchase, redemption, discountAmount: totalDiscount, couponDiscount, paymentMode: req.body.paymentMode || 'pilot_app_only', cashPaymentRecorded, whatsapp: { skipped: true, reason: 'push_only' } });
+  res.status(201).json({ success: true, purchase, redemption, discountAmount: totalDiscount, campaignDiscount, couponDiscount, paymentMode: req.body.paymentMode || 'pilot_app_only', cashPaymentRecorded, whatsapp: { skipped: true, reason: 'push_only' } });
 }
 app.post('/api/checkouts', requireAuth, requireRole('merchant'), runMerchantCheckout);
 
@@ -6498,15 +6506,17 @@ app.get('/api/orders', requireAuth, (req, res, next) => {
   let rewardDetails = new Map();
   try { rewardDetails = await require('./backend/order-reward-details.cjs').orderRewardDetails(supabaseAdmin, data); }
   catch (error) { console.warn('Order reward details unavailable:', error.message); }
+  const checkoutDiscounts = await require('./backend/order-coupon-details.cjs').orderCouponDetails(checkoutBillDatabase, data);
   res.json({
     success: true,
     orders: data.map((row) => ({
       earningPointsPer100: null, discountType: null, discountPercentage: null, discountAmount: null,
       ...rewardDetails.get(row.id),
+      ...(checkoutDiscounts.has(row.id)?{totalDiscountAmount:checkoutDiscounts.get(row.id).discount,campaignDiscount:checkoutDiscounts.get(row.id).campaignDiscount,couponDiscount:checkoutDiscounts.get(row.id).couponDiscount}:{}),
       id: row.id, orderNo: row.order_no, cid: row.customers?.customer_code,
       customer: row.customers?.name, phone: row.customers?.phone,
       email: row.customers?.email || '', amount: Number(row.amount),
-      salesAmount: require('./backend/net-sales.cjs').salesAmount(row, rewardDetails.get(row.id)),
+      salesAmount: require('./backend/net-sales.cjs').salesAmount(row, checkoutDiscounts.has(row.id) ? {discountAmount:checkoutDiscounts.get(row.id).discount} : rewardDetails.get(row.id)),
       merchant: row.merchants?.name || '', location: row.location,
       rewardPoints: Number(row.reward_points),
       rewardPercentage: Number(row.reward_percentage),
@@ -7135,11 +7145,17 @@ app.get('/api/dashboard', requireAuth, async (req, res) => {
     if (merchantId) {
       const saleRows = [];
       for (let offset = 0; ; offset += 500) {
-        const batch = await supabaseAdmin.from('orders').select('id,merchant_id,amount').eq('merchant_id', merchantId).gte('created_at', from.toISOString()).lt('created_at', to.toISOString()).order('id').range(offset, offset + 499);
+        const batch = await supabaseAdmin.from('orders').select('id,merchant_id,amount,created_at').eq('merchant_id', merchantId).gte('created_at', from.toISOString()).lt('created_at', to.toISOString()).order('id').range(offset, offset + 499);
         if (batch.error) return res.status(503).json({ error: 'Sales total is unavailable. Please retry.' });
         saleRows.push(...(batch.data || [])); if ((batch.data || []).length < 500) break;
       }
-      try { analyticsResult.data.summary.totalRevenue = await require('./backend/net-sales.cjs').netSales(supabaseAdmin, saleRows); }
+      try {
+        const {netOrders,sixHourIntervals}=require('./backend/net-sales.cjs');
+        const netRows=await netOrders(supabaseAdmin,saleRows,checkoutBillDatabase);
+        analyticsResult.data.summary.totalRevenue=Math.round(netRows.reduce((sum,row)=>sum+Math.round(row.amount*100),0))/100;
+        analyticsResult.data.intervals=bucket==='weekly'?weeklyDashboardIntervals(netRows,from,to):bucket==='daily'?dailyDashboardIntervals(netRows,from,to):sixHourIntervals(netRows);
+        return res.json({...analyticsResult.data,summary:{...analyticsResult.data.summary,totalPointsRedeemed}});
+      }
       catch { return res.status(503).json({ error: 'Sales total is unavailable. Please retry.' }); }
     }
     if (bucket === 'six-hour') return res.json({ ...analyticsResult.data, summary: { ...analyticsResult.data.summary, totalPointsRedeemed } });
@@ -7203,7 +7219,8 @@ app.get('/api/dashboard', requireAuth, async (req, res) => {
   const queryError = ordersResult.error || customersResult.error || lifetimeResult.error;
   if (queryError) return res.status(500).json({ success: false, error: queryError.message });
 
-  const orders = ordersResult.data || [];
+  let orders = ordersResult.data || [];
+  if(merchantId){try{orders=await require('./backend/net-sales.cjs').netOrders(supabaseAdmin,orders,checkoutBillDatabase);}catch{return res.status(503).json({error:'Sales total is unavailable. Please retry.'});}}
   const lifetimeOrders = lifetimeResult.data || [];
   const intervals = [0, 1, 2, 3].map((index) => ({
     label: ['12 AM–6 AM', '6 AM–12 PM', '12 PM–6 PM', '6 PM–12 AM'][index],
@@ -7249,7 +7266,7 @@ app.get('/api/dashboard', requireAuth, async (req, res) => {
     success: true,
     summary: {
       totalOrders: orders.length,
-      totalRevenue: merchantId ? await require('./backend/net-sales.cjs').netSales(supabaseAdmin, orders) : orders.reduce((sum, order) => sum + Number(order.amount), 0),
+      totalRevenue: Math.round(orders.reduce((sum, order) => sum + Math.round(Number(order.amount)*100), 0))/100,
       rewardPointsIssued: orders.reduce((sum, order) => sum + Number(order.reward_points), 0),
       totalPointsRedeemed,
       totalCustomers: customersResult.data?.length || 0,

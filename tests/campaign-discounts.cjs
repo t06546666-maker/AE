@@ -1,0 +1,38 @@
+const assert=require('node:assert/strict');
+const {money,applyDiscount,current,prepare,register}=require('../backend/campaign-discounts.cjs');
+const {rewardRule,pickReward,issueCoupon}=require('../backend/shop-coupons.cjs');
+const {quote,policy}=require('../backend/counter-staff.cjs');
+const {netSales,netOrders}=require('../backend/net-sales.cjs');
+const SHOP='11111111-1111-4111-8111-111111111111',OTHER='22222222-2222-4222-8222-222222222222',data=new Map(),routes={};let serial=Promise.resolve(),seq=0;
+const snap=key=>({exists:data.has(key),data:()=>structuredClone(data.get(key))});
+const ref=key=>({key,id:key.split('/').at(-1),get:async()=>snap(key)});
+const db={collection:name=>({doc:id=>ref(name+'/'+(id||'auto'+(++seq)))}),getAll:async(...refs)=>refs.map(r=>snap(r.key)),runTransaction:fn=>{const next=serial.then(()=>fn({get:async r=>snap(r.key),set:(r,v)=>data.set(r.key,structuredClone(v)),create:(r,v)=>{assert(!data.has(r.key));data.set(r.key,structuredClone(v));},update:(r,v)=>data.set(r.key,{...data.get(r.key),...structuredClone(v)})}));serial=next.catch(()=>{});return next;}};
+const database=async()=>db,config={enabled:true,revision:1,shops:[{merchantId:SHOP,enabled:true,amount:20}]};
+const merchants=[{id:SHOP,name:'Test shop'},{id:OTHER,name:'Other shop'}];
+const supabase={from:()=>({select(){return this;},order:async()=>({data:merchants}),in:async(_,ids)=>({data:merchants.filter(m=>ids.includes(m.id))})})};
+const admin=(q,r,next)=>next(),auth=(q,r,next)=>next(),merchant=(q,r,next)=>next();
+register(Object.fromEntries(['get','put'].map(method=>[method,(path,...handlers)=>routes[method+path]=handlers])),{database,supabase,auth,adminRole:admin,merchantRole:merchant});
+async function save(body){const r={code:200,set(){},status(n){this.code=n;return this;},json(v){this.body=v;return this;}};await routes['put/api/admin/campaign-discounts'].at(-1)({body,auth:{profile:{id:'admin'}}},r);return r;}
+(async()=>{
+ for(const v of [-1,'',null,true,undefined,NaN,Infinity,1.234,100001])assert.throws(()=>money(v));
+ assert.equal(money('20'),20);assert.deepEqual(applyDiscount(1000,100,20),{regularDiscount:100,campaignDiscount:20,payableBeforeCoupon:880});assert.equal(applyDiscount(15,10,20).payableBeforeCoupon,0);assert.throws(()=>applyDiscount(15,20,10));
+ assert.deepEqual(await current(database,SHOP),{enabled:false,amount:0,revision:0});assert.equal((await save({...config,revision:0})).code,200);
+ assert.equal(routes['put/api/admin/campaign-discounts'][0],auth);assert.equal(routes['put/api/admin/campaign-discounts'][1],admin);
+ assert.equal((await save({...config,revision:0})).code,409);assert.equal((await save({...config,shops:[config.shops[0],config.shops[0]]})).code,400);assert.equal((await save({...config,shops:[{...config.shops[0],amount:''}]})).code,400);
+ const args={database,merchantId:SHOP,operationKey:'stable',bill:1000,regularDiscount:100,context:{customer:'customer'},expectedRevision:1};
+ const [a,b]=await Promise.all([prepare(args),prepare(args)]);assert.deepEqual(a,b);assert.equal(a.campaignDiscount,20);
+ data.set('ae_campaign_discount_settings/campaign',{...config,revision:2,shops:[{...config.shops[0],amount:200}]});assert.deepEqual(await prepare(args),a,'retry freezes the original amount after admin changes');
+ await assert.rejects(()=>prepare({...args,operationKey:'fresh'}),e=>e.status===409);await assert.rejects(()=>prepare({...args,bill:1001}),e=>e.status===409);
+ const earn=quote(1000,'earn',policy({discountType:'none',pointsPer100:10}),()=>({amount:0}),(n)=>Math.min(100,n/10),{enabled:true,amount:20,revision:1});assert.equal(earn.payable,980);assert.equal(earn.pointsToRedeem,0);assert.equal(earn.campaignDiscount,20);
+ for(const reward of [{mode:'fixed',amount:''},{mode:'fixed',amount:true},{mode:'fixed',amount:null},{mode:'random',min:10,max:0},{mode:'random',min:0.5,max:200}])assert.throws(()=>rewardRule({reward}));
+ assert.equal(rewardRule({}).amount,100);const range=rewardRule({reward:{mode:'random',min:0,max:200}});assert.equal(pickReward(range,(min,max)=>{assert.equal(min,0);assert.equal(max,201);return min;}),0);assert.equal(pickReward(range,(_min,max)=>max-1),200);
+ data.set('ae_coupon_settings/campaign',{active:true,reward:{mode:'fixed',amount:125},triggerShops:[{merchantId:SHOP,issued:0,limit:50},{merchantId:OTHER,issued:0,limit:50}],shops:[{merchantId:OTHER,name:'Other',issued:0,limit:50},{merchantId:SHOP,name:'Test',issued:0,limit:50}]});
+ const issue=(customerId,purchaseMerchantId=SHOP)=>issueCoupon({database,customerId,purchaseMerchantId,orderId:'purchase-'+customerId});
+ const [first,duplicate]=await Promise.all([issue('one'),issue('one',OTHER)]);assert.equal(first.value,125);assert.equal(duplicate,null,'one per customer across all campaign shops');
+ data.get('ae_coupon_settings/campaign').reward={mode:'fixed',amount:200};assert.equal(data.get('ae_shop_coupons/one').value,125);assert.equal((await issue('two')).value,200);
+ data.get('ae_coupon_settings/campaign').reward={mode:'random',min:0,max:0};assert.equal((await issue('zero')).value,0);
+ const orders=[{id:'order',merchant_id:SHOP,amount:1000,created_at:'2026-12-24T10:00:00Z'}];data.set('ae_checkout_bills/order',{merchantId:SHOP,total:1000,regularDiscount:100,campaignDiscount:20,couponDiscount:50,discount:170,couponCode:'test',payable:830});
+ const sql={from:()=>({select(){return this;},in(){return this;},range:async()=>({data:[{merchant_id:SHOP,parameters:{rate:10,discountType:'flat',discountValue:100},result:{purchase:{order_id:'order'},redemption:{id:'r'},discountAmount:100}}]})})};
+ assert.equal(await netSales(sql,orders,database),830);assert.equal((await netOrders(sql,orders,database))[0].amount,830);assert.equal(orders[0].amount,1000,'gross invoice preserved, deductions never applied twice');
+ console.log('PASS: admin validation/permissions, fixed discounts/caps, counter earn-only, immutable concurrent quotes, stale config protection, coupon range endpoints including zero, first customer purchase once across shops, existing rewards unchanged and net sales/interval rows');
+})().catch(e=>{console.error(e);process.exitCode=1;});

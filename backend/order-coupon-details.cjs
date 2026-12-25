@@ -8,9 +8,9 @@ async function orderCouponDetails(database,orders){
   docs.forEach((doc,i)=>{
    if(!doc.exists)return;const row=doc.data(),order=batch[i];
    if(row.merchantId!==order.merchant_id)return;
-   const coupon=Number(row.couponDiscount||0),total=Number(row.total),discount=Number(row.discount),regular=Number(row.regularDiscount??(discount-coupon));
-   if(![coupon,total,discount,regular].every(Number.isFinite)||coupon<0||regular<0||coupon+regular>total)return;
-   details.set(order.id,{couponUsed:coupon>0,couponDiscount:coupon,regularDiscount:regular,discount:Math.round((coupon+regular)*100)/100,payable:Math.round((total-coupon-regular)*100)/100,couponCode:typeof row.couponCode==='string'?row.couponCode:null});
+   const coupon=Number(row.couponDiscount||0),campaign=Number(row.campaignDiscount||0),total=Number(row.total),discount=Number(row.discount),regular=Number(row.regularDiscount??(discount-coupon-campaign));
+   if((order.amount!==undefined&&Math.abs(Number(order.amount)-total)>0.001)||Math.abs(discount-coupon-regular-campaign)>0.001||![coupon,campaign,total,discount,regular].every(Number.isFinite)||coupon<0||campaign<0||regular<0||coupon+regular+campaign>total)return;
+   details.set(order.id,{couponUsed:!!row.couponCode||coupon>0,couponDiscount:coupon,campaignDiscount:campaign,regularDiscount:regular,discount:Math.round((coupon+regular+campaign)*100)/100,payable:Math.round((total-coupon-regular-campaign)*100)/100,couponCode:typeof row.couponCode==='string'?row.couponCode:null});
   });
  }
  return details;

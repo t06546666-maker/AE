@@ -2,7 +2,7 @@ const crypto = require('node:crypto');
 function reject(message, status=400) { const error=Error(message);error.status=status;throw error; }
 function normalizedCode(value) { const code=String(value||'').trim().toLowerCase();if(!/^[a-f0-9]{32}$/.test(code))reject('Enter a valid coupon code.');return code; }
 function couponRef(db,index){return index.manualCouponId?db.collection('ae_customer_manual_coupons').doc(index.customerId).collection('coupons').doc(index.manualCouponId):db.collection('ae_shop_coupons').doc(index.customerId);}
-function couponValue(coupon){const value=Number(coupon.value??100);if(!Number.isFinite(value)||value<1||value>100000)reject('Invalid coupon value.');return value;}
+function couponValue(coupon){const value=Number(coupon.value??100);if(!Number.isFinite(value)||value<0||value>100000)reject('Invalid coupon value.');return value;}
 function validate(coupon,{merchantId,customerId,bill,discount=0}) {
  if(!coupon||coupon.merchantId!==merchantId)reject('This coupon is valid only at its selected shop.');
  if(coupon.qualifyingMerchantId===merchantId)reject('This coupon cannot be used at the shop where it was earned.');

@@ -32,7 +32,7 @@ function registerManualCoupons(app,{auth,adminRole,merchantRole,customerAuth,dat
   await inspect({database,code,merchantId:merchant.id,customerId:req.customer.id,bill,discount:0});
   const settings=await db.collection('ae_counter_settings').doc(merchant.id).get(),counterFlow=settings.data()?.enabled===true,rate=Number(settings.data()?.pointsPer100||merchant.earn_points_per_100||10);
   if(!Number.isInteger(rate)||rate<1||rate>100)fail('The shop reward settings need review.',409);
-  const quote={amount:bill,discountAmount:coupon.value,couponDiscount:coupon.value,payable:Math.round((bill-coupon.value)*100)/100,pointsToRedeem:0,pointsToEarn:points(bill,rate),pointsPer100:rate,discountType:'none',discountValue:0};
+  const campaign=await require('./campaign-discounts.cjs').current(database,merchant.id),extra=require('./campaign-discounts.cjs').applyDiscount(bill,0,campaign.enabled?campaign.amount:0),couponDiscount=Math.min(coupon.value,extra.payableBeforeCoupon);const quote={amount:bill,campaignRevision:campaign.revision,...(campaign.enabled?{campaignDiscount:extra.campaignDiscount,regularDiscount:0,campaignRevision:campaign.revision}:{}),discountAmount:couponDiscount+extra.campaignDiscount,couponDiscount,payable:Math.round((extra.payableBeforeCoupon-couponDiscount)*100)/100,pointsToRedeem:0,pointsToEarn:points(bill,rate),pointsPer100:rate,discountType:'none',discountValue:0};
   const lock=db.collection('ae_shop_request_locks').doc(crypto.createHash('sha256').update(req.customer.id+':'+merchant.id).digest('hex')),ref=db.collection('ae_shop_requests').doc();
   const request=await db.runTransaction(async tx=>{
    const old=await tx.get(lock);let priorRef,prior;
