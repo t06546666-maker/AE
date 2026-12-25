@@ -53,5 +53,3 @@ Message: **AE updated successfully**.
 - It is prepared for the next AAB. No new AAB was uploaded or promoted by this work; the verified Play versions above remain the release reference.
 
 Checks completed: TypeScript/app checks; lifecycle tests for first install, upgrade, repeat opens, foreground readiness and failure handling; Android state tests; native plugin compilation against the installed Android SDK and Capacitor. Full signed-bundle/device testing belongs to the next AAB build.
-
-Cleaning Orders is not listed as a confirmed feature of these verified Play releases.
