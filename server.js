@@ -683,14 +683,8 @@ async function getMerchantEarnRateWithCap(merchantId) {
 }
 
 async function getMerchantRewardSettings(merchantId) {
-  const { data, error } = await supabaseAdmin.from('active_merchants').select('earn_points_per_100, redeem_discount_per_100, redeem_discount_type, redeem_flat_amount').eq('id', merchantId).single();
-  if (error?.code === '42703' || error?.code === 'PGRST204') {
-    const legacy = await supabaseAdmin.from('active_merchants').select('earn_points_per_100, redeem_discount_per_100').eq('id', merchantId).single();
-    if (legacy.error) throw legacy.error;
-    return { ...legacy.data, redeem_discount_type: 'percentage', redeem_flat_amount: 50 };
-  }
-  if (error || !data) return { earn_points_per_100: 10, redeem_discount_per_100: 5 };
-  return data;
+  const p=await require('./backend/shop-reward-rules.cjs').load({database:checkoutBillDatabase,supabase:supabaseAdmin,merchantId});
+  return {earn_points_per_100:p.pointsPer100,redeem_discount_per_100:p.discountType==='percentage'?p.discountValue:0,redeem_discount_type:p.discountType==='flat'?'flat':'percentage',redeem_flat_amount:p.discountType==='flat'?p.discountValue:0,minimumBillAmount:p.minimumBillAmount};
 }
 
 // Fixed network reward rule: small purchases use fixed tiers, larger purchases
@@ -6319,12 +6313,12 @@ app.post('/api/customer/checkout-bills/:id/dismiss', requireCustomerAuth, async 
 
 async function executeCounterCheckout(args) {
   let status=200,body;
-  await runMerchantCheckout({auth:{profile:{role:'merchant',merchant_id:args.merchantId}},body:{customerCode:args.customerCode,amount:args.amount,rewardPercentage:args.quote.pointsPer100,pointsToRedeem:args.quote.pointsToRedeem,discountType:args.quote.discountType,discountValue:args.quote.discountValue,couponCode:args.couponCode,campaignRevision:args.quote.campaignRevision,paymentMode:'pilot_app_only',location:args.couponCode?'Coupon checkout':'Counter Staff: '+args.staffName},get:name=>name.toLowerCase()==='idempotency-key'?(args.couponCode?'coupon-request-':'counter-')+args.requestId:undefined},{status(code){status=code;return this;},json(value){body=value;return this;}});
+  await runMerchantCheckout({checkoutRulesSnapshot:{pointsPer100:args.quote.pointsPer100,discountType:args.quote.discountType,discountValue:args.quote.discountValue,minimumBillAmount:args.rules?.minimumBillAmount??args.quote.minimumBillAmount??10},auth:{profile:{role:'merchant',merchant_id:args.merchantId}},body:{customerCode:args.customerCode,amount:args.amount,rewardPercentage:args.quote.pointsPer100,pointsToRedeem:args.quote.pointsToRedeem,discountType:args.quote.discountType,discountValue:args.quote.discountValue,couponCode:args.couponCode,campaignRevision:args.quote.campaignRevision,paymentMode:'pilot_app_only',location:args.couponCode?'Coupon checkout':'Counter Staff: '+args.staffName},get:name=>name.toLowerCase()==='idempotency-key'?(args.couponCode?'coupon-request-':'counter-')+args.requestId:undefined},{status(code){status=code;return this;},json(value){body=value;return this;}});
   return {status,body};
 }
 const counterStaffAccess = require('./backend/counter-staff.cjs').registerCounterStaff(app, { database: checkoutBillDatabase, supabase: supabaseAdmin, auth: requireAuth, merchantRole: requireRole('merchant'), customerAuth: requireCustomerAuth, normalizePhone, subscriptionAccess: merchantBilling.authorize, signingSecret: () => process.env.COUNTER_STAFF_JWT_SECRET || process.env.CUSTOMER_JWT_SECRET, discount: redemptionDiscount, points: calculateFixedPurchasePoints, pushCustomer: pushToCustomer, merchantPush: pushToMerchant, sendPush: sendPushNotification, background: scheduleBackground, checkout: executeCounterCheckout });
 require('./backend/manual-coupons.cjs').registerManualCoupons(app, { auth: requireAuth, adminRole: requireRole('admin'), merchantRole: requireRole('merchant'), customerAuth: requireCustomerAuth, database: checkoutBillDatabase, supabase: supabaseAdmin, pushCustomer: pushToCustomer, notifyCheckout: counterStaffAccess.notifyCheckout, subscriptionAccess: merchantBilling.authorize, checkout: executeCounterCheckout, points: calculateFixedPurchasePoints });
-require('./backend/counter-customers.cjs').registerCounterCustomers(app, { ...counterStaffAccess, database: checkoutBillDatabase, onboard: async value => { const db = await checkoutBillDatabase(), doc = await db.collection('ae_counter_settings').doc(value.merchantId).get(); const rate = doc.exists ? Number(doc.data().pointsPer100) : 10; let status = 200, body; await onboardShopCustomer({ auth: { profile: { role: 'merchant', merchant_id: value.merchantId } }, body: { name: value.name, phone: value.phone, amount: value.amount, rewardPercentage: rate, location: 'Counter Staff: ' + value.staffName }, get: name => name.toLowerCase() === 'idempotency-key' ? value.requestKey : undefined }, { status(code) { status = code; return this; }, json(data) { body = data; return this; } }); return { status, body }; } });
+require('./backend/counter-customers.cjs').registerCounterCustomers(app, { ...counterStaffAccess, database: checkoutBillDatabase, onboard: async value => { const savedRules=await getMerchantRewardSettings(value.merchantId); const rate=savedRules.earn_points_per_100; let status = 200, body; await onboardShopCustomer({ auth: { profile: { role: 'merchant', merchant_id: value.merchantId } }, body: { name: value.name, phone: value.phone, amount: value.amount, rewardPercentage: rate, location: 'Counter Staff: ' + value.staffName }, get: name => name.toLowerCase() === 'idempotency-key' ? value.requestKey : undefined }, { status(code) { status = code; return this; }, json(data) { body = data; return this; } }); return { status, body }; } });
 
 require('./backend/admin-counter-report.cjs').registerAdminCounterReport(app, { database: checkoutBillDatabase, supabase: supabaseAdmin, auth: requireAuth, adminRole: requireRole('admin') });
 require('./backend/counter-history.cjs').registerCounterHistory(app, { ...counterStaffAccess, database: checkoutBillDatabase, auth: requireAuth, merchantRole: requireRole('merchant') });
@@ -6342,14 +6336,15 @@ require('./backend/customer-amount-checkout.cjs').register(app, {
   },
   checkout: async args => {
     let status = 200, body;
-    await runMerchantCheckout({ customerAmountReceipt: { minimumBillAmount: args.minimumBillAmount }, auth: { profile: { role: 'merchant', merchant_id: args.merchantId } }, body: customerAmountBody(args), get: name => name.toLowerCase() === 'idempotency-key' ? 'customer-payment-' + args.requestId : undefined }, { status(code) { status = code; return this; }, json(value) { body = value; return this; } });
+    await runMerchantCheckout({ checkoutRulesSnapshot: {pointsPer100:args.quote.pointsPer100,discountType:args.quote.discountType,discountValue:args.quote.discountValue,minimumBillAmount:args.minimumBillAmount??args.quote.minimumBillAmount??10}, customerAmountReceipt: { minimumBillAmount: args.minimumBillAmount }, auth: { profile: { role: 'merchant', merchant_id: args.merchantId } }, body: customerAmountBody(args), get: name => name.toLowerCase() === 'idempotency-key' ? 'customer-payment-' + args.requestId : undefined }, { status(code) { status = code; return this; }, json(value) { body = value; return this; } });
     return { status, body };
   },
 });
+require('./backend/checkout-rule-locks.cjs').register(app,{database:checkoutBillDatabase,supabase:supabaseAdmin,auth:requireAuth,merchantRole:requireRole('merchant')});
 require('./backend/shop-checkout-requests.cjs').registerShopRequests(app, { database: checkoutBillDatabase, supabase: supabaseAdmin, customerAuth: requireCustomerAuth, auth: requireAuth, merchantRole: requireRole('merchant'), adminRole: requireRole('admin'), push: pushToMerchant, background: scheduleBackground });
 
 require('./backend/counter-coupons.cjs').registerCounterCoupons(app, { ...counterStaffAccess, database: checkoutBillDatabase, subscriptionAccess: merchantBilling.authorize });
-require('./backend/counter-scan.cjs').registerCounterScan(app, { ...counterStaffAccess, database: checkoutBillDatabase, discount: redemptionDiscount, points: calculateFixedPurchasePoints, lookupCustomer: async code => { const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(code); const result = await supabaseAdmin.from('customers').select('id,customer_code,name,reward_points').eq(uuid ? 'id' : 'customer_code', code).maybeSingle(); if (result.error) throw Error('Customer verification is temporarily unavailable. Please try again.'); return result.data; } });
+require('./backend/counter-scan.cjs').registerCounterScan(app, { ...counterStaffAccess, database: checkoutBillDatabase, loadRules:(merchantId,settings)=>require('./backend/shop-reward-rules.cjs').load({database:checkoutBillDatabase,supabase:supabaseAdmin,merchantId,settings}), discount: redemptionDiscount, points: calculateFixedPurchasePoints, lookupCustomer: async code => { const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(code); const result = await supabaseAdmin.from('customers').select('id,customer_code,name,reward_points').eq(uuid ? 'id' : 'customer_code', code).maybeSingle(); if (result.error) throw Error('Customer verification is temporarily unavailable. Please try again.'); return result.data; } });
 async function redemptionMinimumBill(merchantId) {
   const db = await checkoutBillDatabase();
   const snapshot = await db.collection('ae_counter_settings').doc(merchantId).get();
@@ -6365,6 +6360,24 @@ async function notifyAdminCouponRedemption(code) {
   });
 }
 async function runMerchantCheckout(req, res) {
+  try {
+    const merchantId=req.auth.profile.merchant_id,customerCode=cleanText(req.body.customerCode,100);
+    const rules=require('./backend/shop-reward-rules.cjs'),locks=require('./backend/checkout-rule-locks.cjs');
+    let policy;
+    if(req.checkoutRulesSnapshot)policy=rules.normalize(req.checkoutRulesSnapshot);
+    else if(req.body.ruleLockId)policy=(await locks.read({database:checkoutBillDatabase,id:req.body.ruleLockId,merchantId,customerCode})).policy;
+    else policy=await rules.load({database:checkoutBillDatabase,supabase:supabaseAdmin,merchantId});
+    if(Number(req.body.rewardPercentage||10)!==policy.pointsPer100) return res.status(409).json({error:'Reward rules changed or do not match this shop. Use Merchant Reward Settings to change rules, then start a new checkout.'});
+    if(Number(req.body.pointsToRedeem||0)>0&&(policy.discountType==='none'||req.body.discountType!==policy.discountType||Number(req.body.discountValue)!==policy.discountValue))return res.status(409).json({error:'The discount must match the shop’s saved reward rules. Start a new checkout after changing settings.'});
+    req.frozenCheckoutPolicy=policy;
+    await performMerchantCheckout(req,res);
+  } catch(error) { return res.status(error.status||503).json({success:false,error:error.status?error.message:'Shop reward rules could not be verified. Please retry.'}); }
+  finally {
+    if(req.ruleLockReservation&&!req.checkoutPurchaseStarted)await require('./backend/checkout-rule-locks.cjs').release({database:checkoutBillDatabase,...req.ruleLockReservation}).catch(()=>{});
+  }
+}
+async function performMerchantCheckout(req, res) {
+
   try { await merchantBilling.authorize(req.auth?.profile?.merchant_id, '/api/checkouts'); if(req.body.couponCode)await merchantBilling.authorize(req.auth?.profile?.merchant_id,'/api/merchant/shop-coupons'); }
   catch(error){return res.status(error.status||503).json({error:error.message,code:error.code||''});}
   const customerCode = cleanText(req.body.customerCode, 100);
@@ -6391,7 +6404,7 @@ async function runMerchantCheckout(req, res) {
   let redemptionContext = null;
   if (pointsToRedeem > 0) {
     let minimumBill;
-    try { minimumBill = req.customerAmountReceipt ? req.customerAmountReceipt.minimumBillAmount : await redemptionMinimumBill(req.auth.profile.merchant_id); }
+    try { minimumBill = req.frozenCheckoutPolicy?.minimumBillAmount ?? (req.customerAmountReceipt ? req.customerAmountReceipt.minimumBillAmount : await redemptionMinimumBill(req.auth.profile.merchant_id)); }
     catch { return res.status(503).json({ success: false, error: 'Could not verify the shop minimum bill. Please retry.' }); }
     if (amount < minimumBill) return res.status(400).json({ success: false, error: 'This shop requires a bill of at least ₹' + minimumBill + ' for redemption.' });
     const customerIsUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(customerCode);
@@ -6408,6 +6421,10 @@ async function runMerchantCheckout(req, res) {
   if (req.body.couponCode && redemptionContext) redemptionContext.discountAmount = Math.round(redemptionContext.discountAmount * 100) / 100;
   let campaignQuote;
   const checkoutOperationKey = cleanText(req.get('Idempotency-Key'), 120) || crypto.randomUUID();
+  if(req.body.ruleLockId){
+    try {await require('./backend/checkout-rule-locks.cjs').bind({database:checkoutBillDatabase,id:req.body.ruleLockId,merchantId:req.auth.profile.merchant_id,customerCode,operationKey:checkoutOperationKey,context:{amount,requestedRate,pointsToRedeem,discountType:req.body.discountType,discountValue:req.body.discountValue,couponCode:req.body.couponCode||null,paymentMode:req.body.paymentMode||'pilot_app_only',location:cleanText(req.body.location,160)}});req.ruleLockReservation={id:req.body.ruleLockId,operationKey:checkoutOperationKey};}
+    catch(error){return res.status(error.status||503).json({error:error.status?error.message:'Could not reserve checkout rules. Retry this checkout.'});}
+  }
   try {
     campaignQuote = await require('./backend/campaign-discounts.cjs').prepare({ database: checkoutBillDatabase, merchantId: req.auth.profile.merchant_id, operationKey: checkoutOperationKey, bill: amount, regularDiscount: Number(redemptionContext?.discountAmount || 0), expectedRevision: req.body.campaignRevision, context: { customerCode, couponCode: req.body.couponCode || null, requestedRate, pointsToRedeem, paymentMode: req.body.paymentMode || 'pilot_app_only', location: cleanText(req.body.location,160) } });
   } catch (error) { return res.status(error.status || 503).json({ error: error.status ? error.message : 'Could not verify campaign discount. Retry this checkout.' }); }
@@ -6429,7 +6446,7 @@ async function runMerchantCheckout(req, res) {
       const isUuid = /^[a-f0-9-]{36}$/i.test(customerCode); const found = await supabaseAdmin.from('customers').select('id').eq(isUuid ? 'id' : 'customer_code', customerCode).maybeSingle();
       if (found.error || !found.data) return res.status(400).json({ error: 'Unable to verify coupon customer.' });
       checkoutResult = await require('./backend/checkout-coupon.cjs').checkoutWithCoupon({ database: checkoutBillDatabase, code: req.body.couponCode, merchantId: req.auth.profile.merchant_id, customerId: found.data.id, bill: amount, discount: Number(redemptionContext?.discountAmount || 0) + campaignDiscount, rate: requestedRate, pointsToRedeem, operationKey: checkoutOperationKey, context: { location: purchaseParameters.p_location, paymentMode: req.body.paymentMode || 'pilot_app_only' }, run: async key => { req.checkoutPurchaseStarted = true; return processPurchase(purchaseParameters, key, redemptionContext, true); } });
-    } else { req.checkoutPurchaseStarted = true; checkoutResult = await processPurchase(purchaseParameters, checkoutOperationKey, redemptionContext, campaignDiscount>0 || Boolean(req.customerAmountReceipt)); }
+    } else { req.checkoutPurchaseStarted = true; checkoutResult = await processPurchase(purchaseParameters, checkoutOperationKey, redemptionContext, campaignDiscount>0 || Boolean(req.customerAmountReceipt || req.body.ruleLockId || req.checkoutRulesSnapshot)); }
   } catch (error) { return res.status(error.status || 503).json({ success: false, error: error.message || 'Coupon checkout unavailable.' }); }
   const { data, error, redemption: atomicRedemption, couponDiscount = 0, couponReplay = false } = checkoutResult;
   if (error || !data?.[0]) {
@@ -6457,7 +6474,7 @@ async function runMerchantCheckout(req, res) {
         const billRef = database.collection('ae_checkout_bills').doc(billId);
         const billReplay = await database.runTransaction(async tx => {
           if ((await tx.get(billRef)).exists) return true;
-          tx.set(billRef, { customerId: purchase.customer_id, merchantId: req.auth.profile.merchant_id, merchantName, total: amount, discount: totalDiscount, regularDiscount: Number(redemptionContext?.discountAmount || 0), campaignDiscount, campaignRevision: campaignQuote.revision, campaignFunding: 'ae', aeContribution: campaignDiscount, merchantSalesAmount: Math.round((amount-Number(redemptionContext?.discountAmount||0)-couponDiscount)*100)/100, couponDiscount, couponCode: req.body.couponCode || null, payable: cashAmount, paymentMode: req.customerAmountReceipt ? req.body.paymentMode : req.body.paymentMode === 'cash' ? 'cash' : 'customer_payment', paymentStatus: req.customerAmountReceipt || req.body.paymentMode === 'cash' ? 'paid' : 'pending', ...(req.customerAmountReceipt ? { paymentConfirmedBy: 'merchant', providerVerified: false } : {}), createdAt: Date.now(), dismissed: Boolean(req.customerAmountReceipt) });
+          tx.set(billRef, { customerId: purchase.customer_id, merchantId: req.auth.profile.merchant_id, merchantName, total: amount, discount: totalDiscount, regularDiscount: Number(redemptionContext?.discountAmount || 0), campaignDiscount, campaignRevision: campaignQuote.revision, campaignFunding: 'ae', couponFunding: 'ae', aeCouponContribution: couponDiscount, aeContribution: Math.round((campaignDiscount+couponDiscount)*100)/100, earningPointsPer100: requestedRate, merchantSalesAmount: Math.round((amount-Number(redemptionContext?.discountAmount||0))*100)/100, couponDiscount, couponCode: req.body.couponCode || null, payable: cashAmount, paymentMode: req.customerAmountReceipt ? req.body.paymentMode : req.body.paymentMode === 'cash' ? 'cash' : 'customer_payment', paymentStatus: req.customerAmountReceipt || req.body.paymentMode === 'cash' ? 'paid' : 'pending', ...(req.customerAmountReceipt ? { paymentConfirmedBy: 'merchant', providerVerified: false } : {}), createdAt: Date.now(), dismissed: Boolean(req.customerAmountReceipt) });
         });
         if (couponReplay || billReplay) return res.status(200).json({ success: true, purchase, redemption, discountAmount: totalDiscount, campaignDiscount, couponDiscount, paymentMode: req.body.paymentMode || 'pilot_app_only', whatsapp: { skipped: true, reason: 'replay' } });
         if (req.body.paymentMode === 'cash') {
@@ -6531,7 +6548,7 @@ app.get('/api/orders', requireAuth, (req, res, next) => {
     orders: data.map((row) => ({
       earningPointsPer100: null, discountType: null, discountPercentage: null, discountAmount: null,
       ...rewardDetails.get(row.id),
-      ...(checkoutDiscounts.has(row.id)?{totalDiscountAmount:checkoutDiscounts.get(row.id).discount,campaignDiscount:checkoutDiscounts.get(row.id).campaignDiscount,aeContribution:checkoutDiscounts.get(row.id).aeContribution,merchantSalesAmount:checkoutDiscounts.get(row.id).merchantSalesAmount,customerPayable:checkoutDiscounts.get(row.id).payable,couponDiscount:checkoutDiscounts.get(row.id).couponDiscount}:{}),
+      ...(checkoutDiscounts.has(row.id)?{earningPointsPer100:rewardDetails.get(row.id)?.earningPointsPer100??checkoutDiscounts.get(row.id).earningPointsPer100,totalDiscountAmount:checkoutDiscounts.get(row.id).discount,campaignDiscount:checkoutDiscounts.get(row.id).campaignDiscount,aeContribution:checkoutDiscounts.get(row.id).aeContribution,merchantSalesAmount:checkoutDiscounts.get(row.id).merchantSalesAmount,customerPayable:checkoutDiscounts.get(row.id).payable,couponDiscount:checkoutDiscounts.get(row.id).couponDiscount}:{}),
       id: row.id, orderNo: row.order_no, cid: row.customers?.customer_code,
       customer: row.customers?.name, phone: row.customers?.phone,
       email: row.customers?.email || '', amount: Number(row.amount),
@@ -6606,6 +6623,7 @@ function money(value) {
 }
 
 async function buildExportReport(req) {
+  if (!['admin','merchant'].includes(req.auth?.profile?.role) || req.auth.profile.role==='merchant'&&!req.auth.profile.merchant_id) throw Object.assign(Error('Merchant or Admin access is required.'),{statusCode:403});
   const range = parseExportDateRange(req);
   if (!range) {
     const error = new Error('Valid from and to dates are required');
@@ -6613,6 +6631,8 @@ async function buildExportReport(req) {
     throw error;
   }
 
+  const cutoff=new Date();
+  const selectedEnd=new Date(Math.min(range.to.getTime(),cutoff.getTime()));
   const requestedMerchantId = cleanText(req.query.merchantId, 100);
   const requestedSection = cleanText(req.query.section, 30) || 'all';
   const allowedSections = new Set(['all', 'orders', 'points', 'merchants', 'summary']);
@@ -6629,50 +6649,58 @@ async function buildExportReport(req) {
   let scopedMerchantsQuery = supabaseAdmin
     .from('active_merchants')
     .select('id,name,email,phone,created_at')
+    .lt('created_at',cutoff.toISOString())
     .order('name');
   if (merchantId) scopedMerchantsQuery = scopedMerchantsQuery.eq('id', merchantId);
 
   let membershipsQuery = supabaseAdmin
     .from('customer_merchants')
     .select('customer_id,merchant_id,reward_points,qr_scans,joined_at,customers(id,customer_code,name,phone,email,created_at),merchants(id,name,email,phone,created_at)')
-    .limit(10000);
+    .lt('joined_at',cutoff.toISOString());
   if (merchantId) membershipsQuery = membershipsQuery.eq('merchant_id', merchantId);
 
   let selectedOrdersQuery = supabaseAdmin
     .from('orders')
     .select('id,order_no,customer_id,merchant_id,amount,reward_points,reward_percentage,is_returning,source,location,email_sent,created_at,customers(customer_code,name,phone,email),merchants(name),whatsapp_messages(status,updated_at)')
     .gte('created_at', range.from.toISOString())
-    .lt('created_at', range.to.toISOString())
-    .order('created_at', { ascending: false })
-    .limit(10000);
+    .lt('created_at', selectedEnd.toISOString())
+    .order('created_at', { ascending: false });
   if (merchantId) selectedOrdersQuery = selectedOrdersQuery.eq('merchant_id', merchantId);
 
   let lifetimeOrdersQuery = supabaseAdmin
     .from('orders')
     .select('id,customer_id,merchant_id,amount,reward_points,is_returning,created_at')
-    .limit(10000);
+    .lt('created_at',cutoff.toISOString());
   if (merchantId) lifetimeOrdersQuery = lifetimeOrdersQuery.eq('merchant_id', merchantId);
 
+  async function collect(query) {
+    const data=[];
+    for(let offset=0;;offset+=500){const batch=await query.range(offset,offset+499);if(batch.error)return {error:batch.error};data.push(...(batch.data||[]));if((batch.data||[]).length<500)break;}
+    return {data};
+  }
   const [merchantsResult, membershipsResult, selectedOrdersResult, lifetimeOrdersResult] = await Promise.all([
-    scopedMerchantsQuery,
-    membershipsQuery,
-    selectedOrdersQuery,
-    lifetimeOrdersQuery,
+    collect(scopedMerchantsQuery.order('id')),
+    collect(membershipsQuery.order('merchant_id').order('customer_id')),
+    collect(selectedOrdersQuery.order('id')),
+    collect(lifetimeOrdersQuery.order('id')),
   ]);
   const queryError = merchantsResult.error || membershipsResult.error
     || selectedOrdersResult.error || lifetimeOrdersResult.error;
   if (queryError) throw queryError;
 
   const memberships = membershipsResult.data || [];
-  const selectedOrders = selectedOrdersResult.data || [];
-  const lifetimeOrders = lifetimeOrdersResult.data || [];
+  const accounting = require('./backend/report-order-accounting.cjs');
+  const unique = new Map([...(selectedOrdersResult.data||[]),...(lifetimeOrdersResult.data||[])].map(row=>[row.id,row]));
+  const enriched = new Map((await accounting.accountingOrders(supabaseAdmin,[...unique.values()],checkoutBillDatabase)).map(row=>[row.id,row]));
+  const selectedOrders = (selectedOrdersResult.data||[]).map(row=>({...row,...enriched.get(row.id)}));
+  const lifetimeOrders = (lifetimeOrdersResult.data||[]).map(row=>({...row,...enriched.get(row.id)}));
 
   const selectedByMembership = new Map();
   selectedOrders.forEach((order) => {
     const key = makeKey(order.customer_id, order.merchant_id);
     const current = selectedByMembership.get(key) || { orders: 0, amount: 0, points: 0 };
     current.orders += 1;
-    current.amount += Number(order.amount || 0);
+    current.amount += Number(order.merchantSalesAmount ?? order.amount ?? 0);
     current.points += Number(order.reward_points || 0);
     selectedByMembership.set(key, current);
   });
@@ -6682,7 +6710,7 @@ async function buildExportReport(req) {
     const key = makeKey(order.customer_id, order.merchant_id);
     const current = lifetimeByMembership.get(key) || { orders: 0, amount: 0, points: 0 };
     current.orders += 1;
-    current.amount += Number(order.amount || 0);
+    current.amount += Number(order.merchantSalesAmount ?? order.amount ?? 0);
     current.points += Number(order.reward_points || 0);
     lifetimeByMembership.set(key, current);
   });
@@ -6703,6 +6731,8 @@ async function buildExportReport(req) {
       totalPoints: Number(row.reward_points || 0),
       selectedOrders: selectedTotals.orders,
       selectedPoints: selectedTotals.points,
+      selectedSales: Math.round(selectedTotals.amount*100)/100,
+      lifetimeSales: Math.round(lifetimeTotals.amount*100)/100,
       lifetimeOrders: lifetimeTotals.orders,
       retained: lifetimeTotals.orders >= 2 ? 'Yes' : 'No',
       registeredAt: row.joined_at || customer.created_at || '',
@@ -6717,7 +6747,9 @@ async function buildExportReport(req) {
     email: row.customers?.email || '',
     merchant: row.merchants?.name || '',
     amount: Number(row.amount || 0),
-    rewardPercentage: Number(row.reward_percentage || 0),
+    rewardPercentage: row.earningPointsPer100,
+    earningPointsPer100: row.earningPointsPer100,
+    shopDiscount:row.shopDiscount,couponDiscount:row.couponDiscount,campaignDiscount:row.campaignDiscount,aeContribution:row.aeContribution,merchantSalesAmount:row.merchantSalesAmount,customerPayable:row.customerPayable,accountingDetailsRecorded:row.accountingDetailsRecorded,
     pointsEarned: Number(row.reward_points || 0),
     source: row.source || '',
     returning: row.is_returning ? 'Yes' : 'No',
@@ -6749,6 +6781,7 @@ async function buildExportReport(req) {
       phone: merchant.phone || '',
       customers: memberRows.length,
       orders: merchantOrders.length,
+      ...accounting.accountingTotals(merchantOrders),
       pointsIssued: merchantOrders.reduce((sum, order) => sum + Number(order.reward_points || 0), 0),
       retainedCustomers: retainedCount,
       joinedAt: merchant.created_at,
@@ -6756,7 +6789,7 @@ async function buildExportReport(req) {
   });
 
   return {
-    generatedAt: new Date().toISOString(),
+    generatedAt: cutoff.toISOString(),
     section,
     range,
     scope: {
@@ -6767,12 +6800,14 @@ async function buildExportReport(req) {
         : 'All merchants',
     },
     summary: {
+      ...accounting.accountingTotals(selectedOrders),
       totalOrders: orders.length,
       totalCustomers: customerCountInRange,
       totalPointsIssued: selectedOrders.reduce((sum, order) => sum + Number(order.reward_points || 0), 0),
       retainedCustomers: retainedCustomerKeys.size,
       returningVisits: selectedOrders.filter((order) => order.is_returning).length,
     },
+    dailySales: accounting.dailyAccounting(selectedOrders),
     customers,
     orders,
     merchants: isAdmin ? merchantRows : [],
@@ -6785,165 +6820,8 @@ function addExcelColumns(sheet, columns) {
   sheet.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEFF4FF' } };
 }
 
-async function createExcelReport(report) {
-  const workbook = new ExcelJS.Workbook();
-  workbook.creator = 'RewardHub';
-  workbook.created = new Date();
-
-  const summarySheet = workbook.addWorksheet('Summary');
-  summarySheet.addRows([
-    ['Report Scope', report.scope.merchantName || 'All merchants'],
-    ['From', report.range.from.toISOString()],
-    ['To', report.range.to.toISOString()],
-    ['Generated At', report.generatedAt],
-    [],
-    ['Total Orders', report.summary.totalOrders],
-    ['Total Customers', report.summary.totalCustomers],
-    ['Total Points Issued', money(report.summary.totalPointsIssued)],
-    ['Retained Customers', report.summary.retainedCustomers],
-    ['Returning Visits', report.summary.returningVisits],
-  ]);
-  summarySheet.getColumn(1).width = 24;
-  summarySheet.getColumn(2).width = 34;
-
-  if (['all', 'points'].includes(report.section)) {
-    const customersSheet = workbook.addWorksheet('Customer Points');
-    addExcelColumns(customersSheet, [
-      { header: 'Customer ID', key: 'customerId' },
-      { header: 'Name', key: 'name', width: 24 },
-      { header: 'Phone', key: 'phone' },
-      { header: 'Email', key: 'email', width: 28 },
-      { header: 'Merchant', key: 'merchant', width: 24 },
-      { header: 'Total Points', key: 'totalPoints' },
-      { header: 'Selected Orders', key: 'selectedOrders' },
-      { header: 'Selected Points', key: 'selectedPoints' },
-      { header: 'Lifetime Orders', key: 'lifetimeOrders' },
-      { header: 'Retained', key: 'retained' },
-      { header: 'Registered Date', key: 'registeredAt', width: 24 },
-    ]);
-    report.customers.forEach((row) => customersSheet.addRow(row));
-  }
-
-  if (['all', 'orders'].includes(report.section)) {
-    const ordersSheet = workbook.addWorksheet('Orders');
-    addExcelColumns(ordersSheet, [
-      { header: 'Order No', key: 'orderNo' },
-      { header: 'Customer ID', key: 'customerId' },
-      { header: 'Customer', key: 'customer', width: 24 },
-      { header: 'Phone', key: 'phone' },
-      { header: 'Email', key: 'email', width: 28 },
-      { header: 'Merchant', key: 'merchant', width: 24 },
-      { header: 'Amount', key: 'amount' },
-      { header: 'Reward %', key: 'rewardPercentage' },
-      { header: 'Points Earned', key: 'pointsEarned' },
-      { header: 'Source', key: 'source' },
-      { header: 'Returning', key: 'returning' },
-      { header: 'WhatsApp Status', key: 'whatsappStatus' },
-      { header: 'Date', key: 'createdAt', width: 24 },
-    ]);
-    report.orders.forEach((row) => ordersSheet.addRow(row));
-  }
-
-  if (['all', 'merchants'].includes(report.section) && report.merchants.length) {
-    const merchantsSheet = workbook.addWorksheet('Merchants');
-    addExcelColumns(merchantsSheet, [
-      { header: 'Merchant', key: 'name', width: 24 },
-      { header: 'Email', key: 'email', width: 28 },
-      { header: 'Phone', key: 'phone' },
-      { header: 'Customers', key: 'customers' },
-      { header: 'Orders', key: 'orders' },
-      { header: 'Points Issued', key: 'pointsIssued' },
-      { header: 'Retained Customers', key: 'retainedCustomers' },
-      { header: 'Joined Date', key: 'joinedAt', width: 24 },
-    ]);
-  }
-  if (['all', 'merchants'].includes(report.section) && report.merchants.length) {
-    const merchantsSheet = workbook.getWorksheet('Merchants');
-    report.merchants.forEach((row) => merchantsSheet.addRow(row));
-  }
-
-  return workbook.xlsx.writeBuffer();
-}
-
-async function streamExcelReport(report, output) {
-  const workbook = new ExcelJS.stream.xlsx.WorkbookWriter({
-    stream: output,
-    useStyles: true,
-    useSharedStrings: true,
-  });
-  workbook.creator = 'RewardHub';
-
-  const summarySheet = workbook.addWorksheet('Summary');
-  [
-    ['Report Scope', report.scope.merchantName || 'All merchants'],
-    ['From', report.range.from.toISOString()],
-    ['To', report.range.to.toISOString()],
-    ['Generated At', report.generatedAt],
-    [],
-    ['Total Orders', report.summary.totalOrders],
-    ['Total Customers', report.summary.totalCustomers],
-    ['Total Points Issued', money(report.summary.totalPointsIssued)],
-    ['Retained Customers', report.summary.retainedCustomers],
-    ['Returning Visits', report.summary.returningVisits],
-  ].forEach((row) => summarySheet.addRow(row).commit());
-  summarySheet.getColumn(1).width = 24;
-  summarySheet.getColumn(2).width = 34;
-  summarySheet.commit();
-
-  function addSheet(name, columns, rows) {
-    const sheet = workbook.addWorksheet(name);
-    sheet.columns = columns.map((column) => ({ ...column, width: column.width || 18 }));
-    const heading = sheet.getRow(1);
-    heading.font = { bold: true };
-    heading.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEFF4FF' } };
-    heading.commit();
-    rows.forEach((row) => sheet.addRow(row).commit());
-    sheet.commit();
-  }
-
-  if (['all', 'points'].includes(report.section)) addSheet('Customer Points', [
-    { header: 'Customer ID', key: 'customerId' },
-    { header: 'Name', key: 'name', width: 24 },
-    { header: 'Phone', key: 'phone' },
-    { header: 'Email', key: 'email', width: 28 },
-    { header: 'Merchant', key: 'merchant', width: 24 },
-    { header: 'Total Points', key: 'totalPoints' },
-    { header: 'Selected Orders', key: 'selectedOrders' },
-    { header: 'Selected Points', key: 'selectedPoints' },
-    { header: 'Lifetime Orders', key: 'lifetimeOrders' },
-    { header: 'Retained', key: 'retained' },
-    { header: 'Registered Date', key: 'registeredAt', width: 24 },
-  ], report.customers);
-
-  if (['all', 'orders'].includes(report.section)) addSheet('Orders', [
-    { header: 'Order No', key: 'orderNo' },
-    { header: 'Customer ID', key: 'customerId' },
-    { header: 'Customer', key: 'customer', width: 24 },
-    { header: 'Phone', key: 'phone' },
-    { header: 'Email', key: 'email', width: 28 },
-    { header: 'Merchant', key: 'merchant', width: 24 },
-    { header: 'Amount', key: 'amount' },
-    { header: 'Reward %', key: 'rewardPercentage' },
-    { header: 'Points Earned', key: 'pointsEarned' },
-    { header: 'Source', key: 'source' },
-    { header: 'Returning', key: 'returning' },
-    { header: 'WhatsApp Status', key: 'whatsappStatus' },
-    { header: 'Date', key: 'createdAt', width: 24 },
-  ], report.orders);
-
-  if (['all', 'merchants'].includes(report.section) && report.merchants.length) addSheet('Merchants', [
-    { header: 'Merchant', key: 'name', width: 24 },
-    { header: 'Email', key: 'email', width: 28 },
-    { header: 'Phone', key: 'phone' },
-    { header: 'Customers', key: 'customers' },
-    { header: 'Orders', key: 'orders' },
-    { header: 'Points Issued', key: 'pointsIssued' },
-    { header: 'Retained Customers', key: 'retainedCustomers' },
-    { header: 'Joined Date', key: 'joinedAt', width: 24 },
-  ], report.merchants);
-
-  await workbook.commit();
-}
+async function createExcelReport(report) { return require('./backend/business-export-workbook.cjs').create(report); }
+async function streamExcelReport(report, output) { return require('./backend/business-export-workbook.cjs').stream(report, output); }
 
 function tableLine(doc, columns, y) {
   columns.forEach((column) => {
@@ -6984,6 +6862,8 @@ function renderPdfReport(doc, report) {
 
   doc.moveDown(1).fontSize(13).fillColor('#111827').text('Summary', { underline: true });
   doc.fontSize(10).fillColor('#111827')
+    .text(`Merchant sales: Rs. ${money(report.summary.totalMerchantSales)}`)
+    .text(`AE contribution: Rs. ${money(report.summary.totalAeContribution)}`)
     .text(`Total Orders: ${report.summary.totalOrders}`)
     .text(`Total Customers: ${report.summary.totalCustomers}`)
     .text(`Total Points Issued: ${money(report.summary.totalPointsIssued)}`)
@@ -7161,41 +7041,19 @@ app.get('/api/dashboard', requireAuth, async (req, res) => {
     p_merchant_id: merchantId,
   });
   if (!analyticsResult.error && analyticsResult.data) {
-    if (merchantId) {
-      const saleRows = [];
-      for (let offset = 0; ; offset += 500) {
-        const batch = await supabaseAdmin.from('orders').select('id,merchant_id,amount,created_at').eq('merchant_id', merchantId).gte('created_at', from.toISOString()).lt('created_at', to.toISOString()).order('id').range(offset, offset + 499);
-        if (batch.error) return res.status(503).json({ error: 'Sales total is unavailable. Please retry.' });
-        saleRows.push(...(batch.data || [])); if ((batch.data || []).length < 500) break;
-      }
-      try {
-        const {netOrders,sixHourIntervals}=require('./backend/net-sales.cjs');
-        const netRows=await netOrders(supabaseAdmin,saleRows,checkoutBillDatabase);
-        analyticsResult.data.summary.totalRevenue=Math.round(netRows.reduce((sum,row)=>sum+Math.round(row.amount*100),0))/100;
-        analyticsResult.data.intervals=bucket==='weekly'?weeklyDashboardIntervals(netRows,from,to):bucket==='daily'?dailyDashboardIntervals(netRows,from,to):sixHourIntervals(netRows);
-        return res.json({...analyticsResult.data,summary:{...analyticsResult.data.summary,totalPointsRedeemed}});
-      }
-      catch { return res.status(503).json({ error: 'Sales total is unavailable. Please retry.' }); }
+    const saleRows=[];
+    for(let offset=0;;offset+=500){
+      let query=supabaseAdmin.from('orders').select('id,merchant_id,amount,created_at').gte('created_at',from.toISOString()).lt('created_at',to.toISOString()).order('id').range(offset,offset+499);
+      if(merchantId)query=query.eq('merchant_id',merchantId);
+      const batch=await query;if(batch.error)return res.status(503).json({error:'Sales total is unavailable. Please retry.'});
+      saleRows.push(...(batch.data||[]));if((batch.data||[]).length<500)break;
     }
-    if (bucket === 'six-hour') return res.json({ ...analyticsResult.data, summary: { ...analyticsResult.data.summary, totalPointsRedeemed } });
-
-    let dailyOrdersQuery = supabaseAdmin.from('orders')
-      .select('amount,created_at')
-      .gte('created_at', from.toISOString())
-      .lt('created_at', to.toISOString())
-      .limit(10000);
-    if (merchantId) dailyOrdersQuery = dailyOrdersQuery.eq('merchant_id', merchantId);
-    const dailyOrdersResult = await dailyOrdersQuery;
-    if (dailyOrdersResult.error) {
-      return res.status(500).json({ success: false, error: dailyOrdersResult.error.message });
-    }
-    return res.json({
-      ...analyticsResult.data,
-      summary: { ...analyticsResult.data.summary, totalPointsRedeemed },
-      intervals: bucket === 'weekly'
-        ? weeklyDashboardIntervals(dailyOrdersResult.data || [], from, to)
-        : dailyDashboardIntervals(dailyOrdersResult.data || [], from, to),
-    });
+    try{
+      const {netOrders,sixHourIntervals}=require('./backend/net-sales.cjs'),netRows=await netOrders(supabaseAdmin,saleRows,checkoutBillDatabase);
+      analyticsResult.data.summary.totalRevenue=Math.round(netRows.reduce((sum,row)=>sum+Math.round(row.amount*100),0))/100;
+      analyticsResult.data.intervals=bucket==='weekly'?weeklyDashboardIntervals(netRows,from,to):bucket==='daily'?dailyDashboardIntervals(netRows,from,to):sixHourIntervals(netRows);
+      return res.json({...analyticsResult.data,summary:{...analyticsResult.data.summary,totalPointsRedeemed}});
+    }catch{return res.status(503).json({error:'Sales total is unavailable. Please retry.'});}
   }
   if (analyticsResult.error && !(
     analyticsResult.error.code === 'PGRST202'
@@ -7239,7 +7097,7 @@ app.get('/api/dashboard', requireAuth, async (req, res) => {
   if (queryError) return res.status(500).json({ success: false, error: queryError.message });
 
   let orders = ordersResult.data || [];
-  if(merchantId){try{orders=await require('./backend/net-sales.cjs').netOrders(supabaseAdmin,orders,checkoutBillDatabase);}catch{return res.status(503).json({error:'Sales total is unavailable. Please retry.'});}}
+  try{orders=await require('./backend/net-sales.cjs').netOrders(supabaseAdmin,orders,checkoutBillDatabase);}catch{return res.status(503).json({error:'Sales total is unavailable. Please retry.'});}
   const lifetimeOrders = lifetimeResult.data || [];
   const intervals = [0, 1, 2, 3].map((index) => ({
     label: ['12 AM–6 AM', '6 AM–12 PM', '12 PM–6 PM', '6 PM–12 AM'][index],
@@ -7365,13 +7223,8 @@ app.put('/api/merchants/:id/reward-settings', requireAuth, async (req, res) => {
     const { earn_points_per_100, redeem_discount_per_100, redeem_discount_type = 'percentage', redeem_flat_amount = 50 } = req.body;
     const earn = Number(earn_points_per_100), percent = Number(redeem_discount_per_100), flat = Number(redeem_flat_amount);
     if (!Number.isInteger(earn) || earn < 1 || earn > 100 || !Number.isInteger(percent) || percent < 0 || percent > 100 || !['percentage', 'flat'].includes(redeem_discount_type) || !Number.isFinite(flat) || flat < 0 || flat > 1000000) return res.status(400).json({ error: 'Invalid reward settings. Percentage must be 0–100 and flat rupees must be 0–1,000,000.' });
-    const { error: saveError } = await supabaseAdmin.from('active_merchants').update({
-      earn_points_per_100: Number(earn_points_per_100),
-      redeem_discount_per_100: percent,
-      redeem_discount_type,
-      redeem_flat_amount: Math.round(flat * 100) / 100
-    }).eq('id', req.params.id);
-    if (saveError) return res.status(400).json({ error: saveError.message });
+    const previous=await require('./backend/shop-reward-rules.cjs').load({database:checkoutBillDatabase,supabase:supabaseAdmin,merchantId:req.params.id});
+    await require('./backend/shop-reward-rules.cjs').save({database:checkoutBillDatabase,supabase:supabaseAdmin,merchantId:req.params.id,policy:{pointsPer100:earn,discountType:redeem_discount_type,discountValue:redeem_discount_type==='flat'?flat:percent,minimumBillAmount:previous.minimumBillAmount},actor:{id:req.auth.profile.id,role:req.auth.profile.role}});
     res.json({ success: true });
   } catch (error) {
     res.status(500).json({ success: false, error: error.message });
@@ -7820,7 +7673,9 @@ app.post('/api/merchants/:id/redeem', requireAuth, requireRole('merchant'), asyn
     if (transactionAmount < 1) return res.status(400).json({ success: false, error: 'Purchase must be at least ₹1.' });
     if (pointsToRedeem !== 100) return res.status(400).json({ success: false, error: 'Redemption is fixed at exactly 100 points' });
 
-    const minimumBill = await redemptionMinimumBill(merchantId);
+    const policy = await require('./backend/shop-reward-rules.cjs').load({database:checkoutBillDatabase,supabase:supabaseAdmin,merchantId});
+    if (policy.discountType === 'none' || discountType !== policy.discountType || Number(req.body.discountValue ?? policy.discountValue) !== policy.discountValue) return res.status(409).json({success:false,error:'Use the shop’s saved reward rules. Change Merchant Reward Settings before starting a new checkout.'});
+    const minimumBill = policy.minimumBillAmount;
     if (transactionAmount < minimumBill) return res.status(400).json({ success: false, error: 'This shop requires a bill of at least ₹' + minimumBill + ' for redemption.' });
 
     // 1. Get Merchant settings

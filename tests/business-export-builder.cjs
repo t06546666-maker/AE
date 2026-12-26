@@ -1,0 +1,20 @@
+const assert=require('node:assert/strict'),fs=require('node:fs');
+const source=fs.readFileSync('server.js','utf8');
+const code=source.slice(source.indexOf('async function buildExportReport('),source.indexOf('function addExcelColumns('));
+const rows=Array.from({length:1005},(_,i)=>({id:String(i).padStart(6,'0'),order_no:'O'+i,customer_id:'c',merchant_id:'m',amount:1000,reward_points:100,is_returning:i>0,created_at:'2026-01-01T10:00:00Z',customers:{customer_code:'C001',name:'Example'},merchants:{name:'Shop'}}));
+rows.push({...rows[0],id:'other-order',merchant_id:'other',amount:9000});
+const members=[{customer_id:'c',merchant_id:'m',reward_points:100,joined_at:'2025-01-01',customers:{customer_code:'C001',name:'Example'},merchants:{name:'Shop'}},{customer_id:'c',merchant_id:'other',joined_at:'2025-01-01',customers:{customer_code:'C001'},merchants:{name:'Other'}}];
+const merchants=[{id:'m',name:'Shop',created_at:'2025-01-01'},{id:'other',name:'Other',created_at:'2025-01-01'}];
+const ranges=[];
+const supabaseAdmin={from(table){let filters=[],ordering=[];return {select(){return this},eq(k,v){filters.push(r=>r[k]===v);return this},gte(k,v){filters.push(r=>new Date(r[k])>=new Date(v));return this},lt(k,v){filters.push(r=>new Date(r[k])<new Date(v));return this},in(){return this},order(k,o={}){ordering.push([k,o.ascending!==false]);return this},range:async function(a,b){ranges.push([table,a,b]);const data=table==='orders'?rows:table==='customer_merchants'?members:table==='active_merchants'?merchants:[];return {data:data.filter(r=>filters.every(f=>f(r))).sort((a,b)=>{for(const[k,asc]of ordering){const n=String(a[k]).localeCompare(String(b[k]));if(n)return asc?n:-n;}return 0}).slice(a,b+1),error:null}}}}};
+const checkoutBillDatabase=async()=>({collection:()=>({doc:id=>({id})}),getAll:async(...refs)=>refs.map(r=>({exists:r.id!=='other-order',data:()=>({merchantId:'m',total:1000,regularDiscount:100,couponDiscount:200,campaignDiscount:20,discount:320,earningPointsPer100:10})}))});
+const build=new Function('deps',`const {supabaseAdmin,checkoutBillDatabase,parseExportDateRange,cleanText,makeKey,require}=deps;${code};return buildExportReport;`)({supabaseAdmin,checkoutBillDatabase,parseExportDateRange:()=>({from:new Date('2026-01-01'),to:new Date('2026-01-03')}),cleanText:v=>v||'',makeKey:(a,b)=>a+':'+b,require:p=>require('../'+p.replace('./',''))});
+(async()=>{
+ const report=await build({auth:{profile:{role:'merchant',merchant_id:'m'}},query:{}});
+ assert.equal(report.orders.length,1005);assert.equal(report.summary.totalMerchantSales,904500);assert.equal(report.summary.totalCustomerPayable,683400);assert.equal(report.summary.totalAeContribution,221100);assert.equal(report.summary.totalPointsIssued,100500);assert.equal(report.customers[0].selectedSales,904500);assert.equal(report.customers[0].lifetimeSales,904500);assert.equal(report.dailySales[0].totalMerchantSales,904500);assert.equal(report.merchants.length,0);assert.equal(report.orders[0].customer,'Example');
+ assert.ok(ranges.some(([table,start])=>table==='orders'&&start===1000),'All order pages are included');
+ const admin=await build({auth:{profile:{role:'admin'}},query:{merchantId:'m'}});assert.equal(admin.merchants.length,1);assert.equal(admin.merchants[0].totalMerchantSales,904500);assert.equal(admin.summary.totalOrders,1005);
+ await assert.rejects(()=>build({auth:{profile:{role:'merchant',merchant_id:'m'}},query:{merchantId:'other'}}),e=>e.statusCode===403);
+ await assert.rejects(()=>build({auth:{profile:{role:'customer'}},query:{}}),e=>e.statusCode===403);
+ console.log('PASS: real export builder includes 1,005 orders across pages, reconciles sales/AE funding/points/daily totals and enforces Merchant/Admin scope.');
+})().catch(e=>{console.error(e);process.exitCode=1;});

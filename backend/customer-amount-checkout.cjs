@@ -27,14 +27,14 @@ function register(app, { database, supabase, customerAuth, auth, merchantRole, d
     const db = await database();
     const [qr, settings, merchant, customer] = await Promise.all([
       db.collection('ae_shop_qr').doc(merchantId).get(), db.collection('ae_counter_settings').doc(merchantId).get(),
-      supabase.from('active_merchants').select('id,name').eq('id', merchantId).maybeSingle(),
+      supabase.from('active_merchants').select('id,name,earn_points_per_100,redeem_discount_per_100,redeem_discount_type,redeem_flat_amount').eq('id', merchantId).maybeSingle(),
       supabase.from('customers').select('id,customer_code,reward_points').eq('id', req.customer.id).maybeSingle(),
     ]);
     if (!qr.exists || qr.data().token !== token) throw fail('Shop QR is not valid.', 400);
     if (merchant.error || !merchant.data) throw fail('Shop unavailable.', 404);
     if (customer.error || !customer.data) throw fail('Could not verify your account.', 503);
     await subscriptionAccess(merchantId, '/api/checkouts');
-    const p = policy(settings.data()), effectiveAction = p.discountType === 'none' ? 'earn' : action;
+    const p = await require('./shop-reward-rules.cjs').load({database,supabase,merchantId,settings:settings.data(),merchant:merchant.data}), effectiveAction = p.discountType === 'none' ? 'earn' : action;
     if (effectiveAction === 'combined' && Number(customer.data.reward_points || 0) < 100) throw fail('You need 100 available points to redeem. Choose Claim Points to continue.', 400);
     let calculation;
     try { calculation = quote(amount, effectiveAction, p, discount, points, await campaign.current(database, merchantId)); }

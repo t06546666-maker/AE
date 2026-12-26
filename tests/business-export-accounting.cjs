@@ -1,0 +1,20 @@
+const assert=require('node:assert/strict'),{PassThrough}=require('node:stream'),ExcelJS=require('exceljs');
+const {accountingOrders,accountingTotals,dailyAccounting}=require('../backend/report-order-accounting.cjs');
+const exporter=require('../backend/business-export-workbook.cjs');
+const orders=[{id:'one',merchant_id:'shop',amount:1000,reward_points:100,created_at:'2026-12-25T04:00:00Z'},{id:'two',merchant_id:'shop',amount:200,reward_points:20,created_at:'2026-12-25T18:30:00Z'},{id:'legacy',merchant_id:'shop',amount:50,reward_points:5,created_at:'2026-12-24T18:30:00Z'}];
+const bills=new Map([['one',{merchantId:'shop',total:1000,regularDiscount:100,couponDiscount:200,campaignDiscount:20,discount:320,couponCode:'a'.repeat(32),earningPointsPer100:10}],['two',{merchantId:'shop',total:200,regularDiscount:0,couponDiscount:50,campaignDiscount:0,discount:50,couponCode:'b'.repeat(32),earningPointsPer100:10}]]);
+const database=async()=>({collection:()=>({doc:id=>({id})}),getAll:async(...refs)=>refs.map(r=>({exists:bills.has(r.id),data:()=>bills.get(r.id)}))});
+const db={from:()=>({select(){return this},in(){return this},range:async()=>({data:[],error:null})})};
+(async()=>{
+ const enriched=await accountingOrders(db,orders,database),totals=accountingTotals(enriched);
+ assert.equal(enriched[0].merchantSalesAmount,900);assert.equal(enriched[0].customerPayable,680);assert.equal(enriched[0].aeContribution,220);
+ assert.equal(enriched[1].merchantSalesAmount,200);assert.equal(enriched[1].customerPayable,150);assert.equal(enriched[1].earningPointsPer100,10);
+ assert.equal(enriched[2].earningPointsPer100,null);assert.equal(enriched[2].accountingDetailsRecorded,false);
+ assert.equal(totals.totalMerchantSales,1150);assert.equal(totals.totalAeCoupons,250);assert.equal(totals.totalAeContribution,270);assert.equal(totals.totalCustomerPayable,830);assert.equal(totals.missingAccountingDetails,1);
+ const days=dailyAccounting(enriched);assert.deepEqual(days.map(d=>d.date),['2026-12-25','2026-12-26']);assert.equal(days[0].totalMerchantSales,950);
+ const report={scope:{merchantName:'Test shop'},range:{from:new Date('2026-12-24'),to:new Date('2026-12-27')},generatedAt:'2026-12-25T05:00:00Z',section:'all',summary:{...totals,totalOrders:3,totalCustomers:1,totalPointsIssued:125,retainedCustomers:1,returningVisits:1},dailySales:days,orders:enriched.map(o=>({...o,orderNo:o.id,customerId:'C001',customer:'Sample',merchant:'Test shop',pointsEarned:o.reward_points,createdAt:o.created_at})),customers:[],merchants:[]};
+ const verify=async bytes=>{assert.equal(Buffer.from(bytes).subarray(0,2).toString(),'PK');const w=new ExcelJS.Workbook();await w.xlsx.load(bytes);assert.deepEqual(w.worksheets.map(s=>s.name),['Summary','Daily Sales','Orders','Customer Points']);const summary=w.getWorksheet('Summary');let total;summary.eachRow(row=>{if(row.getCell(1).value==='Merchant sales (INR)')total=row.getCell(2).value;});assert.equal(total,1150);assert.equal(typeof total,'number');const ws=w.getWorksheet('Orders');assert.equal(ws.getRow(2).getCell(12).value,900);assert.equal(ws.getRow(2).getCell(13).value,680);assert.equal(ws.getRow(2).getCell(14).value,10);assert.equal(ws.getRow(4).getCell(14).value,'Not recorded');assert.equal(ws.getColumn(12).width,22);};
+ await verify(await exporter.create(report));const stream=new PassThrough(),chunks=[];stream.on('data',b=>chunks.push(b));await exporter.stream(report,stream);await verify(Buffer.concat(chunks));
+ bills.set('two',{...bills.get('two'),couponFunding:'merchant'});const merchantFunded=await accountingOrders(db,orders.slice(1,2),database);assert.equal(merchantFunded[0].merchantSalesAmount,150);assert.equal(merchantFunded[0].aeContribution,0);
+ console.log('PASS: AE-funded coupons/campaigns preserve merchant sales, historical rates are not guessed, IST daily totals reconcile, and both XLSX writers reopen with correct numeric values.');
+})().catch(e=>{console.error(e);process.exitCode=1;});

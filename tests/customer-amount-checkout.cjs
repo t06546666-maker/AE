@@ -9,7 +9,7 @@ const ref = path => ({ path, id: path.split('/').at(-1), get: async () => snapsh
 const db = { collection: name => ({ doc: id => ref(name + '/' + (id || String(++seq).padStart(20, '0'))) }), runTransaction(fn) {
   const job = serial.then(async () => { const writes = []; const value = await fn({ get: async r => snapshot(r.path), set: (r,v) => writes.push([r.path,v]), update: (r,v) => writes.push([r.path,v,true]) }); writes.forEach(args => write(...args)); return value; }); serial = job.catch(() => {}); return job;
 } };
-const supabase = { from(table) { let id; return { select() { return this; }, eq(_, value) { id = value; return this; }, async maybeSingle() { return { data: table === 'customers' ? { id, customer_code: 'C001', reward_points: balance } : { id, name: 'AE Test Shop' } }; } }; } };
+const supabase = { from(table) { let id; return { select() { return this; }, eq(_, value) { id = value; return this; }, async maybeSingle() { return { data: table === 'customers' ? { id, customer_code: 'C001', reward_points: balance } : { id, name: 'AE Test Shop',earn_points_per_100:10,redeem_discount_per_100:10,redeem_discount_type:'percentage' } }; } }; } };
 const auth = () => {}, merchantRole = () => {}, customerAuth = () => {}, reserveArgs = [], purchaseKeys = new Set();
 register({ post(path, ...handlers) { routes[path] = handlers; } }, {
   database: async () => db, supabase, auth, merchantRole, customerAuth,
@@ -57,7 +57,7 @@ const decide = (id, decision = 'confirm', who = merchant) => call(DECIDE, { ...w
   const crashed = (await preview()).body.checkout; await select(crashed.id); Object.assign(docs.get('ae_shop_requests/' + crashed.id), { status: 'processing', processingAt: Date.now() - 121000 }); assert.equal((await decide(crashed.id)).code, 200);
   assert.equal(docs.get('ae_shop_request_locks/' + lockKey('customer', SHOP)).requestId, crashed.id);
   const server = fs.readFileSync('server.js','utf8');
-  assert.ok(server.includes("operationKey: 'customer-payment-' + args.requestId")); assert.ok(server.includes('campaignDiscount>0 || Boolean(req.customerAmountReceipt)'));
+  assert.ok(server.includes("operationKey: 'customer-payment-' + args.requestId")); assert.ok(server.includes('campaignDiscount>0 || Boolean(req.customerAmountReceipt || req.body.ruleLockId || req.checkoutRulesSnapshot)'));
   assert.ok(server.includes("paymentConfirmedBy: 'merchant', providerVerified: false")); assert.ok(server.includes('dismissed: Boolean(req.customerAmountReceipt)'));
   assert.ok(fs.readFileSync('backend/shop-checkout-requests.cjs','utf8').includes("if(row?.customerAmountFlow)throw"));
   console.log('PASS: server pricing, 100-point rule, pending cash/UPI, owner-only receipt, concurrent/uncertain retries, cancellation, expiry.');

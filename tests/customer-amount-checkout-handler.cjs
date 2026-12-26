@@ -3,7 +3,7 @@ const source = fs.readFileSync('server.js','utf8');
 const functionSource = source.slice(source.indexOf('async function runMerchantCheckout('), source.indexOf("app.post('/api/checkouts', requireAuth, requireRole('merchant'), runMerchantCheckout)"));
 const records = new Map(), operations = new Map(); let deductions = 0, minimum = 10;
 const snap = key => ({ exists: records.has(key), data: () => structuredClone(records.get(key)) });
-const database = { collection: name => ({ doc: id => ({ key: name + '/' + id }) }), runTransaction: async fn => fn({ get: async ref => snap(ref.key), set: (ref,value) => records.set(ref.key,value) }) };
+const database = { collection: name => ({ doc: id => ({ key: name + '/' + id,get:async()=>snap(name+'/'+id) }) }), runTransaction: async fn => fn({ get: async ref => snap(ref.key), set: (ref,value) => records.set(ref.key,value) }) };
 const supabaseAdmin = { from: table => ({ select() { return this; }, eq() { return this; }, maybeSingle: async () => ({ data: table === 'customers' ? { id: 'customer', reward_points: 500 } : table === 'active_merchants' ? { name: 'AE Test' } : { reward_points: 500 } }), insert: async () => ({ error: null }) }) };
 const handler = new Function('deps', `const {merchantBilling,require,cleanText,supabaseAdmin,redemptionMinimumBill,getMerchantRewardSettings,redemptionDiscount,checkoutBillDatabase,processPurchase,pushToCustomer,pushToMerchant,pushToRole,notifyAdminCouponRedemption}=deps;${functionSource};return runMerchantCheckout;`)({
   merchantBilling: { authorize: async () => {} }, require: name => require('../' + name.replace('./','')), cleanText: v => String(v || ''), supabaseAdmin,
@@ -15,7 +15,7 @@ const handler = new Function('deps', `const {merchantBilling,require,cleanText,s
   }, pushToCustomer: async () => {}, pushToMerchant: async () => {}, pushToRole: async () => {}, notifyAdminCouponRedemption: async () => {},
 });
 async function run(method,key,receipt=true) {
-  const req = { ...(receipt ? { customerAmountReceipt: { minimumBillAmount: 10 } } : {}), body: { customerCode: 'C001',amount: 200,rewardPercentage: 10,pointsToRedeem: 100,discountType: 'percentage',discountValue: 10,paymentMode: method,campaignRevision: 1,location: 'Customer-entered checkout',customerAmountReceipt: { minimumBillAmount: 0 } }, auth: { profile: { merchant_id: 'shop' } }, get: () => key };
+  const req = { ...(receipt ? { checkoutRulesSnapshot:{pointsPer100:10,discountType:'percentage',discountValue:10,minimumBillAmount:10},customerAmountReceipt: { minimumBillAmount: 10 } } : {}), body: { customerCode: 'C001',amount: 200,rewardPercentage: 10,pointsToRedeem: 100,discountType: 'percentage',discountValue: 10,paymentMode: method,campaignRevision: 1,location: 'Customer-entered checkout',customerAmountReceipt: { minimumBillAmount: 0 } }, auth: { profile: { merchant_id: 'shop' } }, get: () => key };
   const res = { code: 200, status(n) { this.code = n; return this; }, json(body) { this.body = body; return this; } }; await handler(req,res); return res;
 }
 (async () => {
@@ -28,6 +28,6 @@ async function run(method,key,receipt=true) {
     records.set('ae_campaign_discount_settings/campaign',{ enabled:true,revision:2,shops:[{merchantId:'shop',enabled:true,amount:100}] }); minimum = 500;
     const retry = await run(method,method); assert.equal(retry.code,200); assert.equal(retry.body.discountAmount,40); assert.equal(deductions,100,'retry never redeems again');
   }
-  minimum = 500; const forged = await run('upi','forged',false); assert.equal(forged.code,400,'a public body cannot supply the internal receipt/minimum-bill marker');
+  minimum = 500;records.set('ae_shop_reward_rules/shop',{pointsPer100:10,discountType:'percentage',discountValue:10,minimumBillAmount:500}); const forged = await run('upi','forged',false); assert.equal(forged.code,400,'a public body cannot supply the internal receipt/minimum-bill marker');
   console.log('PASS: actual checkout handler records merchant-confirmed cash/UPI, freezes agreed campaign, preserves merchant sales, prevents double redemption and ignores forged body flags.');
 })().catch(e => { console.error(e); process.exitCode = 1; });

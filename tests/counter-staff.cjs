@@ -13,7 +13,7 @@ async function run(){
  assert.equal(quote(1,'combined',policy({minimumBillAmount:1}),sampleDiscount,samplePoints).amount,1);
  assert.equal(quote(1,'earn',policy(),sampleDiscount,samplePoints).pointsToRedeem,0);
 
- assert.equal(money('300.25'),300.25);for(const value of [0,-1,'1.001','1e3',NaN])assert.throws(()=>money(value));assert.throws(()=>policy({pointsPer100:101}));assert.throws(()=>policy({discountType:'flat',discountValue:50,minimumBillAmount:100}));assert.equal(policy({discountType:'flat',discountValue:5,minimumBillAmount:100}).discountValue,5);
+ assert.equal(money('300.25'),300.25);for(const value of [0,-1,'1.001','1e3',NaN])assert.throws(()=>money(value));assert.throws(()=>policy({pointsPer100:101}));assert.equal(policy({discountType:'flat',discountValue:50,minimumBillAmount:100}).discountValue,50);assert.equal(policy({discountType:'flat',discountValue:5,minimumBillAmount:100}).discountValue,5);
  const password=await passwordRecord('Temporary1');assert.notEqual(password.hash,'Temporary1');assert(await passwordMatches('Temporary1',password));assert.equal(await passwordMatches('wrong',password),false);assert.equal('hash' in safe({...password}),false);
  const db=memoryDatabase(),app=express();app.use(express.json());const shopA='11111111-1111-4111-8111-111111111111',shopB='22222222-2222-4222-8222-222222222222';
  const auth=(req,res,next)=>{if(!req.headers['x-owner'])return res.status(401).json({error:'Owner authentication required'});req.auth={profile:{id:'owner',role:req.headers['x-role']||'merchant',merchant_id:req.headers['x-owner'],full_name:'Owner'}};next();};
@@ -22,7 +22,7 @@ async function run(){
  const supabase={from(){let id;return {select(){return this},eq(key,value){id=value;return this},async maybeSingle(){return {data:[shopA,shopB].includes(id)?{id,name:id===shopA?'Shop A':'Shop B'}:null}}}}};
  const work=[],pushes=[];let checkouts=0,lastCheckout;
  const access=registerCounterStaff(app,{database:async()=>db,supabase,auth,merchantRole,customerAuth,normalizePhone:value=>/^\d{10}$/.test(String(value))?'91'+value:'',signingSecret:()=> 'test-secret-'.repeat(8),discount:(amount,type,value)=>({amount:type==='flat'?value:Math.round(amount*value)/100}),points:(amount,rate)=>Math.min(100,amount*rate/100),checkout:async value=>{checkouts++;lastCheckout=value;return {status:201,body:{success:true,purchase:{order_id:'order1'}}}},merchantPush:async(...args)=>merchantMessages.push(args),pushCustomer:async(...args)=>pushes.push(args),sendPush:async(...args)=>{staffPushes.push(args);return true;},background:fn=>work.push(fn)});
- require('../backend/counter-scan.cjs').registerCounterScan(app,{...access,database:async()=>db,lookupCustomer:async code=>code==='CMSCAN1'?{id:'scan-customer',customer_code:code,name:'Scan Customer',reward_points:200}:code==='CMPOOR1'?{id:'poor-scan',customer_code:code,name:'Poor Customer',reward_points:20}:null,discount:(amount,type,value)=>({amount:type==='flat'?value:amount*value/100}),points:(amount,rate)=>Math.min(100,amount*rate/100)});
+ require('../backend/counter-scan.cjs').registerCounterScan(app,{...access,database:async()=>db,loadRules:(merchantId,settings)=>require('../backend/shop-reward-rules.cjs').load({database:async()=>db,supabase,merchantId,settings}),lookupCustomer:async code=>code==='CMSCAN1'?{id:'scan-customer',customer_code:code,name:'Scan Customer',reward_points:200}:code==='CMPOOR1'?{id:'poor-scan',customer_code:code,name:'Poor Customer',reward_points:20}:null,discount:(amount,type,value)=>({amount:type==='flat'?value:amount*value/100}),points:(amount,rate)=>Math.min(100,amount*rate/100)});
  let customerAdds=0,lastAddition;
  require('../backend/counter-customers.cjs').registerCounterCustomers(app,{...access,database:async()=>db,onboard:async value=>{customerAdds++;lastAddition=value;return {status:201,body:{success:true,customer:{name:value.name,id:'C001',rewardPoints:10,temporaryPassword:'must-not-leak',phone:value.phone},order:{private:'hidden'}}};}});
  require('../backend/counter-history.cjs').registerCounterHistory(app,{database:async()=>db,auth,merchantRole,...access});
@@ -159,10 +159,9 @@ async function run(){
   assert.equal((await call(amountRoute,'POST',{amount:500,revision:1,save:false})).status,401);
   let staffAmountPreview=await call(amountRoute,'POST',{amount:500,revision:1,save:false},staffHeaders);assert.equal(staffAmountPreview.status,200);assert.equal(staffAmountPreview.data.quote.discountAmount,25);assert.equal(db.rows.get('ae_shop_requests/'+amountId).awaitingStaffAmount,true);
   await call('/api/merchant/counter-staff/settings','PUT',{...settings,discountValue:8},owner);
-  assert.equal((await call(amountRoute,'POST',{amount:500,revision:1,save:true,quoteHash:staffAmountPreview.data.quoteHash},staffHeaders)).status,409);
-  await call('/api/merchant/counter-staff/settings','PUT',settings,owner);
-  staffAmountPreview=await call(amountRoute,'POST',{amount:500,revision:1,save:false},staffHeaders);
   const amountSaved=await call(amountRoute,'POST',{amount:500,revision:1,save:true,quoteHash:staffAmountPreview.data.quoteHash},staffHeaders);
+  assert.equal(amountSaved.data.request.quote.discountAmount,25,'An already-started request keeps its original reward rules after the owner changes settings.');
+  await call('/api/merchant/counter-staff/settings','PUT',settings,owner);
   assert.equal(amountSaved.status,200);assert.equal(amountSaved.data.request.revision,2);assert.equal(amountSaved.data.request.awaitingStaffAmount,false);assert.equal(amountSaved.data.request.amount,500);
   assert.equal((await call(amountRoute,'POST',{amount:600,revision:1,save:false},staffHeaders)).status,409);
   assert.equal((await call('/api/customer/counter-requests/'+amountId+'/resubmit','POST',{amount:999,revision:2},{'x-customer':'customer-staff-amount'})).status,409);
