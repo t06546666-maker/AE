@@ -7699,7 +7699,7 @@ app.post('/api/merchants/:id/redeem', requireAuth, requireRole('merchant'), asyn
     const { data: redeemingShop } = await supabaseAdmin.from('active_merchants').select('name').eq('id', merchantId).maybeSingle();
     if (!redeemingShop) return res.status(404).json({ success: false, error: 'Shop unavailable.' });
     // 3. Calculate Discount
-    const discount = redemptionDiscount(transactionAmount, discountType, req.body.discountValue ?? discountPer100);
+    const discount = redemptionDiscount(transactionAmount, policy.discountType, policy.discountValue);
     if (!discount) return res.status(400).json({ success: false, error: 'Discount value must be zero or greater' });
     const discountPercentage = discount.percentage;
     const discountAmount = discount.amount;
