@@ -4,7 +4,7 @@ const helper = require('../backend/salon-notification-delivery.cjs');
 const source = fs.readFileSync(require.resolve('../server.js'), 'utf8');
 const start = source.indexOf('    const statusRank =', source.indexOf("app.post('/api/webhooks/whatsapp'"));
 const end = source.indexOf('    for (const message of messages)', start);
-const applyStatuses = new Function('supabaseAdmin', 'require', 'normalizePhone', 'WA_SALON_CONFIRM_TEMPLATE', 'WA_SALON_REJECT_TEMPLATE', 'WA_SALON_RESCHEDULE_TEMPLATE', 'statuses', 'return (async()=>{' + source.slice(start, end) + '})();');
+const applyStatuses = new Function('supabaseAdmin', 'require', 'normalizePhone', 'WA_SALON_CONFIRM_TEMPLATE', 'WA_SALON_REJECT_TEMPLATE', 'WA_SALON_RESCHEDULE_TEMPLATE', 'statuses', 'whatsappInbox','videoHandledIds','return (async()=>{' + source.slice(start, end) + '})();');
 
 async function runStatus({ row, item }) {
   const changes = [];
@@ -24,7 +24,7 @@ async function runStatus({ row, item }) {
     };
     return q;
   } };
-  await applyStatuses(db, () => helper, v => String(v).replace(/\D/g, ''), 'confirm', 'reject', 'reschedule', [item]);
+  await applyStatuses(db, () => helper, v => String(v).replace(/\D/g, ''), 'confirm', 'reject', 'reschedule', [item],{recordStatusUpdate:async()=>{}},new Set());
   return changes;
 }
 

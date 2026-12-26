@@ -1,0 +1,20 @@
+const assert=require('node:assert/strict'),crypto=require('node:crypto'),jwt=require('jsonwebtoken');
+const {createVideoMeta}=require('../backend/whatsapp-video-meta.cjs');
+const {verifyVideoScheduler,registerVideoDaily}=require('../backend/whatsapp-video-scheduler.cjs');
+const campaign=require('../backend/whatsapp-video-campaign.json');
+(async()=>{
+ const requests=[];const http={get:async(url)=>({data:url.endsWith('/phone')?{health_status:{can_send_message:'AVAILABLE'},quality_rating:'GREEN',whatsapp_business_manager_messaging_limit:'TIER_250'}:url.endsWith('/'+campaign.templateId)?{name:campaign.templateName,status:'APPROVED',category:'MARKETING',language:'ml',components:[{type:'HEADER',format:'VIDEO'},{type:'BODY',text:campaign.bodyText}]}:{id:campaign.mediaId,mime_type:'video/mp4'}}),post:async(url,body)=>{requests.push({url,body});return{data:{messages:[{id:'wamid.test'}]}}}};
+ const meta=createVideoMeta(()=>({token:'test-only',phoneId:'phone',apiVersion:'v23.0'}),http);
+ const health=await meta.inspect(campaign.mediaId);assert.equal(health.limit,250);assert.equal(health.templateApproved,true);assert.equal(health.available,true);
+ await meta.send({phone:'919876540001',name:'Customer',mediaId:campaign.mediaId,attemptId:'00000000-0000-4000-8000-000000000001'});
+ assert.equal(requests[0].body.type,'template');assert.equal(requests[0].body.template.name,campaign.templateName);assert.equal(requests[0].body.template.components[0].parameters[0].video.id,campaign.mediaId);assert.match(requests[0].body.biz_opaque_callback_data,/^ae_video:/);assert(!JSON.stringify(requests[0].body).includes('test-only'));
+ http.post=async()=>{throw{response:{data:{error:{code:131048,error_data:{details:'Spam rate limit hit'}}}}}};assert.equal((await meta.send({})).code,131048);
+ http.post=async()=>{throw Error('Timeout')};assert.equal((await meta.send({})).unknown,true);
+ const {publicKey,privateKey}=crypto.generateKeyPairSync('rsa',{modulusLength:2048}),key={...publicKey.export({format:'jwk'}),kid:'video-test'};
+ const claims={repository:'t06546666-maker/AE',repository_id:'1287086199',ref:'refs/heads/main',workflow_ref:'t06546666-maker/AE/.github/workflows/whatsapp-video-daily.yml@refs/heads/main',event_name:'workflow_dispatch',run_id:'123',sub:'repo:t06546666-maker/AE:ref:refs/heads/main'};
+ const sign=extra=>jwt.sign({...claims,...extra},privateKey,{algorithm:'RS256',keyid:'video-test',issuer:'https://token.actions.githubusercontent.com',audience:'ae-whatsapp-video-daily',expiresIn:'5m'});
+ const fetcher=async()=>({ok:true,json:async()=>({keys:[key]})});assert.equal((await verifyVideoScheduler(sign({}),fetcher)).run_id,'123');await assert.rejects(()=>verifyVideoScheduler(sign({repository:'other/repo'}),fetcher));await assert.rejects(()=>verifyVideoScheduler(sign({ref:'refs/heads/other'}),fetcher));await assert.rejects(()=>verifyVideoScheduler(sign({event_name:'pull_request'}),fetcher));
+ const routes={},auth=()=>{},adminRole=()=>{};let calls=0;registerVideoDaily({post:(p,...h)=>routes[p]=h,get:(p,...h)=>routes[p]=h},{service:{step:async()=>{calls++;return{state:'preview'}}},auth,adminRole,verify:async token=>{if(token!=='ok')throw Error('Untrusted scheduler');return{run_id:'123',run_attempt:'1'}}});
+ const req={headers:{authorization:'Bearer bad'},body:{dryRun:false}},res={code:200,set(){},status(c){this.code=c;return this},json(v){this.body=v;return this}};await routes['/api/internal/whatsapp-video-daily'][0](req,res);assert.equal(res.code,401);assert.equal(calls,0);assert.equal(routes['/api/admin/whatsapp-video-daily'][0],auth);assert.equal(routes['/api/admin/whatsapp-video-daily'][1],adminRole);
+ console.log('PASS: approved marketing-video payload, opaque status correlation, send timeout handling, rolling-limit metadata and pinned GitHub scheduler identity/admin access.');
+})().catch(e=>{console.error(e);process.exitCode=1});

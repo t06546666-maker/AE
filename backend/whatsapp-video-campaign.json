@@ -1,0 +1,10 @@
+{
+  "campaignId": "ae-marketing-video-v4-20261222",
+  "payloadHash": "2cf970030bc8fbc4429bad869e7baa4e4ef0c082cf2b950430ce51ca66d8c2c8",
+  "templateId": "1726703338812985",
+  "mediaId": "1022130350491115",
+  "templateName": "ae_marketing_video_ml_v1",
+  "language": "ml",
+  "bodyText": "Hi {{1}},\n\nAE-യിലെ ഏറ്റവും പുതിയ അപ്‌ഡേറ്റ് ഇതാ!\nAE-യെക്കുറിച്ച് നിങ്ങൾ അറിയേണ്ട കാര്യങ്ങൾ:\n\n{{2}}\n\nAE-യുടെ ഭാഗമായതിന് നന്ദി.\n\n— AE",
+  "updateText": "എല്ലാ ദിവസവും ഷോപ്പിംഗ്, എല്ലാ ദിവസവും ഡിസ്കൗണ്ട്! 🛍️ നിങ്ങളുടെ അടുത്തുള്ള AE ഷോപ്പിൽ ഇന്നുതന്നെ പോകൂ."
+}

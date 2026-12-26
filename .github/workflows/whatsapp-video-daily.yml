@@ -1,0 +1,32 @@
+name: Opted-in WhatsApp video daily queue
+on:
+  schedule:
+    # Check daytime capacity in IST. A rolling 24-hour budget, consent and
+    # campaign pause state control sending; each check is not a fresh allowance.
+    - cron: '45 4-14 * * *'
+  workflow_dispatch:
+    inputs:
+      execute:
+        description: Send the authorized campaign within the current available budget
+        type: boolean
+        required: true
+        default: false
+permissions: {}
+concurrency:
+  group: whatsapp-video-daily
+  cancel-in-progress: false
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Process the authorized video queue or preview without sending
+        env:
+          VIDEO_DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && !inputs.execute && 'true' || 'false' }}
+        run: node scripts/run-whatsapp-video-daily.cjs

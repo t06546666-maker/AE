@@ -327,6 +327,9 @@ const whatsappInbox = require('./backend/whatsapp-inbox.cjs').createWhatsAppInbo
   ].filter((t) => Boolean(t.name)),
 });
 const customerWhatsAppPreferences = require('./backend/customer-whatsapp-preferences.cjs').createCustomerWhatsAppPreferences({ db: supabaseAdmin, database: checkoutBillDatabase });
+const whatsappVideoDaily = require('./backend/whatsapp-video-daily.cjs').createVideoDaily({database:checkoutBillDatabase,repo:require('./backend/whatsapp-video-repository.cjs').createVideoRepository(supabaseAdmin),preferences:customerWhatsAppPreferences,meta:require('./backend/whatsapp-video-meta.cjs').createVideoMeta(()=>({apiVersion:WA_API_VERSION,phoneId:WA_PHONE_ID,token:WA_TOKEN})),recordOutgoing:message=>whatsappInbox.recordOutgoingMessage(message)});
+require('./backend/whatsapp-video-scheduler.cjs').registerVideoDaily(app,{service:whatsappVideoDaily,auth:requireAuth,adminRole:requireRole('admin')});
+
 merchantBilling.register(app, { auth: requireAuth, merchantRole: requireRole('merchant'), adminRole: requireRole('admin') });
 const { LIVE_PUC_TEST_ID, isHiddenLiveMerchant, excludeHiddenLiveMerchant } = require('./backend/live-puc-test.cjs');
 const privatePucTests = require('./backend/private-puc-test.cjs').privatePucTest({
@@ -7264,11 +7267,13 @@ app.post('/api/webhooks/whatsapp', async (req, res) => {
       }
     }
   }
+  const videoHandledIds=new Set();
   try {
     // Persist opt-outs before acknowledging Meta; a storage failure must remain retryable.
     for (const message of messages) {
       if (require('./backend/customer-whatsapp-preferences.cjs').isStopMessage(message)) await customerWhatsAppPreferences.stop(message);
     }
+    for(const item of statuses)if(await whatsappVideoDaily.handleStatus(item))videoHandledIds.add(item.id);
   } catch { return res.sendStatus(503); }
   res.sendStatus(200);
   scheduleBackground(async () => {
@@ -7280,6 +7285,7 @@ app.post('/api/webhooks/whatsapp', async (req, res) => {
       await whatsappInbox.recordStatusUpdate(item).catch((err) => {
         console.warn('[wa-inbox] status sync warning:', err?.message || err);
       });
+      if(videoHandledIds.has(item.id))continue;
       let { data: existing } = await supabaseAdmin
         .from('whatsapp_messages')
         .select('id,status,offer_recipient_id,campaign_id,meta_message_id')
