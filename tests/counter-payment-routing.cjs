@@ -1,0 +1,23 @@
+const assert=require('node:assert/strict');
+const {notifyCounterCheckout,notifyCheckoutRecorded}=require('../backend/counter-checkout-notifications.cjs');
+const {registerCounterStaff}=require('../backend/counter-staff.cjs');
+const docs=new Map(),sent=[];let enabled=true;
+const snap=(id,data)=>({id,exists:!!data,data:()=>data});
+const database=async()=>({collection(name){const filters=[];return {doc(id){return {get:async()=>snap(id,name==='ae_counter_settings'?{enabled}:docs.get(name+'/'+id))}},where(k,op,v){filters.push([k,v]);return this},async get(){return{docs:[...docs].filter(([key])=>key.startsWith(name+'/')).map(([key,data])=>snap(key.split('/').at(-1),data)).filter(d=>filters.every(([k,v])=>d.data()[k]===v))}}}}});
+docs.set('ae_counter_staff/active',{merchantId:'shop',enabled:true,mustChangePassword:false,push_enabled:true,push_token:'active-token'});
+for(const [id,change]of Object.entries({disabled:{enabled:false},temporary:{mustChangePassword:true},optout:{push_enabled:false},missing:{push_token:null},other:{merchantId:'other'}}))docs.set('ae_counter_staff/'+id,{...docs.get('ae_counter_staff/active'),...change});
+(async()=>{
+ const result=await notifyCounterCheckout({database,sendPush:async(...args)=>{sent.push(args);return{success:true}}},'shop','request-1',250);
+ assert.equal(result.eligible,1);assert.equal(sent.length,1);assert.equal(sent[0][0],'active-token');assert.equal(sent[0][3].url,'/counter?request=request-1');assert.match(sent[0][2],/250.00/);
+ enabled=false;await notifyCounterCheckout({database,sendPush:async(...args)=>sent.push(args)},'shop','request-2',100);assert.equal(sent.length,1);enabled=true;
+ const ownerPushes=[];enabled=true;docs.set('ae_counter_staff/active2',{...docs.get('ae_counter_staff/active'),push_token:'second-token'});docs.set('ae_counter_staff/active3',{...docs.get('ae_counter_staff/active'),push_token:'third-token'});docs.set('ae_counter_staff/same-phone',{...docs.get('ae_counter_staff/active')});sent.length=0;
+ const routed=await notifyCheckoutRecorded({database,sendPush:async(...args)=>{sent.push(args);return{success:true}},pushMerchant:async(...args)=>ownerPushes.push(args)},'shop','auto-1',250);assert.equal(routed.audience,'counter_staff');assert.equal(sent.length,3);assert.equal(ownerPushes.length,0);assert(sent.every(a=>a[3].type==='shop_checkout_recorded'));
+ enabled=false;await notifyCheckoutRecorded({database,sendPush:async(...args)=>sent.push(args),pushMerchant:async(...args)=>{ownerPushes.push(args);return{success:true}}},'shop','auto-2',250);assert.equal(ownerPushes.length,1);assert.equal(sent.length,3);enabled=true;
+ const routes={};registerCounterStaff({get:(p,...h)=>routes[p]=h,put(){},post(){},patch(){}},{database,signingSecret:()=>'',supabase:{},auth:()=>{},merchantRole:()=>{},customerAuth:()=>{}});
+ const pending={merchantId:'shop',customerAmountFlow:true,counterFlow:false,status:'pending',createdAt:1,expiresAt:Date.now()+60000,customerCode:'C001',merchantName:'Shop',paymentMethod:'cash',amount:300,quote:{payable:250}};
+ docs.set('ae_shop_requests/new',pending);docs.set('ae_shop_requests/review',{...pending,status:'needs_review'});docs.set('ae_shop_requests/finished',{...pending,status:'completed'});docs.set('ae_shop_requests/other',{...pending,merchantId:'other'});
+ const call=async(paymentReceipts='1')=>{const res={status(n){this.code=n;return this},set(){},json(v){this.body=v;return this}};await routes['/api/counter/requests'].at(-1)({counter:{merchantId:'shop'},query:{paymentReceipts}},res);return res.body};
+ assert.equal((await call('')).requests.length,0,'Older counter clients keep their existing request flow');let data=await call();assert.deepEqual(data.requests.map(r=>r.id).sort(),['new','review']);assert.equal(data.requests[0].customerAmountFlow,true);assert.equal(data.requests[0].paymentMethod,'cash');
+ enabled=false;assert.equal((await call()).requests.length,0);
+ console.log('PASS: checkout push reaches only enabled same-shop opted-in staff; customer-entered pending/review requests appear in Counter Staff list and mode-off hides them.');
+})().catch(e=>{console.error(e);process.exitCode=1});

@@ -16,6 +16,7 @@ async function accountingOrders(db, orders, database) {
       campaignDiscount: bill?.campaignDiscount ?? null,
       aeContribution: bill?.aeContribution ?? null,
       customerPayable: bill?.payable ?? (recorded ? rupees(total - (shopDiscount || 0)) : null),
+      paymentStatus:bill?.paymentStatus||'not_recorded',customerPaidAmount:bill?.customerPaidAmount??null,
       earningPointsPer100: typeof rate === 'number' && Number.isFinite(rate) ? rate : null,
       accountingDetailsRecorded: recorded,
     };

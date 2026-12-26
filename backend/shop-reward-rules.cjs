@@ -1,8 +1,8 @@
 const COLLECTION='ae_shop_reward_rules';
 const error=(message,status=400)=>Object.assign(Error(message),{status});
 function normalize(value) {
-  for(const input of [value.pointsPer100,value.discountValue,value.minimumBillAmount ?? 10])if(input===null||typeof input==='boolean'||String(input).trim()==='')throw error('Enter valid shop reward settings.');
-  const points=Number(value.pointsPer100),min=Number(value.minimumBillAmount ?? 10),discount=Number(value.discountValue);
+  for(const input of [value.pointsPer100,value.discountValue,(value.minimumBillAmount===undefined?10:value.minimumBillAmount)])if(input===null||typeof input==='boolean'||String(input).trim()==='')throw error('Enter valid shop reward settings.');
+  const points=Number(value.pointsPer100),min=Number((value.minimumBillAmount===undefined?10:value.minimumBillAmount)),discount=Number(value.discountValue);
   if(!Number.isInteger(points)||points<1||points>100||!Number.isFinite(min)||min<1||min>10000000||Math.abs(min*100-Math.round(min*100))>.00001||!['none','percentage','flat'].includes(value.discountType)||!Number.isFinite(discount)||discount<0||discount>1000000||value.discountType==='percentage'&&discount>100||Math.abs(discount*100-Math.round(discount*100))>.00001)throw error('Enter valid shop reward settings.');
   return {pointsPer100:points,discountType:discount===0?'none':value.discountType,discountValue:value.discountType==='none'?0:discount,minimumBillAmount:min};
 }

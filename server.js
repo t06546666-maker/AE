@@ -684,7 +684,7 @@ async function getMerchantEarnRateWithCap(merchantId) {
 
 async function getMerchantRewardSettings(merchantId) {
   const p=await require('./backend/shop-reward-rules.cjs').load({database:checkoutBillDatabase,supabase:supabaseAdmin,merchantId});
-  return {earn_points_per_100:p.pointsPer100,redeem_discount_per_100:p.discountType==='percentage'?p.discountValue:0,redeem_discount_type:p.discountType==='flat'?'flat':'percentage',redeem_flat_amount:p.discountType==='flat'?p.discountValue:0,minimumBillAmount:p.minimumBillAmount};
+  return {earn_points_per_100:p.pointsPer100,redeem_discount_per_100:p.discountType==='percentage'?p.discountValue:0,redeem_discount_type:p.discountType==='flat'?'flat':'percentage',redeem_flat_amount:p.discountType==='flat'?p.discountValue:0,minimumBillAmount:p.minimumBillAmount,no_discount:p.discountType==='none'};
 }
 
 // Fixed network reward rule: small purchases use fixed tiers, larger purchases
@@ -6323,20 +6323,21 @@ require('./backend/counter-customers.cjs').registerCounterCustomers(app, { ...co
 require('./backend/admin-counter-report.cjs').registerAdminCounterReport(app, { database: checkoutBillDatabase, supabase: supabaseAdmin, auth: requireAuth, adminRole: requireRole('admin') });
 require('./backend/counter-history.cjs').registerCounterHistory(app, { ...counterStaffAccess, database: checkoutBillDatabase, auth: requireAuth, merchantRole: requireRole('merchant') });
 require('./backend/counter-product-lists.cjs').registerCounterProductLists(app, { ...counterStaffAccess, db: supabaseAdmin, database: checkoutBillDatabase, imageUrl: signedOfferImageUrl, pushToCustomer, pushToMerchant, pushToRole });
-// Customer-entered amounts stay pending until the authenticated shop owner
-// confirms receipt. Never accept this internal receipt marker from a request body.
+// Older app receipts retain their existing flow. New customer checkouts record
+// without shop approval and keep external cash/UPI payment unverified. Internal
+// execution markers are never accepted from a public checkout request body.
 function customerAmountBody(args) {
   return { customerCode: args.customerCode, amount: args.amount, rewardPercentage: args.quote.pointsPer100, pointsToRedeem: args.quote.pointsToRedeem, discountType: args.quote.discountType, discountValue: args.quote.discountValue, campaignRevision: args.quote.campaignRevision, paymentMode: args.paymentMethod === 'cash' ? 'cash' : 'upi', location: 'Customer-entered checkout' };
 }
 require('./backend/customer-amount-checkout.cjs').register(app, {
-  database: checkoutBillDatabase, supabase: supabaseAdmin, customerAuth: requireCustomerAuth, auth: requireAuth, merchantRole: requireRole('merchant'), discount: redemptionDiscount, points: calculateFixedPurchasePoints, subscriptionAccess: merchantBilling.authorize, push: pushToMerchant, background: scheduleBackground,
+  database: checkoutBillDatabase, supabase: supabaseAdmin, customerAuth: requireCustomerAuth, auth: requireAuth, merchantRole: requireRole('merchant'),staffAuth:counterStaffAccess.staffAuth,staffReady:counterStaffAccess.ready,counterPush:(id,requestId,payable)=>require('./backend/counter-checkout-notifications.cjs').notifyCounterCheckout({database:checkoutBillDatabase,sendPush:sendPushNotification},id,requestId,payable),recordedPush:(id,requestId,payable)=>require('./backend/counter-checkout-notifications.cjs').notifyCheckoutRecorded({database:checkoutBillDatabase,sendPush:sendPushNotification,pushMerchant:pushToMerchant},id,requestId,payable), discount: redemptionDiscount, points: calculateFixedPurchasePoints, subscriptionAccess: merchantBilling.authorize, push: pushToMerchant, background: scheduleBackground,
   reserve: args => {
     const body = customerAmountBody(args);
     return require('./backend/campaign-discounts.cjs').prepare({ database: checkoutBillDatabase, merchantId: args.merchantId, operationKey: 'customer-payment-' + args.requestId, bill: args.amount, regularDiscount: Number(args.quote.regularDiscount ?? args.quote.discountAmount - (args.quote.campaignDiscount || 0)), expectedRevision: args.quote.campaignRevision, context: { customerCode: body.customerCode, couponCode: null, requestedRate: body.rewardPercentage, pointsToRedeem: body.pointsToRedeem, paymentMode: body.paymentMode, location: body.location } });
   },
   checkout: async args => {
     let status = 200, body;
-    await runMerchantCheckout({ checkoutRulesSnapshot: {pointsPer100:args.quote.pointsPer100,discountType:args.quote.discountType,discountValue:args.quote.discountValue,minimumBillAmount:args.minimumBillAmount??args.quote.minimumBillAmount??10}, customerAmountReceipt: { minimumBillAmount: args.minimumBillAmount }, auth: { profile: { role: 'merchant', merchant_id: args.merchantId } }, body: customerAmountBody(args), get: name => name.toLowerCase() === 'idempotency-key' ? 'customer-payment-' + args.requestId : undefined }, { status(code) { status = code; return this; }, json(value) { body = value; return this; } });
+    await runMerchantCheckout({ checkoutRulesSnapshot: {pointsPer100:args.quote.pointsPer100,discountType:args.quote.discountType,discountValue:args.quote.discountValue,minimumBillAmount:args.minimumBillAmount??args.quote.minimumBillAmount??10}, customerAmountReceipt: { automaticCheckout:args.automaticCheckout===true,minimumBillAmount: args.minimumBillAmount,actorRole:args.receiptActor?.role==='counter_staff'?'counter_staff':'merchant',actorId:args.receiptActor?.id||args.merchantId }, auth: { profile: { role: 'merchant', merchant_id: args.merchantId } }, body: customerAmountBody(args), get: name => name.toLowerCase() === 'idempotency-key' ? 'customer-payment-' + args.requestId : undefined }, { status(code) { status = code; return this; }, json(value) { body = value; return this; } });
     return { status, body };
   },
 });
@@ -6474,10 +6475,10 @@ async function performMerchantCheckout(req, res) {
         const billRef = database.collection('ae_checkout_bills').doc(billId);
         const billReplay = await database.runTransaction(async tx => {
           if ((await tx.get(billRef)).exists) return true;
-          tx.set(billRef, { customerId: purchase.customer_id, merchantId: req.auth.profile.merchant_id, merchantName, total: amount, discount: totalDiscount, regularDiscount: Number(redemptionContext?.discountAmount || 0), campaignDiscount, campaignRevision: campaignQuote.revision, campaignFunding: 'ae', couponFunding: 'ae', aeCouponContribution: couponDiscount, aeContribution: Math.round((campaignDiscount+couponDiscount)*100)/100, earningPointsPer100: requestedRate, merchantSalesAmount: Math.round((amount-Number(redemptionContext?.discountAmount||0))*100)/100, couponDiscount, couponCode: req.body.couponCode || null, payable: cashAmount, paymentMode: req.customerAmountReceipt ? req.body.paymentMode : req.body.paymentMode === 'cash' ? 'cash' : 'customer_payment', paymentStatus: req.customerAmountReceipt || req.body.paymentMode === 'cash' ? 'paid' : 'pending', ...(req.customerAmountReceipt ? { paymentConfirmedBy: 'merchant', providerVerified: false } : {}), createdAt: Date.now(), dismissed: Boolean(req.customerAmountReceipt) });
+          tx.set(billRef, { customerId: purchase.customer_id, merchantId: req.auth.profile.merchant_id, merchantName, total: amount, discount: totalDiscount, regularDiscount: Number(redemptionContext?.discountAmount || 0), campaignDiscount, campaignRevision: campaignQuote.revision, campaignFunding: 'ae', couponFunding: 'ae', aeCouponContribution: couponDiscount, aeContribution: Math.round((campaignDiscount+couponDiscount)*100)/100, earningPointsPer100: requestedRate, merchantSalesAmount: Math.round((amount-Number(redemptionContext?.discountAmount||0))*100)/100, couponDiscount, couponCode: req.body.couponCode || null, payable: cashAmount, paymentMode: req.customerAmountReceipt ? req.body.paymentMode : req.body.paymentMode === 'cash' ? 'cash' : 'customer_payment', paymentStatus: req.customerAmountReceipt?.automaticCheckout ? 'unverified' : req.customerAmountReceipt || req.body.paymentMode === 'cash' ? 'paid' : 'pending', ...(req.customerAmountReceipt?.automaticCheckout?{providerVerified:false,checkoutRecordedBy:'customer'}:req.customerAmountReceipt ? { paymentConfirmedBy: req.customerAmountReceipt.actorRole||'merchant',paymentConfirmedById:req.customerAmountReceipt.actorId||req.auth.profile.merchant_id, providerVerified: false } : {}), createdAt: Date.now(), dismissed: Boolean(req.customerAmountReceipt) });
         });
         if (couponReplay || billReplay) return res.status(200).json({ success: true, purchase, redemption, discountAmount: totalDiscount, campaignDiscount, couponDiscount, paymentMode: req.body.paymentMode || 'pilot_app_only', whatsapp: { skipped: true, reason: 'replay' } });
-        if (req.body.paymentMode === 'cash') {
+        if (req.body.paymentMode === 'cash'&&!req.customerAmountReceipt?.automaticCheckout) {
           const { error: cashPaymentError } = await supabaseAdmin.from('payment_transactions').insert({
             order_id: purchase.order_id || purchase.id,
             merchant_id: req.auth.profile.merchant_id,
@@ -6489,7 +6490,9 @@ async function performMerchantCheckout(req, res) {
           cashPaymentRecorded = !cashPaymentError;
           if (cashPaymentError) console.warn('Cash payment record could not be saved:', cashPaymentError.message);
         }
-        if (req.customerAmountReceipt) {
+        if(req.customerAmountReceipt?.automaticCheckout){
+          await pushToCustomer(purchase.customer_id,'Checkout completed',`${merchantName}: amount to pay ₹${cashAmount.toFixed(2)}. Pay the shop directly by cash or UPI.`,{url:'/customer/transactions',orderId:billId,type:'purchase'});
+        } else if (req.customerAmountReceipt) {
           await pushToCustomer(purchase.customer_id, 'Payment confirmed by shop', `${merchantName} confirmed receipt of ₹${cashAmount.toFixed(2)}.`, { url: '/customer/transactions', orderId: billId, type: 'purchase' });
         } else if (req.body.paymentMode === 'cash') {
           await pushToCustomer(purchase.customer_id, 'Cash payment confirmed ✓', `${merchantName}: ₹${cashAmount.toFixed(2)} received in cash. Your bill is ready in AE.`, { url: '/customer/home', type: 'checkout_bill', billId, paymentMode: 'cash' });
@@ -6499,12 +6502,12 @@ async function performMerchantCheckout(req, res) {
       } catch (error) { console.warn('Checkout bill confirmation pending:', error.message); return res.status(503).json({success:false,error:'Purchase recorded; bill confirmation is pending. Retry this same checkout.'}); }
     }
   }
-  if (req.body.paymentMode === 'cash') {
+  if (req.body.paymentMode === 'cash'&&!req.customerAmountReceipt?.automaticCheckout) {
     await pushToMerchant(req.auth.profile.merchant_id, 'Cash received ✓', `₹${cashAmount.toFixed(2)} cash received. Checkout is complete.`, { url: `/orders?orderId=${encodeURIComponent(orderId)}`, orderId, type: 'cash_payment' });
   }
   if (redemption) await pushToCustomer(purchase.customer_id, 'Points redeemed', `${merchantName} redeemed ${pointsToRedeem} points. Discount: ₹${Number(redemptionContext.discountAmount).toFixed(2)}.`, { url: '/customer/transactions', transactionId: redemption.id, merchantName, type: 'points_redeemed' });
   await pushToCustomer(purchase.customer_id, 'Points received', `${merchantName} added ${purchase.points_earned || 0} points to your account.`, { url: '/customer/transactions', orderId, merchantName, type: 'points_earned' });
-  if (req.body.paymentMode !== 'cash') await pushToMerchant(req.auth.profile.merchant_id, 'Purchase recorded', `A customer purchase of ₹${amount} was recorded.`, { url: `/orders?orderId=${encodeURIComponent(orderId)}`, orderId, type: 'purchase' });
+  if (req.body.paymentMode !== 'cash'&&!req.customerAmountReceipt?.automaticCheckout) await pushToMerchant(req.auth.profile.merchant_id, 'Purchase recorded', `A customer purchase of ₹${amount} was recorded.`, { url: `/orders?orderId=${encodeURIComponent(orderId)}`, orderId, type: 'purchase' });
   await pushToRole('admin', 'Customer purchase recorded', `${merchantName} recorded a purchase of ₹${amount}.`, { url: `/orders?orderId=${encodeURIComponent(orderId)}`, orderId, type: 'purchase' });
   // Purchases use native push notifications only. WhatsApp is reserved for
   // onboarding (welcome and temporary-password messages).
@@ -6548,7 +6551,7 @@ app.get('/api/orders', requireAuth, (req, res, next) => {
     orders: data.map((row) => ({
       earningPointsPer100: null, discountType: null, discountPercentage: null, discountAmount: null,
       ...rewardDetails.get(row.id),
-      ...(checkoutDiscounts.has(row.id)?{earningPointsPer100:rewardDetails.get(row.id)?.earningPointsPer100??checkoutDiscounts.get(row.id).earningPointsPer100,totalDiscountAmount:checkoutDiscounts.get(row.id).discount,campaignDiscount:checkoutDiscounts.get(row.id).campaignDiscount,aeContribution:checkoutDiscounts.get(row.id).aeContribution,merchantSalesAmount:checkoutDiscounts.get(row.id).merchantSalesAmount,customerPayable:checkoutDiscounts.get(row.id).payable,couponDiscount:checkoutDiscounts.get(row.id).couponDiscount}:{}),
+      ...(checkoutDiscounts.has(row.id)?{earningPointsPer100:rewardDetails.get(row.id)?.earningPointsPer100??checkoutDiscounts.get(row.id).earningPointsPer100,totalDiscountAmount:checkoutDiscounts.get(row.id).discount,campaignDiscount:checkoutDiscounts.get(row.id).campaignDiscount,aeContribution:checkoutDiscounts.get(row.id).aeContribution,merchantSalesAmount:checkoutDiscounts.get(row.id).merchantSalesAmount,customerPayable:checkoutDiscounts.get(row.id).payable,customerPaidAmount:checkoutDiscounts.get(row.id).customerPaidAmount,paymentStatus:checkoutDiscounts.get(row.id).paymentStatus,couponDiscount:checkoutDiscounts.get(row.id).couponDiscount}:{}),
       id: row.id, orderNo: row.order_no, cid: row.customers?.customer_code,
       customer: row.customers?.name, phone: row.customers?.phone,
       email: row.customers?.email || '', amount: Number(row.amount),
@@ -6749,7 +6752,7 @@ async function buildExportReport(req) {
     amount: Number(row.amount || 0),
     rewardPercentage: row.earningPointsPer100,
     earningPointsPer100: row.earningPointsPer100,
-    shopDiscount:row.shopDiscount,couponDiscount:row.couponDiscount,campaignDiscount:row.campaignDiscount,aeContribution:row.aeContribution,merchantSalesAmount:row.merchantSalesAmount,customerPayable:row.customerPayable,accountingDetailsRecorded:row.accountingDetailsRecorded,
+    paymentStatus:row.paymentStatus,customerPaidAmount:row.customerPaidAmount,shopDiscount:row.shopDiscount,couponDiscount:row.couponDiscount,campaignDiscount:row.campaignDiscount,aeContribution:row.aeContribution,merchantSalesAmount:row.merchantSalesAmount,customerPayable:row.customerPayable,accountingDetailsRecorded:row.accountingDetailsRecorded,
     pointsEarned: Number(row.reward_points || 0),
     source: row.source || '',
     returning: row.is_returning ? 'Yes' : 'No',
@@ -6888,22 +6891,15 @@ function renderPdfReport(doc, report) {
     { text: row.retained, x: 472, width: 55 },
   ]);
 
-  if (['all', 'orders'].includes(report.section)) addPdfTable(doc, 'Orders', [
-    { label: 'Order', x: 40, width: 65 },
-    { label: 'Customer', x: 108, width: 90 },
-    { label: 'Merchant', x: 201, width: 95 },
-    { label: 'Amount', x: 299, width: 55 },
-    { label: 'Rate', x: 357, width: 42 },
-    { label: 'Points', x: 402, width: 50 },
-    { label: 'WA', x: 455, width: 75 },
-  ], report.orders, (row) => [
-    { text: row.orderNo, x: 40, width: 65 },
-    { text: row.customer, x: 108, width: 90 },
-    { text: row.merchant, x: 201, width: 95 },
-    { text: `Rs. ${money(row.amount)}`, x: 299, width: 55 },
-    { text: `${row.rewardPercentage}%`, x: 357, width: 42 },
-    { text: money(row.pointsEarned), x: 402, width: 50 },
-    { text: row.whatsappStatus, x: 455, width: 75 },
+  if (['all', 'orders'].includes(report.section)) addPdfTable(doc, 'Orders (amounts in INR)', [
+    { label: 'Order', x: 40, width: 56 },{ label: 'Customer', x: 99, width: 68 },{ label: 'Merchant', x: 170, width: 60 },
+    { label: 'Bill', x: 233, width: 45 },{ label: 'Payable', x: 281, width: 49 },{ label: 'Received', x: 333, width: 54 },
+    { label: 'Shop sales', x: 390, width: 54 },{ label: 'Pts/100', x: 447, width: 39 },{ label: 'Points', x: 489, width: 40 },
+  ], report.orders, row => [
+    { text: row.orderNo, x: 40, width: 56 },{ text: row.customer, x: 99, width: 68 },{ text: row.merchant, x: 170, width: 60 },
+    { text: money(row.amount), x: 233, width: 45 },{ text: row.customerPayable==null?'Not recorded':money(row.customerPayable), x: 281, width: 49 },
+    { text: row.customerPaidAmount==null?'Not confirmed':money(row.customerPaidAmount), x: 333, width: 54 },
+    { text: money(row.merchantSalesAmount), x: 390, width: 54 },{ text: row.earningPointsPer100??'Not recorded', x: 447, width: 39 },{ text: money(row.pointsEarned), x: 489, width: 40 },
   ]);
 
   if (['all', 'merchants'].includes(report.section) && report.merchants.length) {
@@ -7176,6 +7172,8 @@ app.get('/api/settings/reward', requireAuth, async (req, res) => {
         merchantEarnPoints: merchantSettings.earn_points_per_100,
         merchantRedeemDiscount: merchantSettings.redeem_discount_per_100,
         merchantDiscountType: merchantSettings.redeem_discount_type || 'percentage',
+        merchantNoDiscount: merchantSettings.no_discount===true,
+        merchantMinimumBillAmount: merchantSettings.minimumBillAmount ?? 10,
         merchantFlatDiscount: merchantSettings.redeem_flat_amount ?? 50
         , subscription: adminConfig.subscription
       });
@@ -7222,12 +7220,12 @@ app.put('/api/merchants/:id/reward-settings', requireAuth, async (req, res) => {
     }
     const { earn_points_per_100, redeem_discount_per_100, redeem_discount_type = 'percentage', redeem_flat_amount = 50 } = req.body;
     const earn = Number(earn_points_per_100), percent = Number(redeem_discount_per_100), flat = Number(redeem_flat_amount);
-    if (!Number.isInteger(earn) || earn < 1 || earn > 100 || !Number.isInteger(percent) || percent < 0 || percent > 100 || !['percentage', 'flat'].includes(redeem_discount_type) || !Number.isFinite(flat) || flat < 0 || flat > 1000000) return res.status(400).json({ error: 'Invalid reward settings. Percentage must be 0–100 and flat rupees must be 0–1,000,000.' });
+    if (!Number.isInteger(earn) || earn < 1 || earn > 100 || !Number.isInteger(percent) || percent < 0 || percent > 100 || !['percentage', 'flat', 'none'].includes(redeem_discount_type) || !Number.isFinite(flat) || flat < 0 || flat > 1000000) return res.status(400).json({ error: 'Invalid reward settings. Percentage must be 0–100 and flat rupees must be 0–1,000,000.' });
     const previous=await require('./backend/shop-reward-rules.cjs').load({database:checkoutBillDatabase,supabase:supabaseAdmin,merchantId:req.params.id});
-    await require('./backend/shop-reward-rules.cjs').save({database:checkoutBillDatabase,supabase:supabaseAdmin,merchantId:req.params.id,policy:{pointsPer100:earn,discountType:redeem_discount_type,discountValue:redeem_discount_type==='flat'?flat:percent,minimumBillAmount:previous.minimumBillAmount},actor:{id:req.auth.profile.id,role:req.auth.profile.role}});
+    await require('./backend/shop-reward-rules.cjs').save({database:checkoutBillDatabase,supabase:supabaseAdmin,merchantId:req.params.id,policy:{pointsPer100:earn,discountType:redeem_discount_type,discountValue:redeem_discount_type==='none'?0:redeem_discount_type==='flat'?flat:percent,minimumBillAmount:req.body.minimumBillAmount===undefined?previous.minimumBillAmount:req.body.minimumBillAmount},actor:{id:req.auth.profile.id,role:req.auth.profile.role}});
     res.json({ success: true });
   } catch (error) {
-    res.status(500).json({ success: false, error: error.message });
+    res.status(error.status||500).json({ success: false, error: error.message });
   }
 });
 

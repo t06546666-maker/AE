@@ -14,7 +14,8 @@ async function orderCouponDetails(database,orders){
    // coupon remains a shop expense; never deduct AE funding from shop sales.
    const couponFunding=row.couponFunding==='merchant'?'merchant':'ae',aeCouponContribution=couponFunding==='ae'?coupon:0;
    const merchantDiscount=Math.round((regular+(couponFunding==='merchant'?coupon:0))*100)/100;
-   details.set(order.id,{couponUsed:!!row.couponCode||coupon>0,couponDiscount:coupon,couponFunding,aeCouponContribution,campaignDiscount:campaign,aeContribution:Math.round((campaign+aeCouponContribution)*100)/100,regularDiscount:regular,merchantDiscount,merchantSalesAmount:Math.round((total-merchantDiscount)*100)/100,discount:Math.round((coupon+regular+campaign)*100)/100,payable:Math.round((total-coupon-regular-campaign)*100)/100,couponCode:typeof row.couponCode==='string'?row.couponCode:null,earningPointsPer100:typeof row.earningPointsPer100==='number'?row.earningPointsPer100:null});
+   const paymentStatus=row.paymentStatus==='paid'?'paid':row.paymentStatus==='pending'?'pending':row.paymentStatus==='unverified'?'unverified':'not_recorded';
+   details.set(order.id,{paymentStatus,customerPaidAmount:paymentStatus==='paid'?Math.round((total-coupon-regular-campaign)*100)/100:null,couponUsed:!!row.couponCode||coupon>0,couponDiscount:coupon,couponFunding,aeCouponContribution,campaignDiscount:campaign,aeContribution:Math.round((campaign+aeCouponContribution)*100)/100,regularDiscount:regular,merchantDiscount,merchantSalesAmount:Math.round((total-merchantDiscount)*100)/100,discount:Math.round((coupon+regular+campaign)*100)/100,payable:Math.round((total-coupon-regular-campaign)*100)/100,couponCode:typeof row.couponCode==='string'?row.couponCode:null,earningPointsPer100:typeof row.earningPointsPer100==='number'?row.earningPointsPer100:null});
   });
  }
  return details;

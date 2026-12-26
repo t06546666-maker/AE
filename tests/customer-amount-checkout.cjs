@@ -5,14 +5,14 @@ const SHOP = '11111111-1111-4111-8111-111111111111', OTHER = '22222222-2222-4222
 const docs = new Map(), routes = {}; let seq = 0, serial = Promise.resolve(), balance = 200, purchases = 0, pushes = 0, failure = false;
 const snapshot = path => ({ exists: docs.has(path), data: () => structuredClone(docs.get(path)) });
 const write = (path, value, merge) => docs.set(path, structuredClone(merge ? { ...docs.get(path), ...value } : value));
-const ref = path => ({ path, id: path.split('/').at(-1), get: async () => snapshot(path), set: async value => write(path, value), update: async value => write(path, value, true) });
+const ref = path => ({ path, id: path.split('/').at(-1), get: async () => snapshot(path), set: async value => write(path, value), update: async value => write(path, value, true),collection:name=>({doc:id=>ref(path+'/'+name+'/'+id)}) });
 const db = { collection: name => ({ doc: id => ref(name + '/' + (id || String(++seq).padStart(20, '0'))) }), runTransaction(fn) {
   const job = serial.then(async () => { const writes = []; const value = await fn({ get: async r => snapshot(r.path), set: (r,v) => writes.push([r.path,v]), update: (r,v) => writes.push([r.path,v,true]) }); writes.forEach(args => write(...args)); return value; }); serial = job.catch(() => {}); return job;
 } };
 const supabase = { from(table) { let id; return { select() { return this; }, eq(_, value) { id = value; return this; }, async maybeSingle() { return { data: table === 'customers' ? { id, customer_code: 'C001', reward_points: balance } : { id, name: 'AE Test Shop',earn_points_per_100:10,redeem_discount_per_100:10,redeem_discount_type:'percentage' } }; } }; } };
-const auth = () => {}, merchantRole = () => {}, customerAuth = () => {}, reserveArgs = [], purchaseKeys = new Set();
+const staffAuth=()=>{},staffReady=()=>{},auth = () => {}, merchantRole = () => {}, customerAuth = () => {}, reserveArgs = [], purchaseKeys = new Set();
 register({ post(path, ...handlers) { routes[path] = handlers; } }, {
-  database: async () => db, supabase, auth, merchantRole, customerAuth,
+  database: async () => db, supabase, auth, merchantRole, customerAuth,staffAuth,staffReady,
   discount: (amount, type, value) => ({ amount: Math.min(amount, Math.round((type === 'flat' ? value : amount * value / 100) * 100) / 100) }),
   points: (amount, rate) => Math.min(100, Math.floor(amount * rate / 100)), subscriptionAccess: async () => {}, reserve: async value => { reserveArgs.push(value); },
   checkout: async row => {
@@ -56,9 +56,20 @@ const decide = (id, decision = 'confirm', who = merchant) => call(DECIDE, { ...w
   const expired = (await preview()).body.checkout; docs.get('ae_customer_checkout_quotes/' + expired.id).expiresAt = 1; assert.equal((await select(expired.id)).code, 409);
   const crashed = (await preview()).body.checkout; await select(crashed.id); Object.assign(docs.get('ae_shop_requests/' + crashed.id), { status: 'processing', processingAt: Date.now() - 121000 }); assert.equal((await decide(crashed.id)).code, 200);
   assert.equal(docs.get('ae_shop_request_locks/' + lockKey('customer', SHOP)).requestId, crashed.id);
+  const COUNTER='/api/counter/amount-checkouts/:id/decision',CANCEL='/api/customer/amount-checkouts/:id/cancel';
+  assert.equal(routes[COUNTER][0],staffAuth);assert.equal(routes[COUNTER][1],staffReady);
+  const counter={counter:{id:'staff',merchantId:SHOP,version:1,name:'Counter'}};
+  docs.set('ae_counter_staff/staff',{merchantId:SHOP,enabled:true,version:1,mustChangePassword:false});
+  const staffDraft=(await preview()).body.checkout;await select(staffDraft.id);
+  const cp=()=>call(COUNTER,{...counter,params:{id:staffDraft.id},body:{decision:'confirm'}});
+  docs.get('ae_counter_staff/staff').enabled=false;assert.equal((await cp()).code,403);docs.get('ae_counter_staff/staff').enabled=true;
+  docs.get('ae_counter_settings/'+SHOP).enabled=false;assert.equal((await cp()).code,403);docs.get('ae_counter_settings/'+SHOP).enabled=true;
+  const oldPurchases=purchases;const both=await Promise.all([cp(),decide(staffDraft.id)]);assert.ok(both.some(r=>r.code===200));assert.equal(purchases,oldPurchases+1);assert.equal((await cp()).code,200);assert.equal(purchases,oldPurchases+1);assert.equal(docs.get('ae_shop_requests/'+staffDraft.id).paymentConfirmedBy,'counter_staff');assert.ok(docs.has('ae_counter_activity/'+SHOP+'/events/'+staffDraft.id));
+  const cancelDraft=(await preview()).body.checkout;assert.equal((await call(CANCEL,{...customer,params:{id:cancelDraft.id}})).code,200);assert.equal((await select(cancelDraft.id)).code,409);
+  const cancelSelected=(await preview()).body.checkout;await select(cancelSelected.id);assert.equal((await call(CANCEL,{customer:{id:'other'},params:{id:cancelSelected.id}})).code,404);assert.equal((await call(CANCEL,{...customer,params:{id:cancelSelected.id}})).code,200);assert.equal((await decide(cancelSelected.id)).code,409);
   const server = fs.readFileSync('server.js','utf8');
   assert.ok(server.includes("operationKey: 'customer-payment-' + args.requestId")); assert.ok(server.includes('campaignDiscount>0 || Boolean(req.customerAmountReceipt || req.body.ruleLockId || req.checkoutRulesSnapshot)'));
-  assert.ok(server.includes("paymentConfirmedBy: 'merchant', providerVerified: false")); assert.ok(server.includes('dismissed: Boolean(req.customerAmountReceipt)'));
+  assert.ok(server.includes("paymentConfirmedBy: req.customerAmountReceipt.actorRole||'merchant'")); assert.ok(server.includes('dismissed: Boolean(req.customerAmountReceipt)'));
   assert.ok(fs.readFileSync('backend/shop-checkout-requests.cjs','utf8').includes("if(row?.customerAmountFlow)throw"));
   console.log('PASS: server pricing, 100-point rule, pending cash/UPI, owner-only receipt, concurrent/uncertain retries, cancellation, expiry.');
 })().catch(e => { console.error(e); process.exitCode = 1; });

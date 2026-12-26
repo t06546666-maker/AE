@@ -11,7 +11,7 @@ function aggregate(staff,events){
   if(r.merchantId!==e.merchantId)continue;
   r.lastActivity=Math.max(r.lastActivity||0,Number(e.createdAt)||0)||null;
   if(e.action==='needs_review')r.reviewCount++;
-  if(!['customer_added','confirmed'].includes(e.action))continue;
+  if(!['customer_added','confirmed','payment_received'].includes(e.action))continue;
   const key=e.merchantId+':'+(e.orderId||e.requestId||e.id);if(r.orders.has(key))continue;r.orders.add(key);r.transactions++;r.billValue+=Number(e.amount||0);r.pointsIssued+=Number(e.pointsToEarn||0);if(e.customerCode)r.customers.add(e.customerCode);
   if(Number.isFinite(e.payable)){r.netPayable+=e.payable;r.netRecorded++;}
   if(e.action==='customer_added'){r.addCustomerCheckouts++;if(e.onboardingClass==='new'){const customer=e.customerCode||key;if(!r.newIds.has(customer)){r.newIds.add(customer);r.newCustomers++;}}else if(e.onboardingClass==='existing')r.repeatAdditions++;else r.unclassifiedAdditions++;}
