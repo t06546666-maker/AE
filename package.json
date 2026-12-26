@@ -34,7 +34,7 @@
     "@types/aos": "^3.0.8",
     "@vercel/functions": "^3.4.3",
     "aos": "^2.3.4",
-    "axios": "^1.18.1",
+    "axios": "^1.23.0",
     "cors": "*",
     "dotenv": "*",
     "exceljs": "^4.4.0",
