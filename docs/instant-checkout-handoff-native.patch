@@ -171,10 +171,10 @@ index 037c576..166bf32 100644
  }
 diff --git a/src/checkoutOutbox.ts b/src/checkoutOutbox.ts
 new file mode 100644
-index 0000000..c745b44
+index 0000000..f81353f
 --- /dev/null
 +++ b/src/checkoutOutbox.ts
-@@ -0,0 +1,30 @@
+@@ -0,0 +1,34 @@
 +import {useEffect} from 'react';
 +import {App} from '@capacitor/app';
 +import {useQueryClient} from '@tanstack/react-query';
@@ -186,8 +186,12 @@ index 0000000..c745b44
 +const outbox=createCheckoutOutbox({storage:{getItem:key=>localStorage.getItem(key),setItem:(key,value)=>localStorage.setItem(key,value)},identity,
 + async send(job){
 +  const path=job.kind==='select'?'/api/customer/amount-checkouts/'+job.id+'/select':'/api/'+(job.channel==='counter'?'counter':'merchant')+'/amount-checkouts/'+job.id+'/decision';
-+  const response=await(job.channel==='counter'?counterApi:apiFetch)<{request?:{status:string};status?:string}>(path,{method:'POST',body:JSON.stringify(job.kind==='select'?{method:job.value}:{decision:job.value}),signal:AbortSignal.timeout(25000)});
-+  if(!(job.kind==='select'?['pending','completed'].includes(response.request?.status||''):response.status===(job.value==='cancel'?'cancelled':'completed')))throw Object.assign(Error('Checkout is processing. Retry this same request.'),{status:503});
++  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),25000);
++  try{
++   const response=await(job.channel==='counter'?counterApi:apiFetch)<{request?:{status:string};status?:string}>(path,{method:'POST',body:JSON.stringify(job.kind==='select'?{method:job.value}:{decision:job.value}),signal:controller.signal});
++   if(job.kind==='decision'&&job.value==='cancel'&&response.status==='completed')throw Object.assign(Error('Checkout already completed. Cancellation was not applied.'),{status:409});
++   if(!(job.kind==='select'?['pending','completed'].includes(response.request?.status||''):response.status===(job.value==='cancel'?'cancelled':'completed')))throw Object.assign(Error('Checkout is processing. Retry this same request.'),{status:503});
++  }finally{clearTimeout(timer);}
 + },changed(job,event){window.dispatchEvent(new CustomEvent('ae:checkout-outbox',{detail:{job,event}}));}
 +});
 +export function queueCheckout(input:Pick<CheckoutJob,'id'|'channel'|'kind'|'value'>){const job=outbox.enqueue(input);void outbox.flush().catch(()=>{});return job;}
