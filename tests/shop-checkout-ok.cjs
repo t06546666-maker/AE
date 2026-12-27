@@ -27,6 +27,12 @@ const save=(confirmation,shop=SHOP)=>rules.save({database,supabase,merchantId:sh
  await Promise.all([call(DECIDE,{decision:'confirm'},pending.id),call(DECIDE,{decision:'confirm'},pending.id)]);
  assert.equal(purchases.size,2);assert.equal(docs.get('ae_shop_requests/'+pending.id).status,'completed');
  assert.equal((await call(DECIDE,{decision:'confirm'},pending.id)).code,200);assert.equal(purchases.size,2,'Repeated OK does not duplicate a purchase');
+ assert.equal((await call(SELECT,{method:'upi'},pending.id)).body.request.status,'completed','Customer outbox retries recover if the shop already finished');
+ assert.equal((await call(SELECT,{method:'cash'},pending.id)).code,409,'A retry cannot change the chosen payment method');
+ await save(true);const cancelled=(await preview()).body.checkout;await call(SELECT,{method:'cash'},cancelled.id);
+ assert.equal((await call(DECIDE,{decision:'cancel'},cancelled.id)).body.status,'cancelled');
+ assert.equal((await call(DECIDE,{decision:'cancel'},cancelled.id)).body.status,'cancelled','Repeated Cancel is safe after a lost response');
+ assert.equal(purchases.size,2,'Cancellation never creates a purchase');
  await save(true);await save(undefined);assert.equal((await rules.load({database,supabase,merchantId:SHOP})).checkoutConfirmationRequired,true,'Legacy/counter reward saves preserve the owner switch');
  assert.equal((await rules.load({database,supabase,merchantId:OTHER})).checkoutConfirmationRequired,false,'Shop rules are isolated');
  const before=docs.get(rules.COLLECTION+'/'+SHOP).revision;await assert.rejects(()=>save('yes'),e=>e.status===400);assert.equal(docs.get(rules.COLLECTION+'/'+SHOP).revision,before);

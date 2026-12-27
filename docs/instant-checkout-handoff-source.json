@@ -1,0 +1,16 @@
+{
+  "baselineVersion": 158,
+  "changes": [
+    "src/App.tsx",
+    "src/components/CustomerAmountCheckout.tsx",
+    "src/components/CustomerPaymentNotice.tsx",
+    "src/components/ShopCheckout.tsx",
+    "src/pages/CounterStaff.tsx"
+  ],
+  "added": [
+    "src/checkoutOutbox.ts",
+    "src/checkoutOutboxCore.ts"
+  ],
+  "retainedSourceFiles": 308,
+  "cssChanged": false
+}

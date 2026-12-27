@@ -88,6 +88,7 @@ function register(app, { database, supabase, customerAuth, auth, merchantRole, s
     const ref = db.collection('ae_shop_requests').doc(req.params.id), existing = await ref.get();
     if (existing.exists && existing.data().automaticCheckout)return automaticResult(db,ref,req,res);
     if (existing.exists) {
+      if(existing.data().status==='completed'&&existing.data().paymentMethod===req.body.method)return res.json({request:{id:ref.id,merchantName:row.merchantName,payable:row.quote.payable,status:'completed'}});
       assertHandoff(existing.data(), req.body.method);
       return res.json({ request: { id: ref.id, merchantName: row.merchantName, payable: row.quote.payable, status: existing.data().status } });
     }
@@ -144,7 +145,10 @@ function register(app, { database, supabase, customerAuth, auth, merchantRole, s
       const doc = await tx.get(ref), row = doc.data(); assertOwner(row, merchantId);
       if (row.status === 'completed') return { completed: true, row };
       if(row.automaticCheckout)throw fail('This checkout completes automatically. No shop confirmation is required.');
-      if (row.status === 'cancelled') throw fail('This checkout was cancelled.');
+      if (row.status === 'cancelled') {
+        if(req.body.decision==='cancel')return {cancelled:true,row};
+        throw fail('This checkout was cancelled.');
+      }
       if (req.body.decision === 'cancel') {
         if (row.status !== 'pending') throw fail('A processing checkout cannot be cancelled. Review the transaction first.');
         tx.update(ref, { status: 'cancelled', cancelledAt: Date.now() }); return { cancelled: true, row };

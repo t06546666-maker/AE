@@ -1,0 +1,250 @@
+diff --git a/src/App.tsx b/src/App.tsx
+index 462db4f..d747c7c 100644
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -1,6 +1,7 @@
+ import {useAppUpdateSuccess} from './useAppUpdateSuccess';
+ import {AdminAppUpdates} from './pages/AdminAppUpdates';
+ import { useToast } from './toast';
++import {useCheckoutOutbox} from './checkoutOutbox';
+ import { MerchantSubscriptionGate } from './components/MerchantSubscription';
+ import { SubscriptionCatalog } from './components/SubscriptionCatalog';
+ import {uiText} from "./uiText";
+@@ -139,6 +140,7 @@ function RouteFallback() {
+ }
+ 
+ export function App() {
++  useCheckoutOutbox();
+   const { showToast } = useToast();
+   useTranslation(undefined, { bindI18n: 'languageChanged loaded' });
+   const [user, setUser] = useState<UserProfile | null>(null);
+diff --git a/src/components/CustomerAmountCheckout.tsx b/src/components/CustomerAmountCheckout.tsx
+index cddabda..b19c224 100644
+--- a/src/components/CustomerAmountCheckout.tsx
++++ b/src/components/CustomerAmountCheckout.tsx
+@@ -4,11 +4,11 @@ import { Capacitor, registerPlugin } from '@capacitor/core';
+ import { App } from '@capacitor/app';
+ import { ArrowLeft, Banknote, Delete, Smartphone } from 'lucide-react';
+ import { apiFetch } from '../api';
+-import { counterApi } from '../counterApi';
+-import { useToast } from '../toast';
++import { queueCheckout } from '../checkoutOutbox';
++
+ import { formatCurrency } from '../utils';
+ import { uiText } from '../uiText';
+-import type { PaymentNotice } from './CustomerPaymentNotice';
++import {CustomerPaymentNotice,type PaymentNotice} from './CustomerPaymentNotice';
+ import './customer-amount-checkout.css';
+ 
+ type Quote = { discountAmount: number; regularDiscount?: number; campaignDiscount?: number; payable: number; pointsToRedeem: number; pointsToEarn: number };
+@@ -28,7 +28,7 @@ const attemptKey=(id:string)=>'ae.checkout-attempt.'+id;
+ function restoreAttempt(id:string):{draft:Draft;method:'cash'|'upi'}|null{try{const a=JSON.parse(localStorage.getItem(attemptKey(id))||'null');if(a&&['cash','upi'].includes(a.method)&&/^[a-zA-Z0-9]{20}$/.test(a.draft?.id)&&Number.isFinite(a.draft?.amount)&&Number.isFinite(a.draft?.quote?.payable)&&Date.now()-a.at<86400000&&a.at<=Date.now())return a;}catch{}return null;}
+ export const hasAmountCheckoutHandoff = (id: string) => Boolean(restore(id)||restoreAttempt(id));
+ export function CustomerAmountCheckout({ shop, action, customerId, onBack }: { shop: { merchantId: string; token: string } | null; action: 'earn' | 'combined'; customerId: string; onBack: () => void }) {
+-  const navigate = useNavigate(),{showToast}=useToast();
++  const navigate = useNavigate();
+   const [attempt]=useState(()=>restoreAttempt(customerId));
+   const [amount, setAmount] = useState(attempt?String(attempt.draft.amount):''), [draft, setDraft] = useState<Draft | null>(attempt?.draft||null), [review, setReview] = useState(Boolean(attempt));
+   const [busy, setBusy] = useState(false), [calculating, setCalculating] = useState(false), [error, setError] = useState('');
+@@ -37,7 +37,6 @@ export function CustomerAmountCheckout({ shop, action, customerId, onBack }: { s
+   const [selected, setSelected] = useState<'cash' | 'upi' | null>(attempt?.method||null);
+   const [apps,setApps]=useState<UpiApp[]>([]);
+   const [recorded,setRecorded]=useState(false);
+-  useEffect(()=>{if(notice)finish();},[notice]);
+   useEffect(() => {
+     if (!shop || review || notice || !Number(amount) || Number(amount) < 1) { if (!review && !notice) setDraft(null); return; }
+     const controller = new AbortController(); let active = true;
+@@ -70,27 +69,24 @@ export function CustomerAmountCheckout({ shop, action, customerId, onBack }: { s
+     try {
+       if (method === 'upi') {
+         if (Capacitor.getPlatform() !== 'android') throw Error('Open AE on your Android phone to use an installed UPI app.');
+-        const { apps } = await upi.list();
+         if (!appId||!apps.some(app => app.id === appId)) throw Error('Choose an installed UPI app, or pay with cash.');
+       }
+-      setSelected(method);try{localStorage.setItem(attemptKey(customerId),JSON.stringify({draft,method,at:Date.now()}));}catch{}
+-      const data = await apiFetch<{ request: { id: string; merchantName: string; payable: number;status:string } }>('/api/customer/amount-checkouts/' + draft.id + '/select', { method: 'POST', body: JSON.stringify({ method }) });
+-      if(!['completed','pending'].includes(data.request.status))throw Error('Checkout is still processing. Retry this same payment option shortly.');
++      queueCheckout({id:draft.id,channel:'account',kind:'select',value:method});
+       setRecorded(true);try{localStorage.removeItem(attemptKey(customerId));}catch{}
+-      const bill = { id: data.request.id, merchantName: data.request.merchantName, payable: data.request.payable, awaitingShopOK: data.request.status === 'pending' };
++      const bill = { id:draft.id, merchantName:draft.merchantName, payable:draft.quote.payable };
+       setSelected(method);
+       try { localStorage.setItem(storageKey(customerId), JSON.stringify({ kind: method, bill, at: Date.now() })); } catch { /* Handoff does not depend on local storage. */ }
+       if (method === 'cash') { setNotice({ kind: 'cash', bill }); return; }
+       pending.current = { bill, departed: false };
+       try { await upi.open({ id: appId! }); }
+-      catch { pending.current = null; throw Error('Could not open this UPI app. Choose another app or pay the shop directly. Your checkout is already recorded.'); }
++      catch { pending.current = null; setNotice({kind:'upi',bill});setError('Could not open this UPI app. Please pay the shop directly and check with the merchant.'); }
+     } catch (e) {const message=e instanceof Error?e.message:'Could not open checkout.';if((e as {status?:number})?.status===404||/quote expired|checkout expired|checkout was cancelled/i.test(message)){try{localStorage.removeItem(attemptKey(customerId));}catch{}setSelected(null);setDraft(null);setReview(false);setAmount('');}setError(message);}
+     finally { selecting.current = false; setBusy(false); }
+   }
+-  function finish() { try { localStorage.removeItem(storageKey(customerId)); } catch { /* Local-only acknowledgement. */ } pending.current = null; setNotice(null); showToast(uiText(notice?.bill.awaitingShopOK?'Sent to the shop. Your transaction and points will be recorded after the shop taps OK.':notice?.kind==='cash'?'Checkout completed. Pay the shop directly in cash.':'Checkout completed. UPI payment is made directly to the shop.')); navigate('/customer/home'); }
++  function finish() { try { localStorage.removeItem(storageKey(customerId)); } catch { /* Local-only acknowledgement. */ } pending.current = null; setNotice(null); navigate('/customer/home'); }
+   async function chooseUpi(){if(busy)return;setBusy(true);setError('');try{if(Capacitor.getPlatform()!=='android')throw Error('Open AE on your Android phone to use an installed UPI app.');const result=await upi.list();if(!result.apps.length)throw Error('No UPI apps were found. Install a UPI app or pay with cash.');setApps(result.apps);}catch(e){setError(e instanceof Error?e.message:'Could not load UPI apps.');}finally{setBusy(false);}}
+   async function cancel(){if(busy||selected)return;setBusy(true);setError('');try{if(draft)await apiFetch('/api/customer/amount-checkouts/'+draft.id+'/cancel',{method:'POST',body:'{}'});onBack();}catch(e){setError(e instanceof Error?e.message:'Could not cancel checkout.');}finally{setBusy(false);}}
+-  if (notice) return <p role="status">{uiText('Returning to home…')}</p>;
++  if (notice) return <CustomerPaymentNotice notice={notice} error={error} onContinue={finish}/>;
+   const q = draft?.quote, regular = q ? q.regularDiscount ?? q.discountAmount - (q.campaignDiscount || 0) : 0;
+   return <section className="ae-amount-checkout">
+     <header><button type="button" aria-label={uiText('Back')} disabled={busy || Boolean(selected)&&!recorded} onClick={() => { if(recorded){finish();return;}if (review) { setReview(false); setError(''); } else onBack(); }}><ArrowLeft/></button><img src="/logo.png" alt="AE"/><span>{uiText('Checkout')}</span></header>
+@@ -108,14 +104,15 @@ export function CustomerAmountCheckout({ shop, action, customerId, onBack }: { s
+ }
+ 
+ export function MerchantAmountReceipt({ request, onDone,counter=false }: {counter?:boolean; request: { id: string; merchantName: string; customerCode: string; amount?: number; paymentMethod?: string; quote?: Quote }; onDone: () => void }) {
++  const navigate=useNavigate();
+   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [done, setDone] = useState('');
+   const claiming = useRef(false);
+   async function decide(decision: 'confirm' | 'cancel') {
+     if (claiming.current) return; claiming.current = true; setBusy(true); setError('');
+-    try { const result = await (counter?counterApi:apiFetch)<{ status: string }>('/api/'+(counter?'counter':'merchant')+'/amount-checkouts/' + request.id + '/decision', { method: 'POST', body: JSON.stringify({ decision }) }); setDone(result.status); onDone(); }
++    try { queueCheckout({id:request.id,channel:counter?'counter':'account',kind:'decision',value:decision});setDone('queued');onDone();navigate(counter?'/counter':'/dashboard'); }
+     catch (e) { setError(e instanceof Error ? e.message : 'Could not confirm this payment. Retry this same checkout.'); }
+     finally { claiming.current = false; setBusy(false); }
+   }
+   const q = request.quote;
+-  return <section className="ae-amount-receipt"><h2>{uiText('Customer checkout')}</h2><p>{uiText('Customer')} {request.customerCode.slice(0, 3)}***</p><h1>{formatCurrency(q?.payable || 0)}</h1><p>{uiText(request.paymentMethod === 'cash' ? 'Cash selected by customer' : 'UPI selected by customer')}</p><dl><div><dt>{uiText('Bill total')}</dt><dd>{formatCurrency(request.amount || 0)}</dd></div><div><dt>{uiText('Merchant discount')}</dt><dd>− {formatCurrency(q?.regularDiscount ?? (q?.discountAmount || 0) - (q?.campaignDiscount || 0))}</dd></div>{(q?.campaignDiscount || 0) > 0 && <div><dt>{uiText('AE discount')}</dt><dd>− {formatCurrency(q?.campaignDiscount || 0)}</dd></div>}</dl><p>{uiText('Tap OK after checking the payment. This records the transaction and points once.')}</p>{q?.pointsToRedeem === 100 && <p>{uiText('This confirmation redeems 100 points and records the purchase once.')}</p>}{error && <p role="alert">{error}</p>}{done ? <p role="status">{uiText(done === 'completed' ? 'Payment confirmed.' : 'Checkout cancelled.')}</p> : <><button className="ae-amount-primary" disabled={busy} onClick={() => void decide('confirm')}>{uiText(busy ? 'Please wait…' : 'OK')}</button></>}</section>;
++  return <section className="ae-amount-receipt"><h2>{uiText('Customer checkout')}</h2><p>{uiText('Customer')} {request.customerCode.slice(0, 3)}***</p><h1>{formatCurrency(q?.payable || 0)}</h1><p>{uiText(request.paymentMethod === 'cash' ? 'Cash selected by customer' : 'UPI selected by customer')}</p><dl><div><dt>{uiText('Bill total')}</dt><dd>{formatCurrency(request.amount || 0)}</dd></div><div><dt>{uiText('Merchant discount')}</dt><dd>− {formatCurrency(q?.regularDiscount ?? (q?.discountAmount || 0) - (q?.campaignDiscount || 0))}</dd></div>{(q?.campaignDiscount || 0) > 0 && <div><dt>{uiText('AE discount')}</dt><dd>− {formatCurrency(q?.campaignDiscount || 0)}</dd></div>}</dl><p>{uiText('Tap OK after checking the payment. This records the transaction and points once.')}</p>{q?.pointsToRedeem === 100 && <p>{uiText('This confirmation redeems 100 points and records the purchase once.')}</p>}{error && <p role="alert">{error}</p>}{done ? <p role="status">{uiText(done === 'completed' ? 'Payment confirmed.' : done === 'queued' ? 'Request saved. Processing in background.' : 'Checkout cancelled.')}</p> : <><button className="ae-amount-primary" disabled={busy} onClick={() => void decide('confirm')}>{uiText(busy ? 'Please wait…' : 'OK')}</button><button disabled={busy} onClick={()=>void decide('cancel')}>{uiText('Cancel')}</button></>}</section>;
+ }
+diff --git a/src/components/CustomerPaymentNotice.tsx b/src/components/CustomerPaymentNotice.tsx
+index 6b122f2..8e64f86 100644
+--- a/src/components/CustomerPaymentNotice.tsx
++++ b/src/components/CustomerPaymentNotice.tsx
+@@ -5,5 +5,5 @@ import {formatCurrency} from '../utils';
+ export type PaymentNotice={kind:'cash'|'upi';bill:{id:string;merchantName:string;payable:number;awaitingShopOK?:boolean}};
+ export function CustomerPaymentNotice({notice,busy=false,error='',onContinue}:{notice:PaymentNotice;busy?:boolean;error?:string;onContinue:()=>void}){
+  const cash=notice.kind==='cash';
+- return <div className="modal-backdrop ae-bill-backdrop"><section className="modal ae-bill ae-payment-notice" role="dialog" aria-modal="true" aria-labelledby="payment-notice-title"><div className="ae-payment-check" aria-hidden="true"><Check size={30}/></div><p className="ae-payment-eyebrow">{cash?'💵 AE CHECKOUT':'👋 AE CHECKOUT'}</p><h2 id="payment-notice-title">{uiText(cash?'Cash selected!':'Welcome back!')}</h2><p>{uiText(cash?'Please pay this amount at the shop counter.':'If you paid using UPI, please check with the shop that they received your payment.')}</p><div className="ae-payment-summary"><span>{uiText('Your bill')}</span><strong>{formatCurrency(notice.bill.payable)}</strong><small>{notice.bill.merchantName}</small></div><p className="ae-payment-friendly">{uiText(cash?'Thank you for shopping with AE! 🛍️':'Thank you for shopping with AE! 🛍️')}</p>{error&&<p role="alert" className="form-error">{uiText(error)}</p>}<button autoFocus type="button" className="button primary ae-bill-pay" disabled={busy} onClick={onContinue}>{uiText(busy?'Please wait…':'OK — Go Home')}<ArrowRight size={18}/></button></section></div>;
++ return <div className="modal-backdrop ae-bill-backdrop"><section className="modal ae-bill ae-payment-notice" role="dialog" aria-modal="true" aria-labelledby="payment-notice-title"><div className="ae-payment-check" aria-hidden="true"><Check size={30}/></div><p className="ae-payment-eyebrow">{cash?'💵 AE CHECKOUT':'👋 AE CHECKOUT'}</p><h2 id="payment-notice-title">{uiText(cash?'Cash selected!':'Welcome back!')}</h2><p>{uiText(cash?'Please pay this amount at the shop counter.':'If you paid using UPI, please check with the shop that they received your payment.')}</p><div className="ae-payment-summary"><span>{uiText('Your bill')}</span><strong>{formatCurrency(notice.bill.payable)}</strong><small>{notice.bill.merchantName}</small></div><p className="ae-payment-friendly">{uiText(cash?'Thank you for shopping with AE! 🛍️':'Thank you for shopping with AE! 🛍️')}</p>{error&&<p role="alert" className="form-error">{uiText(error)}</p>}<button autoFocus type="button" className="button primary ae-bill-pay" disabled={busy} onClick={onContinue}>{uiText(busy?'Please wait…':'OK')}<ArrowRight size={18}/></button></section></div>;
+ }
+diff --git a/src/components/ShopCheckout.tsx b/src/components/ShopCheckout.tsx
+index 63eb225..00a7461 100644
+--- a/src/components/ShopCheckout.tsx
++++ b/src/components/ShopCheckout.tsx
+@@ -1,6 +1,7 @@
+ import { useEffect, useRef, useState } from 'react';
+ import { useQuery } from '@tanstack/react-query';
+-import { Link, useSearchParams } from 'react-router-dom';
++import { Link, useSearchParams, useLocation, useNavigate } from 'react-router-dom';
++import {checkoutQueued} from '../checkoutOutbox';
+ import { Html5Qrcode } from 'html5-qrcode';
+ import QRCode from 'qrcode';
+ import { apiFetch } from '../api';
+@@ -37,16 +38,17 @@ export function MerchantShopCheckout() {
+     {!id&&!scan&&<><div className="ae-shop-qr-card"><h2>{profile.data?.data.name||uiText('Your Store')}</h2><span className="ae-shop-badge">{uiText('Merchant QR')}</span>{qr?<img className="ae-shop-code" src={qr} alt="AE shop QR"/>:<p role="status">{uiText(token.isError?'Shop QR unavailable':'Loading shop QR…')}</p>}<h3>{uiText('Let customers scan your shop QR')}</h3><p>{uiText('Confirm the bill before issuing or redeeming points.')}</p><div className="ae-shop-actions"><a href={qr||undefined} download="AE-shop-QR.png" aria-disabled={!qr} onClick={e=>{if(!qr)e.preventDefault();}}><Download size={18}/>{uiText('Download QR')}</a><button disabled={!qr} onClick={()=>void shareQr()}><Share2 size={18}/>{uiText('Share QR')}</button></div></div><Link className="ae-shop-scan" to="/shop-checkout?scan=1"><ScanLine/>{uiText('Scan Customer QR')}</Link></>}
+     {scan&&<><Link to="/shop-checkout">{uiText('Back to Shop QR')}</Link>{settings.data&&<QrScanner settings={settings.data} mode="earn"/>}</>}
+     {id&&!selected&&<p role="status">{requests.isPending?uiText('Loading request…'):uiText('This request is no longer pending. Check your transaction history before retrying.')}</p>}
+-    {selected?.customerAmountFlow?<MerchantAmountReceipt key={selected.id} request={selected} onDone={()=>{void requests.refetch();}}/>:selected?.manualCoupon?<ManualCouponShopConfirm requestId={selected.id}/>:selected&&settings.data&&<QrScanner key={selected.id} settings={settings.data} shopRequest={selected} mode={selected.action==='combined'?'redeem':'earn'}/>}
++    {selected?.customerAmountFlow?checkoutQueued(selected.id)?null:<div className="modal-backdrop"><section className="modal" role="dialog" aria-modal="true" aria-label={uiText("Customer checkout request")}><MerchantAmountReceipt key={selected.id} request={selected} onDone={()=>{void requests.refetch();}}/></section></div>:selected?.manualCoupon?<ManualCouponShopConfirm requestId={selected.id}/>:selected&&settings.data&&<QrScanner key={selected.id} settings={settings.data} shopRequest={selected} mode={selected.action==='combined'?'redeem':'earn'}/>}
+     {!id&&!scan&&<div className="ae-shop-requests"><h2>{uiText('Pending requests')} <span>{requests.data?.requests.length??'—'}</span></h2>{requests.data?.requests.map(row=><Link key={row.id} to={'/shop-checkout?request='+row.id}><User size={22}/><span>{uiText('Customer')} {row.customerCode.slice(0,3)}***</span><small className={row.action==='combined'?'redeem':''}>{uiText(row.action==='combined'?'Redeem + Earn':'Issue Points')}</small><ChevronRight size={18}/></Link>)}{requests.isPending&&<p>{uiText('Loading requests…')}</p>}{requests.data?.requests.length===0&&<p>{uiText('No pending requests')}</p>}</div>}
+     <footer>{uiText('Points change only after your confirmation.')}</footer>
+   </section>;
+ }
+ export function ShopRequestAlert() {
+-  const [hidden,setHidden]=useState<string[]>([]);
++  const [hidden,setHidden]=useState<string[]>([]),location=useLocation(),navigate=useNavigate();
+   const query=useQuery({queryKey:['shop-requests'],queryFn:({signal})=>apiFetch<{requests:Request[]}>('/api/merchant/shop-requests',{signal}),refetchInterval:REQUEST_POLL_MS});
+-  const row=query.data?.requests.find(item=>!hidden.includes(item.id));
+-  return <>{row&&<div className="modal-backdrop"><section className="modal" role="dialog" aria-modal="true" aria-label={uiText('Customer checkout request')}><h2>{uiText('Customer checkout request')}</h2><p>{uiText(row.action==='combined'?'Redeem + Earn':'Issue points')}</p><Link className="button primary" to={'/shop-checkout?request='+row.id} onClick={()=>setHidden(items=>[...items,row.id])}>{uiText('Open checkout')}</Link><button className="button secondary" onClick={()=>setHidden(items=>[...items,row.id])}>{uiText('Later')}</button></section></div>}</>;
++  const row=query.data?.requests.find(item=>!hidden.includes(item.id)&&!checkoutQueued(item.id));
++  if(location.pathname==='/shop-checkout'&&new URLSearchParams(location.search).has('request'))return null;
++  return <>{row&&<div className="modal-backdrop"><section className="modal" role="dialog" aria-modal="true" aria-label={uiText('Customer checkout request')}>{row.customerAmountFlow?<MerchantAmountReceipt key={row.id} request={row} onDone={()=>{void query.refetch();navigate('/dashboard');}}/>:<><h2>{uiText('Customer checkout request')}</h2><p>{uiText(row.action==='combined'?'Redeem + Earn':'Issue points')}</p><Link className="button primary" to={'/shop-checkout?request='+row.id} onClick={()=>setHidden(items=>[...items,row.id])}>{uiText('Open checkout')}</Link><button className="button secondary" onClick={()=>setHidden(items=>[...items,row.id])}>{uiText('Later')}</button></>}</section></div>}</>;
+ }
+ export function CustomerShopScan({user}: {user:UserProfile}) {const [params]=useSearchParams();const code=params.get('coupon');return code?<ManualCouponCheckout code={code}/>:<RegularCustomerShopScan user={user}/>;}
+ function RegularCustomerShopScan({user}: {user:UserProfile}) {
+diff --git a/src/pages/CounterStaff.tsx b/src/pages/CounterStaff.tsx
+index 037c576..166bf32 100644
+--- a/src/pages/CounterStaff.tsx
++++ b/src/pages/CounterStaff.tsx
+@@ -1,5 +1,6 @@
+ import {CounterCheckoutNotices} from '../components/CounterCheckoutNotices';
+ import {MerchantAmountReceipt} from '../components/CustomerAmountCheckout';
++import {checkoutQueued} from '../checkoutOutbox';
+ import {CounterCoupon} from '../components/CounterCoupon';
+ import {CounterRequestAmount} from '../components/CounterRequestAmount';
+ import {CounterShopQr} from '../components/CounterShopQr';
+@@ -51,5 +52,5 @@ export function CounterStaff(){
+  if(me.isFetching&&!staff)return <p role="status">{uiText('Opening Counter Staff…')}</p>;
+  if(!staff)return <AuthShell merchant className="ae-counter-auth"><h1>{uiText('Counter Staff Login')}</h1><p>{uiText('Use the mobile number and password created by your merchant. Your checkout actions are recorded for the merchant.')}</p><form onSubmit={login}><label className="ae-auth-field"><input aria-label={uiText('Mobile number')} placeholder={uiText('Mobile number')} type="tel" autoComplete="username" value={phone} onChange={e=>setPhone(e.target.value)} required/></label><label className="ae-auth-field"><input aria-label={uiText('Password')} placeholder={uiText('Password')} type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} required/></label>{(error||me.error)&&<p role="alert">{uiText(error||me.error?.message)}</p>}<button className="ae-auth-primary" disabled={busy}>{uiText(busy?'Signing in…':'Login')}</button></form><Link to="/login">{uiText('Back to Merchant Login')}</Link></AuthShell>;
+  if(staff.mustChangePassword)return <AuthShell merchant className="ae-counter-auth"><h1>{uiText('Change temporary password')}</h1><form onSubmit={changePassword}><label>{uiText('Current password')}<input type="password" autoComplete="current-password" value={currentPassword} onChange={e=>setCurrentPassword(e.target.value)} required/></label><label>{uiText('New password')}<input type="password" autoComplete="new-password" minLength={8} maxLength={72} value={newPassword} onChange={e=>setNewPassword(e.target.value)} required/></label><p>{uiText('Use at least 8 characters with an uppercase letter.')}</p>{error&&<p role="alert">{uiText(error)}</p>}<button className="ae-auth-primary" disabled={busy}>{uiText('Save password')}</button></form><button onClick={()=>void logout()}>{uiText('Sign out')}</button></AuthShell>;
+- return <main className="ae-counter-page">{decision&&<CounterDecisionDialog action={decision.action} couponValue={Math.min(decision.row.couponValue||0,decision.row.quote.payable)} couponControl={<CounterCoupon request={decision.row} busy={busy} onChecking={setCouponBusy} onReady={row=>{setDecision(current=>current?{...current,row}:null);void requests.refetch();}}/>} amount={decision.row.amount} quote={decision.row.quote} customerName={decision.row.customerName||uiText('Customer')} busy={busy||couponBusy} error={error} onClose={()=>{if(!busy){setDecision(null);setError('');}}} onSubmit={reason=>void decide(decision.row,decision.action,reason)}/>}<header className="ae-counter-header"><img className="ae-counter-logo" src="/logo.png" alt="AE"/><div><h1>{uiText('Counter checkout')}</h1><p>{staff.merchantName} · {staff.name}</p></div><LanguageSelect/><button className="button secondary" onClick={()=>void logout()}>{uiText('Sign out')}</button></header><p>{uiText('Customer-entered checkouts follow the shop’s Reward Settings. When checkout OK is required, check the payment and tap OK to record it. Points and discounts follow the saved shop rules.')}</p>{(error||requests.error)&&<p role="alert" className="form-error">{uiText(error||requests.error?.message)}</p>}{notice&&<p role="status">{uiText(notice)}</p>}{requests.data?.modeActive===false&&<p role="status">{uiText('Merchant is handling checkout. Counter Staff mode is off.')}</p>}<div className="ae-counter-actions ae-counter-qr-shortcuts" aria-label={uiText('QR options')}><button className="button secondary" aria-pressed={view==='shop-qr'} onClick={()=>setView('shop-qr')}><QrCode size={22} aria-hidden="true"/>{uiText('Shop QR')}</button><button className="button primary" aria-pressed={view==='scan'} disabled={requests.data?.modeActive!==true} onClick={()=>setView('scan')}><ScanLine size={22} aria-hidden="true"/>{uiText('Scan Customer QR')}</button></div><nav className="ae-counter-tabs" aria-label={uiText('Counter workspace')}><button className="button secondary" aria-pressed={view==='checkout'} onClick={()=>setView('checkout')}>{uiText('Checkout requests')}</button><button className="button secondary" aria-pressed={view==='product-lists'} onClick={()=>setView('product-lists')}>{uiText('Product lists')}</button><button className="button secondary" aria-pressed={view==='history'} onClick={()=>setView('history')}>{uiText('Transaction history')}</button><button className="button secondary" aria-pressed={view==='add-customer'} onClick={()=>setView('add-customer')}>{uiText('Add customer')}</button><button className="button secondary" aria-pressed={view==='rules'} onClick={()=>setView('rules')}>{uiText('Checkout rules')}</button></nav>{view==='shop-qr'?<CounterShopQr staffId={staff.id}/>:view==='scan'?<CounterCustomerScan onRequest={row=>{setView('checkout');void client.invalidateQueries({queryKey:['counter','requests']});if(row.status==='pending')openDecision(row,'confirm');else setNotice(row.status==='completed'?'Checkout already completed.':'Open Checkout requests to review this checkout.');}}/>:view==='rules'?<CounterCheckoutRules staffId={staff.id}/>:view==='add-customer'?<CounterAddCustomer/>:view==='history'?<CounterHistory staffId={staff.id}/>:view==='product-lists'?<CounterProductLists staffId={staff.id}/>:<><CounterCheckoutNotices staffId={staff.id}/><div className="ae-counter-grid">{requests.data?.requests.map(row=><article className="panel" key={row.id}><h2>{row.customerName||uiText('Customer')}</h2><small>{row.customerCode} · {uiText('Request')} {row.id.slice(-6)}</small>{row.customerAmountFlow?<MerchantAmountReceipt counter request={{...row,merchantName:row.merchantName||staff.merchantName}} onDone={()=>{void requests.refetch();void client.invalidateQueries({queryKey:['counter','counter-history']});}}/>:row.staffAmountFlow?<CounterRequestAmount key={row.id+':'+row.revision} request={row} onReady={updated=>{void requests.refetch();openDecision(updated,'confirm');}} onCancel={()=>openDecision(row,'cancel')}/>:<><h3>{formatCurrency(row.amount)}</h3><p>{uiText(row.quote.pointsToRedeem?'Redeem 100 points + earn':'Earn only — no redemption discount')}</p><dl><div><dt>{uiText('Merchant discount')}</dt><dd>{formatCurrency(row.quote.regularDiscount??row.quote.discountAmount)}</dd></div>{(row.quote.campaignDiscount||0)>0&&<div><dt>AE discount</dt><dd>− {formatCurrency(row.quote.campaignDiscount||0)}</dd></div>}<div><dt>{uiText('Customer payable')}</dt><dd>{formatCurrency(row.quote.payable)}</dd></div><div><dt>{uiText('Points to redeem')}</dt><dd>{row.quote.pointsToRedeem}</dd></div><div><dt>{uiText('Points to earn')}</dt><dd>{row.quote.pointsToEarn}</dd></div></dl><div className="ae-counter-actions"><button className="button primary" disabled={busy} onClick={()=>openDecision(row,'confirm')}>{uiText('Confirm amount')}</button><button className="button secondary" disabled={busy} onClick={()=>openDecision(row,'return')}>{uiText('Return for correction')}</button><button className="button danger" disabled={busy} onClick={()=>openDecision(row,'cancel')}>{uiText('Cancel checkout')}</button></div></>}</article>)}</div>{requests.isPending?<p role="status">{uiText('Loading requests…')}</p>:requests.data?.requests.length===0&&<section className="panel"><h2>{uiText('No pending requests')}</h2><p>{uiText('New customer checkout requests will appear here.')}</p></section>}</>}</main>;
++ return <main className="ae-counter-page">{!decision&&requests.data?.requests.find(row=>row.customerAmountFlow&&!checkoutQueued(row.id,true))&&(()=>{const row=requests.data!.requests.find(row=>row.customerAmountFlow&&!checkoutQueued(row.id,true))!;return <div className="modal-backdrop"><section className="modal" role="dialog" aria-modal="true" aria-label={uiText("Customer checkout request")}><MerchantAmountReceipt key={row.id} counter request={{...row,merchantName:row.merchantName||staff.merchantName}} onDone={()=>{setView("checkout");void requests.refetch();}}/></section></div>;})()}{decision&&<CounterDecisionDialog action={decision.action} couponValue={Math.min(decision.row.couponValue||0,decision.row.quote.payable)} couponControl={<CounterCoupon request={decision.row} busy={busy} onChecking={setCouponBusy} onReady={row=>{setDecision(current=>current?{...current,row}:null);void requests.refetch();}}/>} amount={decision.row.amount} quote={decision.row.quote} customerName={decision.row.customerName||uiText('Customer')} busy={busy||couponBusy} error={error} onClose={()=>{if(!busy){setDecision(null);setError('');}}} onSubmit={reason=>void decide(decision.row,decision.action,reason)}/>}<header className="ae-counter-header"><img className="ae-counter-logo" src="/logo.png" alt="AE"/><div><h1>{uiText('Counter checkout')}</h1><p>{staff.merchantName} · {staff.name}</p></div><LanguageSelect/><button className="button secondary" onClick={()=>void logout()}>{uiText('Sign out')}</button></header><p>{uiText('Customer-entered checkouts follow the shop’s Reward Settings. When checkout OK is required, check the payment and tap OK to record it. Points and discounts follow the saved shop rules.')}</p>{(error||requests.error)&&<p role="alert" className="form-error">{uiText(error||requests.error?.message)}</p>}{notice&&<p role="status">{uiText(notice)}</p>}{requests.data?.modeActive===false&&<p role="status">{uiText('Merchant is handling checkout. Counter Staff mode is off.')}</p>}<div className="ae-counter-actions ae-counter-qr-shortcuts" aria-label={uiText('QR options')}><button className="button secondary" aria-pressed={view==='shop-qr'} onClick={()=>setView('shop-qr')}><QrCode size={22} aria-hidden="true"/>{uiText('Shop QR')}</button><button className="button primary" aria-pressed={view==='scan'} disabled={requests.data?.modeActive!==true} onClick={()=>setView('scan')}><ScanLine size={22} aria-hidden="true"/>{uiText('Scan Customer QR')}</button></div><nav className="ae-counter-tabs" aria-label={uiText('Counter workspace')}><button className="button secondary" aria-pressed={view==='checkout'} onClick={()=>setView('checkout')}>{uiText('Checkout requests')}</button><button className="button secondary" aria-pressed={view==='product-lists'} onClick={()=>setView('product-lists')}>{uiText('Product lists')}</button><button className="button secondary" aria-pressed={view==='history'} onClick={()=>setView('history')}>{uiText('Transaction history')}</button><button className="button secondary" aria-pressed={view==='add-customer'} onClick={()=>setView('add-customer')}>{uiText('Add customer')}</button><button className="button secondary" aria-pressed={view==='rules'} onClick={()=>setView('rules')}>{uiText('Checkout rules')}</button></nav>{view==='shop-qr'?<CounterShopQr staffId={staff.id}/>:view==='scan'?<CounterCustomerScan onRequest={row=>{setView('checkout');void client.invalidateQueries({queryKey:['counter','requests']});if(row.status==='pending')openDecision(row,'confirm');else setNotice(row.status==='completed'?'Checkout already completed.':'Open Checkout requests to review this checkout.');}}/>:view==='rules'?<CounterCheckoutRules staffId={staff.id}/>:view==='add-customer'?<CounterAddCustomer/>:view==='history'?<CounterHistory staffId={staff.id}/>:view==='product-lists'?<CounterProductLists staffId={staff.id}/>:<><CounterCheckoutNotices staffId={staff.id}/><div className="ae-counter-grid">{requests.data?.requests.filter(row=>!row.customerAmountFlow).map(row=><article className="panel" key={row.id}><h2>{row.customerName||uiText('Customer')}</h2><small>{row.customerCode} · {uiText('Request')} {row.id.slice(-6)}</small>{row.customerAmountFlow?<MerchantAmountReceipt counter request={{...row,merchantName:row.merchantName||staff.merchantName}} onDone={()=>{void requests.refetch();void client.invalidateQueries({queryKey:['counter','counter-history']});}}/>:row.staffAmountFlow?<CounterRequestAmount key={row.id+':'+row.revision} request={row} onReady={updated=>{void requests.refetch();openDecision(updated,'confirm');}} onCancel={()=>openDecision(row,'cancel')}/>:<><h3>{formatCurrency(row.amount)}</h3><p>{uiText(row.quote.pointsToRedeem?'Redeem 100 points + earn':'Earn only — no redemption discount')}</p><dl><div><dt>{uiText('Merchant discount')}</dt><dd>{formatCurrency(row.quote.regularDiscount??row.quote.discountAmount)}</dd></div>{(row.quote.campaignDiscount||0)>0&&<div><dt>AE discount</dt><dd>− {formatCurrency(row.quote.campaignDiscount||0)}</dd></div>}<div><dt>{uiText('Customer payable')}</dt><dd>{formatCurrency(row.quote.payable)}</dd></div><div><dt>{uiText('Points to redeem')}</dt><dd>{row.quote.pointsToRedeem}</dd></div><div><dt>{uiText('Points to earn')}</dt><dd>{row.quote.pointsToEarn}</dd></div></dl><div className="ae-counter-actions"><button className="button primary" disabled={busy} onClick={()=>openDecision(row,'confirm')}>{uiText('Confirm amount')}</button><button className="button secondary" disabled={busy} onClick={()=>openDecision(row,'return')}>{uiText('Return for correction')}</button><button className="button danger" disabled={busy} onClick={()=>openDecision(row,'cancel')}>{uiText('Cancel checkout')}</button></div></>}</article>)}</div>{requests.isPending?<p role="status">{uiText('Loading requests…')}</p>:requests.data?.requests.length===0&&<section className="panel"><h2>{uiText('No pending requests')}</h2><p>{uiText('New customer checkout requests will appear here.')}</p></section>}</>}</main>;
+ }
+diff --git a/src/checkoutOutbox.ts b/src/checkoutOutbox.ts
+new file mode 100644
+index 0000000..5fbc52c
+--- /dev/null
++++ b/src/checkoutOutbox.ts
+@@ -0,0 +1,30 @@
++import {useEffect} from 'react';
++import {App} from '@capacitor/app';
++import {useQueryClient} from '@tanstack/react-query';
++import {apiFetch,getAccessToken} from './api';
++import {counterApi,counterToken} from './counterApi';
++import {useToast} from './toast';
++import {createCheckoutOutbox,type CheckoutJob} from './checkoutOutboxCore';
++function identity(channel:CheckoutJob['channel']){try{const token=channel==='counter'?counterToken():getAccessToken();const p=JSON.parse(atob(token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')));return String(p.customerId||p.sub||'');}catch{return'';}}
++const outbox=createCheckoutOutbox({storage:{getItem:key=>localStorage.getItem(key),setItem:(key,value)=>localStorage.setItem(key,value)},identity,
++ async send(job){
++  const path=job.kind==='select'?'/api/customer/amount-checkouts/'+job.id+'/select':'/api/'+(job.channel==='counter'?'counter':'merchant')+'/amount-checkouts/'+job.id+'/decision';
++  const response=await(job.channel==='counter'?counterApi:apiFetch)<{request?:{status:string};status?:string}>(path,{method:'POST',body:JSON.stringify(job.kind==='select'?{method:job.value}:{decision:job.value}),signal:AbortSignal.timeout(25000)});
++  if(!(job.kind==='select'?['pending','completed'].includes(response.request?.status||''):response.status===(job.value==='cancel'?'cancelled':'completed')))throw Object.assign(Error('Checkout is processing. Retry this same request.'),{status:503});
++ },changed(job,event){window.dispatchEvent(new CustomEvent('ae:checkout-outbox',{detail:{job,event}}));}
++});
++export function queueCheckout(input:Pick<CheckoutJob,'id'|'channel'|'kind'|'value'>){const job=outbox.enqueue(input);void outbox.flush().catch(()=>{});return job;}
++export const checkoutQueued=(id:string,counter=false)=>outbox.queued(id,counter?'counter':'account');
++export function useCheckoutOutbox(){
++ const client=useQueryClient(),{showToast}=useToast();
++ useEffect(()=>{
++  const report=()=>{for(const job of outbox.failures()){showToast('Checkout needs review: '+job.failed,'error');outbox.acknowledge(job);}};
++  const run=()=>{void outbox.flush().then(report).catch(e=>showToast(e instanceof Error?e.message:'Saved checkout needs review.','error'));};
++  const changed=(event:Event)=>{const detail=(event as CustomEvent<{job:CheckoutJob;event:string}>).detail;void client.invalidateQueries({queryKey:['shop-requests']});void client.invalidateQueries({queryKey:['counter']});if(detail?.event==='completed'){void client.invalidateQueries({queryKey:['customer']});void client.invalidateQueries({queryKey:['orders']});void client.invalidateQueries({queryKey:['dashboard']});void client.invalidateQueries({queryKey:['recent-orders']});void client.invalidateQueries({queryKey:['top-customers']});}report();};
++  const visible=()=>{if(!document.hidden)run();};
++  window.addEventListener('online',run);window.addEventListener('ae:checkout-outbox',changed);document.addEventListener('visibilitychange',visible);
++  const listener=App.addListener('appStateChange',state=>{if(state.isActive)run();});
++  const timer=window.setInterval(()=>{if(!document.hidden)run();},10000);run();
++  return()=>{clearInterval(timer);window.removeEventListener('online',run);window.removeEventListener('ae:checkout-outbox',changed);document.removeEventListener('visibilitychange',visible);void listener.then(l=>l.remove()).catch(()=>{});};
++ },[client,showToast]);
++}
+diff --git a/src/checkoutOutboxCore.ts b/src/checkoutOutboxCore.ts
+new file mode 100644
+index 0000000..8856736
+--- /dev/null
++++ b/src/checkoutOutboxCore.ts
+@@ -0,0 +1,37 @@
++export type CheckoutJob = { id:string; actor:string; channel:'account'|'counter'; kind:'select'|'decision'; value:'cash'|'upi'|'confirm'|'cancel'; createdAt:number; attempts:number; nextAt:number; failed?:string; notified?:boolean };
++type Dependencies={storage:Pick<Storage,'getItem'|'setItem'>;identity:(channel:CheckoutJob['channel'])=>string;send:(job:CheckoutJob)=>Promise<void>;changed:(job:CheckoutJob,event:'saved'|'completed'|'failed')=>void;now?:()=>number};
++const KEY='ae.checkout-outbox.v1';
++export function createCheckoutOutbox(deps:Dependencies){
++ const now=deps.now||Date.now,inflight=new Set<string>();
++ const key=(j:CheckoutJob)=>[j.channel,j.actor,j.id].join(':');
++ function read():CheckoutJob[]{const raw=deps.storage.getItem(KEY);if(!raw)return[];const rows=JSON.parse(raw);if(!Array.isArray(rows)||rows.some(j=>!j||!/^[a-zA-Z0-9]{20}$/.test(j.id)||typeof j.actor!=='string'||!j.actor||!['account','counter'].includes(j.channel)||!['select','decision'].includes(j.kind)||!(j.kind==='select'?['cash','upi']:['confirm','cancel']).includes(j.value)||!Number.isFinite(j.createdAt)||!Number.isFinite(j.nextAt)))throw Error('Saved checkout requests need review. Please contact AE support.');return rows;}
++ function write(rows:CheckoutJob[]){deps.storage.setItem(KEY,JSON.stringify(rows));}
++ function update(job:CheckoutJob,change:(current:CheckoutJob)=>CheckoutJob|null){write(read().flatMap(row=>key(row)!==key(job)?[row]:(()=>{const next=change(row);return next?[next]:[];})()));}
++ function enqueue(input:Pick<CheckoutJob,'id'|'channel'|'kind'|'value'>){
++  const actor=deps.identity(input.channel);if(!actor)throw Error('Please sign in again before sending checkout.');
++  if(!/^[a-zA-Z0-9]{20}$/.test(input.id))throw Error('Invalid checkout request.');
++  const job:CheckoutJob={...input,actor,createdAt:now(),attempts:0,nextAt:now()},rows=read(),existing=rows.find(r=>key(r)===key(job));
++  if(existing){if(existing.kind!==job.kind||existing.value!==job.value)throw Error('This checkout already has a saved action. Please check its status.');if(existing.failed){update(existing,current=>({...current,failed:undefined,notified:false,nextAt:now()}));}return existing;}
++  if(rows.length>=200)throw Error('Please reconnect to finish your saved checkouts before adding another.');
++  write([...rows,job]);deps.changed(job,'saved');return job;
++ }
++ async function flush(){
++  const jobs=read().filter(j=>!j.failed&&j.nextAt<=now()&&deps.identity(j.channel)===j.actor&&!inflight.has(key(j)));
++  await Promise.all(jobs.map(async job=>{
++   inflight.add(key(job));
++   try{
++    if(now()-job.createdAt>86400000)throw Object.assign(Error('This saved checkout expired. Please check with the shop.'),{status:410});
++    await deps.send(job);update(job,()=>null);deps.changed(job,'completed');
++   }catch(error){
++    const e=error as Error&{status?:number};const status=Number(e.status)||0;
++    const retry=!status||status>=500||[401,408,429].includes(status)||status===409&&/processing|being confirmed|retry|being reviewed/i.test(e.message);
++    if(retry)update(job,current=>({...current,attempts:current.attempts+1,nextAt:now()+Math.min(120000,2000*2**Math.min(current.attempts,6))}));
++    else{update(job,current=>({...current,failed:e.message||'Checkout needs review.'}));deps.changed({...job,failed:e.message},'failed');}
++   }finally{inflight.delete(key(job));}
++  }));
++ }
++ function queued(id:string,channel:CheckoutJob['channel']){try{return read().some(j=>j.id===id&&j.channel===channel&&j.actor===deps.identity(channel)&&!j.failed);}catch{return false;}}
++ function failures(){return read().filter(j=>j.failed&&!j.notified&&deps.identity(j.channel)===j.actor);}
++ function acknowledge(job:CheckoutJob){update(job,current=>({...current,notified:true}));}
++ return{enqueue,flush,queued,failures,acknowledge};
++}
