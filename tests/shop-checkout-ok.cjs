@@ -1,0 +1,34 @@
+const assert=require('node:assert/strict');
+const rules=require('../backend/shop-reward-rules.cjs');
+const {register}=require('../backend/customer-amount-checkout.cjs');
+const SHOP='11111111-1111-4111-8111-111111111111',OTHER='22222222-2222-4222-8222-222222222222',TOKEN='a'.repeat(48);
+const docs=new Map(),routes={},jobs=[],purchases=new Set();let seq=0,tail=Promise.resolve();
+const snapshot=p=>({exists:docs.has(p),data:()=>structuredClone(docs.get(p))});
+const ref=p=>({path:p,id:p.split('/').at(-1),get:async()=>snapshot(p),set:async v=>docs.set(p,structuredClone(v)),update:async v=>docs.set(p,{...docs.get(p),...structuredClone(v)}),collection:n=>collection(p+'/'+n)});
+const collection=p=>({doc:id=>ref(p+'/'+(id||String(++seq).padStart(20,'0')))});
+const db={collection,runTransaction(fn){const job=tail.then(async()=>{const writes=[];const result=await fn({get:async r=>snapshot(r.path),set:(r,v)=>writes.push([r.path,v]),update:(r,v)=>writes.push([r.path,{...docs.get(r.path),...v}])});for(const [p,v]of writes)docs.set(p,structuredClone(v));return result});tail=job.catch(()=>{});return job}};
+const supabase={from(table){return{select(){return this},eq(){return this},update(){return this},maybeSingle:async()=>({data:table==='customers'?{id:'customer',name:'Customer',customer_code:'C001',reward_points:500}:{id:SHOP,name:'Shop',earn_points_per_100:10,redeem_discount_per_100:10,redeem_discount_type:'percentage'}}),then(resolve){return Promise.resolve({error:null}).then(resolve)}}}};
+const database=async()=>db;
+register({post:(p,...h)=>routes[p]=h},{database,supabase,customerAuth:()=>{},auth:()=>{},merchantRole:()=>{},discount:(bill,type,v)=>({amount:bill*v/100}),points:(bill,rate)=>bill*rate/100,subscriptionAccess:async()=>{},reserve:async()=>{},checkout:async row=>{purchases.add(row.requestId);return{status:201,body:{success:true,purchase:{order_id:'order-'+row.requestId}}}},push:async()=>({accepted:1}),background:fn=>jobs.push(fn)});
+const PREVIEW='/api/customer/amount-checkouts/preview',SELECT='/api/customer/amount-checkouts/:id/select',DECIDE='/api/merchant/amount-checkouts/:id/decision';
+async function call(p,body,id,merchant=SHOP){const res={code:200,set(){},status(c){this.code=c;return this},json(v){this.body=v;return this}};await routes[p].at(-1)({customer:{id:'customer'},auth:{profile:{id:'owner',merchant_id:merchant}},params:{id},body},res);return res}
+const preview=(version=3)=>call(PREVIEW,{merchantId:SHOP,token:TOKEN,amount:300,action:'combined',checkoutVersion:version,automaticCheckout:true});
+const save=(confirmation,shop=SHOP)=>rules.save({database,supabase,merchantId:shop,policy:{pointsPer100:10,discountType:'percentage',discountValue:10,minimumBillAmount:10,...(confirmation===undefined?{}:{checkoutConfirmationRequired:confirmation})},actor:{id:'owner',role:'merchant'}});
+(async()=>{
+ docs.set('ae_shop_qr/'+SHOP,{token:TOKEN});
+ const automatic=(await preview()).body.checkout;
+ await save(true);
+ assert.equal((await preview(2)).code,426,'An old client cannot bypass the shop rule');
+ const a=await call(SELECT,{method:'cash'},automatic.id);assert.equal(a.body.request.status,'completed','Already-started OFF checkout retains its rule');assert.equal(purchases.size,1);
+ const pending=(await preview()).body.checkout;
+ await save(false);
+ const selected=await call(SELECT,{method:'upi',automaticCheckout:true},pending.id);assert.equal(selected.body.request.status,'pending','Already-started ON checkout retains its rule');assert.equal(purchases.size,1,'Nothing posts before shop OK');
+ assert.equal((await call(DECIDE,{decision:'confirm'},pending.id,OTHER)).code,404);assert.equal(purchases.size,1);
+ await Promise.all([call(DECIDE,{decision:'confirm'},pending.id),call(DECIDE,{decision:'confirm'},pending.id)]);
+ assert.equal(purchases.size,2);assert.equal(docs.get('ae_shop_requests/'+pending.id).status,'completed');
+ assert.equal((await call(DECIDE,{decision:'confirm'},pending.id)).code,200);assert.equal(purchases.size,2,'Repeated OK does not duplicate a purchase');
+ await save(true);await save(undefined);assert.equal((await rules.load({database,supabase,merchantId:SHOP})).checkoutConfirmationRequired,true,'Legacy/counter reward saves preserve the owner switch');
+ assert.equal((await rules.load({database,supabase,merchantId:OTHER})).checkoutConfirmationRequired,false,'Shop rules are isolated');
+ const before=docs.get(rules.COLLECTION+'/'+SHOP).revision;await assert.rejects(()=>save('yes'),e=>e.status===400);assert.equal(docs.get(rules.COLLECTION+'/'+SHOP).revision,before);
+ console.log('PASS: shop-owned OK setting waits before purchase/points, cannot be bypassed by customer flags, freezes on/off with each quote, isolates shops, rejects invalid settings, preserves legacy saves and handles duplicate OK safely.');
+})().catch(e=>{console.error(e);process.exitCode=1});

@@ -72,7 +72,11 @@ function register(app, { database, supabase, customerAuth, auth, merchantRole, s
     try { calculation = quote(amount, effectiveAction, p, discount, points, await campaign.current(database, merchantId)); }
     catch (e) { throw fail(e.message, 400); }
     const ref = db.collection('ae_customer_checkout_quotes').doc();
-    const row = { customerAmountFlow: true, automaticCheckout:req.body.checkoutVersion===2, customerId: req.customer.id, customerName:customer.data.name||'Customer', customerCode: customer.data.customer_code || req.customer.id, merchantId, merchantName: merchant.data.name, action: effectiveAction, amount, quote: calculation, minimumBillAmount: p.minimumBillAmount, createdAt: Date.now(), expiresAt: Date.now() + TTL };
+    // Confirmation is a server-owned shop rule, captured with the quote. Older
+    // apps cannot safely display a pending checkout, so require the new client
+    // only at shops whose owner explicitly enabled confirmation.
+    if(p.checkoutConfirmationRequired&&req.body.checkoutVersion!==3)throw fail('Please update AE to use this shop’s checkout.',426);
+    const row = { customerAmountFlow: true, checkoutConfirmationRequired:p.checkoutConfirmationRequired===true, automaticCheckout:[2,3].includes(req.body.checkoutVersion)&&!p.checkoutConfirmationRequired, customerId: req.customer.id, customerName:customer.data.name||'Customer', customerCode: customer.data.customer_code || req.customer.id, merchantId, merchantName: merchant.data.name, action: effectiveAction, amount, quote: calculation, minimumBillAmount: p.minimumBillAmount, createdAt: Date.now(), expiresAt: Date.now() + TTL };
     await ref.set(row);
     res.json({ checkout: { id: ref.id, merchantName: row.merchantName, amount, quote: calculation, expiresAt: row.expiresAt } });
   }));

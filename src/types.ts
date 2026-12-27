@@ -170,6 +170,7 @@ export interface RewardSettings {
   merchantEarnPoints?: number;
   merchantRedeemDiscount?: number;
   merchantDiscountType?: 'percentage' | 'flat';
+  merchantCheckoutConfirmationRequired?: boolean;
   merchantFlatDiscount?: number;
   subscription?: { price: number; points: number; days: number; plans?: Array<{ id: string; name: string; monthly: number; yearly: number; points: number; days: number }> };
 }

@@ -1,0 +1,16 @@
+{
+  "baseline": "v157 (1.2.30)",
+  "nativeSource": "C:\\Users\\91730\\Downloads\\ae-checkout-ok-native",
+  "changed": [
+    "src/components/CustomerAmountCheckout.tsx",
+    "src/components/CustomerPaymentNotice.tsx",
+    "src/pages/CounterStaff.tsx",
+    "src/pages/RewardSettings.tsx",
+    "src/types.ts"
+  ],
+  "unchangedSourceFiles": 308,
+  "stylesUnchanged": true,
+  "backendDeployed": false,
+  "androidBuilt": false,
+  "androidUploaded": false
+}

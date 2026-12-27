@@ -26,6 +26,7 @@ export function RewardSettingsPage({ user }: { user: UserProfile }) {
   const [redeemDiscount, setRedeemDiscount] = useState(5);
   const [discountType, setDiscountType] = useState<'percentage' | 'flat'>('percentage');
   const [flatDiscount, setFlatDiscount] = useState('50');
+  const [checkoutConfirmationRequired,setCheckoutConfirmationRequired]=useState(false);
   const [earnOptions, setEarnOptions] = useState('5, 10, 20, 30, 50');
 
   useEffect(() => { 
@@ -34,6 +35,7 @@ export function RewardSettingsPage({ user }: { user: UserProfile }) {
       setRedeemDiscount(settings.data.merchantRedeemDiscount ?? 5);
       setDiscountType(settings.data.merchantDiscountType ?? 'percentage');
       setFlatDiscount(String(settings.data.merchantFlatDiscount ?? 50));
+      setCheckoutConfirmationRequired(settings.data.merchantCheckoutConfirmationRequired===true);
       if (settings.data.earnOptions) setEarnOptions(settings.data.earnOptions.join(', '));
     } 
   }, [settings.data]);
@@ -41,7 +43,7 @@ export function RewardSettingsPage({ user }: { user: UserProfile }) {
   const saveMerchant = useMutation({ 
     mutationFn: () => apiFetch(`/api/merchants/${user.merchant_id}/reward-settings`, { 
       method: 'PUT', 
-      body: JSON.stringify({ earn_points_per_100: earnPoints, redeem_discount_per_100: redeemDiscount, redeem_discount_type: discountType, redeem_flat_amount: Number(flatDiscount) })
+      body: JSON.stringify({ earn_points_per_100: earnPoints, redeem_discount_per_100: redeemDiscount, redeem_discount_type: discountType, redeem_flat_amount: Number(flatDiscount), checkoutConfirmationRequired })
     }), 
     onSuccess() { 
       queryClient.invalidateQueries({ queryKey: ['reward-settings'] }); 
@@ -79,6 +81,7 @@ export function RewardSettingsPage({ user }: { user: UserProfile }) {
           <aside className="rs-notice" aria-label={uiText('Purchase points guide')}><Info size={22}/><div><strong>{uiText('Purchase points guide')}</strong><p>{uiText('₹1–₹9.99 = 1 point · ₹10–₹49.99 = 2 points · ₹50–₹99.99 = 5 points')}</p><p>{uiText('₹100 onward: selected points rate per complete ₹100. Maximum 100 points per purchase.')}</p></div></aside>
           <div className="rs-field"><span className="rs-icon blue"><Coins /></span><label><strong>{uiText("Points given per ₹100 purchase")}</strong><span>{uiText("How many points a customer earns for every ₹100 spent.")}</span><select value={earnPoints} onChange={e => setEarnPoints(Number(e.target.value))}>{Array.from(new Set([...(data?.earnOptions || []), earnPoints])).map(option => <option key={option} value={option}>{option}{uiText(" Points")}</option>)}</select></label><Info className="rs-info" aria-label={uiText("Points are capped at 100 per purchase")} /></div>
           <div className="rs-field"><span className="rs-icon purple"><Tag /></span><label><strong>{uiText("Discount given per 100 points redeemed")}</strong><span>{uiText("How much discount customers get for every 100 points.")}</span><select aria-label={uiText("Discount type")} value={discountType} onChange={e => setDiscountType(e.target.value as 'percentage' | 'flat')}><option value="percentage">{uiText("Percentage (%)")}</option><option value="flat">{uiText("Flat Rupees (₹)")}</option></select>{discountType === 'flat' ? <><span>{uiText("Flat discount amount (₹)")}</span><input type="number" min="0" max="1000000" step="0.01" value={flatDiscount} onChange={e => setFlatDiscount(e.target.value)} aria-label={uiText("Flat discount amount in rupees")}/></> : <select value={redeemDiscount} onChange={e => setRedeemDiscount(Number(e.target.value))}>{Array.from(new Set([...(data?.redeemOptions || []), redeemDiscount])).map(option => <option key={option} value={option}>{option}{uiText("% Discount")}</option>)}</select>}</label><Info className="rs-info" aria-label={uiText("Redemption uses exactly 100 points")} /></div>
+          <div className="rs-field"><span className="rs-icon blue"><CheckCircle2 /></span><label><strong>{uiText("Checkout OK required")}</strong><span>{uiText("ON: record the transaction and points only after the shop taps OK. OFF: record automatically. Changes apply to new checkouts.")}</span><select aria-label={uiText("Checkout OK required")} value={checkoutConfirmationRequired?'on':'off'} onChange={e=>setCheckoutConfirmationRequired(e.target.value==='on')}><option value="off">{uiText("OFF — Automatic checkout")}</option><option value="on">{uiText("ON — Wait for shop OK")}</option></select></label></div>
           <aside className="rs-notice"><Star size={25} fill="currentColor"/><div><strong>{uiText("Maximum 100 points can be applied in a single bill.")}</strong><p>{uiText("Customers can earn and redeem points over time. Redemption uses exactly 100 points per transaction.")}</p></div></aside>
         </div>
       </section>

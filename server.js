@@ -687,7 +687,7 @@ async function getMerchantEarnRateWithCap(merchantId) {
 
 async function getMerchantRewardSettings(merchantId) {
   const p=await require('./backend/shop-reward-rules.cjs').load({database:checkoutBillDatabase,supabase:supabaseAdmin,merchantId});
-  return {earn_points_per_100:p.pointsPer100,redeem_discount_per_100:p.discountType==='percentage'?p.discountValue:0,redeem_discount_type:p.discountType==='flat'?'flat':'percentage',redeem_flat_amount:p.discountType==='flat'?p.discountValue:0,minimumBillAmount:p.minimumBillAmount,no_discount:p.discountType==='none'};
+  return {earn_points_per_100:p.pointsPer100,redeem_discount_per_100:p.discountType==='percentage'?p.discountValue:0,redeem_discount_type:p.discountType==='flat'?'flat':'percentage',redeem_flat_amount:p.discountType==='flat'?p.discountValue:0,minimumBillAmount:p.minimumBillAmount,no_discount:p.discountType==='none',checkoutConfirmationRequired:p.checkoutConfirmationRequired===true};
 }
 
 // Fixed network reward rule: small purchases use fixed tiers, larger purchases
@@ -7186,6 +7186,7 @@ app.get('/api/settings/reward', requireAuth, async (req, res) => {
         merchantDiscountType: merchantSettings.redeem_discount_type || 'percentage',
         merchantNoDiscount: merchantSettings.no_discount===true,
         merchantMinimumBillAmount: merchantSettings.minimumBillAmount ?? 10,
+        merchantCheckoutConfirmationRequired: merchantSettings.checkoutConfirmationRequired === true,
         merchantFlatDiscount: merchantSettings.redeem_flat_amount ?? 50
         , subscription: adminConfig.subscription
       });
@@ -7234,7 +7235,8 @@ app.put('/api/merchants/:id/reward-settings', requireAuth, async (req, res) => {
     const earn = Number(earn_points_per_100), percent = Number(redeem_discount_per_100), flat = Number(redeem_flat_amount);
     if (!Number.isInteger(earn) || earn < 1 || earn > 100 || !Number.isInteger(percent) || percent < 0 || percent > 100 || !['percentage', 'flat', 'none'].includes(redeem_discount_type) || !Number.isFinite(flat) || flat < 0 || flat > 1000000) return res.status(400).json({ error: 'Invalid reward settings. Percentage must be 0–100 and flat rupees must be 0–1,000,000.' });
     const previous=await require('./backend/shop-reward-rules.cjs').load({database:checkoutBillDatabase,supabase:supabaseAdmin,merchantId:req.params.id});
-    await require('./backend/shop-reward-rules.cjs').save({database:checkoutBillDatabase,supabase:supabaseAdmin,merchantId:req.params.id,policy:{pointsPer100:earn,discountType:redeem_discount_type,discountValue:redeem_discount_type==='none'?0:redeem_discount_type==='flat'?flat:percent,minimumBillAmount:req.body.minimumBillAmount===undefined?previous.minimumBillAmount:req.body.minimumBillAmount},actor:{id:req.auth.profile.id,role:req.auth.profile.role}});
+    if(req.auth.profile.role!=='merchant'&&req.auth.profile.role!=='admin')return res.status(403).json({error:'Only the shop owner or Admin can change Reward Settings.'});
+    await require('./backend/shop-reward-rules.cjs').save({database:checkoutBillDatabase,supabase:supabaseAdmin,merchantId:req.params.id,policy:{pointsPer100:earn,discountType:redeem_discount_type,discountValue:redeem_discount_type==='none'?0:redeem_discount_type==='flat'?flat:percent,minimumBillAmount:req.body.minimumBillAmount===undefined?previous.minimumBillAmount:req.body.minimumBillAmount,checkoutConfirmationRequired:req.body.checkoutConfirmationRequired},actor:{id:req.auth.profile.id,role:req.auth.profile.role}});
     res.json({ success: true });
   } catch (error) {
     res.status(error.status||500).json({ success: false, error: error.message });
