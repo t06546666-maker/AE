@@ -25,4 +25,10 @@ assert.deepEqual(month.map(b => b.sales), [100, 200, 0, 0, 300]);
 assert.equal(month[4].label, 'Week 5');
 const future = salesOverviewBuckets([order('2026-10-08T18:00:00+05:30', 500)], 'today', range('2026-10-08', '2026-10-09'), Date.parse('2026-10-08T12:00:00+05:30'));
 assert.equal(future.reduce((sum, b) => sum + b.sales, 0), 0);
+const discounted=salesOverviewBuckets([
+ {...order('2026-10-08T10:00:00+05:30',150),salesAmount:145.5},
+ {...order('2026-10-08T11:00:00+05:30',1000),salesAmount:900},
+ {...order('2026-10-08T11:30:00+05:30',100),salesAmount:0},
+], 'today', range('2026-10-08','2026-10-09'),Infinity);
+assert.equal(discounted.reduce((s,b)=>s+b.sales,0),1045.5);
 console.log('Passed: today/week/month sales, IST boundaries, final partial week and future exclusion.');

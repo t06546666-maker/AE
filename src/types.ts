@@ -137,6 +137,11 @@ export interface Customer {
 
 export interface Order {
   salesAmount?: number;
+  merchantDiscount?: number;
+  merchantSalesAmount?: number;
+  customerPayable?: number;
+  campaignDiscount?: number;
+  couponDiscount?: number;
   id: string;
   orderNo: string;
   cid: string;

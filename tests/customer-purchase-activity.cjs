@@ -1,0 +1,10 @@
+const assert=require('node:assert/strict');
+const {customerPurchaseActivity}=require('../backend/customer-purchase-activity.cjs');
+const orders=[{id:'discounted',merchant_id:'shop',amount:150,points_earned:2},{id:'ae-only',merchant_id:'shop',amount:150,points_earned:2},{id:'legacy',merchant_id:'shop',amount:200,points_earned:4}];
+const saved=new Map([['discounted',{merchantId:'shop',total:150,regularDiscount:4.5,campaignDiscount:20,couponDiscount:0,discount:24.5,paymentStatus:'unverified'}],['ae-only',{merchantId:'shop',total:150,regularDiscount:0,campaignDiscount:20,couponDiscount:0,discount:20}]]);
+const database=async()=>({collection:()=>({doc:id=>({id})}),getAll:async(...refs)=>refs.map(r=>({exists:saved.has(r.id),data:()=>saved.get(r.id)}))});
+const sql={from:()=>({select(){return this},in(){return this},range:async()=>({data:[],error:null})})};
+(async()=>{const rows=await customerPurchaseActivity(sql,orders,database);
+assert.equal(rows[0].amount,125.5);assert.equal(rows[0].billTotal,150);assert.equal(rows[0].merchantDiscount,4.5);assert.equal(rows[0].aeDiscount,20);assert.equal(rows[0].totalDiscount,24.5);assert.equal(rows[0].paymentStatus,'unverified');assert.equal(rows[0].points,2);
+assert.equal(rows[1].amount,130);assert.equal(rows[1].billTotal,150);assert.equal(rows[2].customerPayable,null);assert.equal(rows[2].amount,200);assert.equal(rows[2].accountingDetailsRecorded,false);assert.equal(orders[0].amount,150);
+console.log('PASS: customer purchase history preserves original bill and points, separates discounts, shows payable, and does not invent payment confirmation or legacy discounts.');})().catch(e=>{console.error(e);process.exitCode=1});

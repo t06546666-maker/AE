@@ -7,6 +7,14 @@ export type ActivityItem = {
   type: 'earn' | 'redeem' | 'bonus';
   merchant_name?: string;
   amount?: number;
+  billTotal?: number;
+  customerPayable?: number | null;
+  merchantDiscount?: number | null;
+  aeDiscount?: number | null;
+  couponDiscount?: number | null;
+  totalDiscount?: number | null;
+  accountingDetailsRecorded?: boolean;
+  paymentStatus?: string;
   points: number;
   reason?: string;
   bonus_kind?: 'welcome';

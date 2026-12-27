@@ -14,6 +14,11 @@ const now = new Date('2026-09-20T12:00:00Z');
 const order = (id, cid, timestamp, amount = 100) => ({ id, cid, customer: cid, phone: '', timestamp, amount, orderNo: id });
 const customer = id => ({ id, name: id, phone: '', registeredAt: '2026-08-01T00:00:00Z' });
 const orders = [order('a3', 'a', '2026-09-15T10:00:00Z'), order('b1', 'b', '2026-09-05T10:00:00Z', 200), order('a1', 'a', '2026-08-02T10:00:00Z'), order('a2', 'a', '2026-09-01T10:00:00Z'), order('b2', 'b', '2026-09-08T10:00:00Z', 300), order('late', 'a', '2026-10-01T10:00:00Z')];
+test('sales, average, customer spend and sales mix reconcile after merchant discounts',()=>{
+ const input=[{...order('net1','a','2026-09-01T10:00:00Z',150),salesAmount:145.5},{...order('net2','b','2026-09-02T10:00:00Z',200),salesAmount:194}];
+ const m=buildMerchantAnalytics(input,[],'2026-09',now);
+ assert.equal(m.current.sales,339.5);assert.equal(m.current.average,169.75);assert.equal(m.customers.find(c=>c.id==='a').spend,145.5);assert.equal(m.newSpend+m.returningSpend,m.current.sales);assert.equal(input[0].amount,150);
+});
 test('monthly cohorts are unique and add up to total even with repeat purchases', () => {
   const m = buildMerchantAnalytics(orders, [customer('a'), customer('b'), customer('zero')], '2026-09', now);
   assert.equal(m.current.active.length, 2); assert.equal(m.current.fresh.length, 0); assert.equal(m.current.returning.length, 2);

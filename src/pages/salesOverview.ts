@@ -1,7 +1,7 @@
 import { SIX_HOUR_LABELS } from '../utils';
 
 export function salesOverviewBuckets(
-  orders: Array<{ timestamp: string; amount: number }>,
+  orders: Array<{ timestamp: string; amount: number; salesAmount?: number }>,
   period: 'today' | 'week' | 'month',
   range: { from: string; to: string },
   now = Date.now(),
@@ -16,10 +16,10 @@ export function salesOverviewBuckets(
   const bucketMs = period === 'today' ? 6 * 3_600_000 : period === 'week' ? dayMs : 7 * dayMs;
   for (const order of orders) {
     const time = Date.parse(order.timestamp);
-    const amount = Number(order.amount);
+    const amount = Number(order.salesAmount ?? order.amount);
     if (!Number.isFinite(time) || !Number.isFinite(amount) || time < start || time >= end || time > now) continue;
     const index = Math.floor((time - start) / bucketMs);
-    buckets[index].sales += amount;
+    buckets[index].sales = Math.round((buckets[index].sales + amount)*100)/100;
   }
   return buckets;
 }

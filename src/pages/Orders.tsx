@@ -39,11 +39,11 @@ function PurchaseOrders({ user }: { user: UserProfile }) {
             {orders.data?.orders.map((order) => <tr key={order.id}>
               <td><strong className="order-number">{order.orderNo}</strong><small>{order.source}</small></td>
               <td><div className="person-cell"><span>{initials(order.customer)}</span><div><strong>{order.customer}</strong><small>{order.cid}</small></div></div></td>
-              <td>{user.role === 'merchant' ? maskedPhone(order.phone) : order.phone}</td><td>{order.email}</td><td className="amount-column"><span className="tag success amount-tag">{formatCurrency(order.amount)}</span></td>
+              <td>{user.role === 'merchant' ? maskedPhone(order.phone) : order.phone}</td><td>{order.email}</td><td className="amount-column"><span className="tag success amount-tag">{formatCurrency(order.salesAmount ?? order.amount)}</span><small>{uiText('Bill total')}: {formatCurrency(order.amount)}</small>{order.customerPayable!=null && <small>{uiText('Customer payable')}: {formatCurrency(order.customerPayable)}</small>}</td>
               <td>{order.earningPointsPer100 == null ? uiText('Not recorded') : <span className="tag info">{uiText('{{points}} points per ₹100', { points: formatPoints(order.earningPointsPer100) })}</span>}</td>
               <td><strong className="points-text">{formatPoints(order.rewardPoints)}</strong></td>
               <td>{order.discountType === 'flat' ? uiText('Flat discount') : order.discountPercentage == null ? uiText('Not recorded') : `${order.discountPercentage}%`}</td>
-              <td>{order.discountAmount == null ? uiText('Not recorded') : formatCurrency(order.discountAmount)}</td>
+              <td>{order.discountAmount == null && order.merchantDiscount==null ? uiText('Not recorded') : formatCurrency(order.merchantDiscount??order.discountAmount)}{order.campaignDiscount!=null && <small>{uiText('AE discount')}: {formatCurrency(order.campaignDiscount)}</small>}{Number(order.couponDiscount)>0 && <small>{uiText('Coupon')}: {formatCurrency(order.couponDiscount)}</small>}</td>
               <td>{formatDate(order.timestamp)}</td><td>{formatTime(order.timestamp)}</td>{user.role === 'admin' && <td><span className={`tag ${['delivered', 'read'].includes(order.whatsappStatus) ? 'success' : order.whatsappStatus === 'failed' ? 'danger' : 'info'}`}>{order.whatsappStatus.replace('_', ' ')}</span></td>}<td>{order.emailSent ? <span className="tag success">{t('orders.sent')}</span> : null}</td>
             </tr>)}
           </tbody></table></div>

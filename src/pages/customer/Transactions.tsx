@@ -1,5 +1,5 @@
 import { uiText } from '../../uiText';
-import { formatDateTime } from '../../utils';
+import { formatDateTime, formatCurrency } from '../../utils';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, ChevronRight, Star, Gift, Wallet, IndianRupee } from 'lucide-react';
 import { UserProfile } from '../../types';
@@ -129,7 +129,14 @@ export function CustomerTransactions({ user }: { user: UserProfile }) {
                       </p>
                       <p className="text-[11px] text-gray-300 mt-1 font-medium">{t.bonus_kind === 'welcome' ? uiText('System bonus') : t.type === 'bonus' ? uiText("Loyalty bonus") : t.type === 'earn' ? uiText("Purchase") : uiText("Redemption")}</p>
                     </div>
-                    {t.bonus_kind !== 'welcome' && <div className="glass-money">{t.amount == null ? '—' : `₹${Number(t.amount).toLocaleString('en-IN')}`}<small>{t.type === 'earn' ? uiText("Purchase") : uiText("Transaction")}</small></div>}
+                    {t.bonus_kind !== 'welcome' && <div className="glass-money">{t.amount == null ? '—' : formatCurrency(t.amount)}<small>{t.type === 'earn' && t.accountingDetailsRecorded ? uiText('Amount to pay') : t.type === 'earn' ? uiText("Purchase") : uiText("Transaction")}</small>
+                      {t.type === 'earn' && t.accountingDetailsRecorded && <div style={{fontSize:11,fontWeight:400,lineHeight:1.6,marginTop:6}}>
+                        <div>{uiText('Bill total')}: {formatCurrency(t.billTotal)}</div>
+                        <div>{uiText('Merchant discount')}: −{formatCurrency(t.merchantDiscount)}</div>
+                        <div>{uiText('AE discount')}: −{formatCurrency(t.aeDiscount)}</div>
+                        {Number(t.couponDiscount)>0 && <div>{uiText('Coupon')}: −{formatCurrency(t.couponDiscount)}</div>}
+                      </div>}
+                    </div>}
                   </div>
                 ))
               )}

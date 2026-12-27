@@ -2543,7 +2543,7 @@ app.get('/api/admin/merchants/:id/activity', requireAuth, requireRole('admin'), 
   const paging = paginationFromRequest(req, 25, 100); const type = String(req.query.type || 'orders');
   const configs = {
     customers: ['customer_merchants', 'customer_id,reward_points,qr_scans,joined_at,customers(id,customer_code,name,phone,email,created_at)', 'joined_at'],
-    orders: ['orders', 'id,order_no,customer_id,amount,reward_points,reward_percentage,is_returning,source,location,email_sent,created_at,customers(id,customer_code,name,phone,email)', 'created_at'],
+    orders: ['orders', 'id,merchant_id,order_no,customer_id,amount,reward_points,reward_percentage,is_returning,source,location,email_sent,created_at,customers(id,customer_code,name,phone,email)', 'created_at'],
     redemptions: ['point_redemptions', 'id,customer_id,transaction_amount,points_redeemed,discount_percentage,discount_amount,created_at,customers(id,customer_code,name,phone,email)', 'created_at'],
     payments: ['payment_transactions', 'id,customer_id,amount,status,created_at,customers(id,customer_code,name,phone,email)', 'created_at'],
     offers: ['offers', 'id,title,description,audience,status,expires_at,created_at', 'created_at'],
@@ -2562,7 +2562,12 @@ app.get('/api/admin/merchants/:id/activity', requireAuth, requireRole('admin'), 
   }
   const { data, error, count } = await query.range(paging.from, paging.to);
   if (error) return res.status(500).json({ error: error.message });
-  res.json({ records: data || [], pagination: paginationMeta(paging, count) });
+  let records=data||[];
+  if(type==='orders'){
+    try{records=await require('./backend/report-order-accounting.cjs').accountingOrders(supabaseAdmin,records,checkoutBillDatabase);}
+    catch{return res.status(503).json({error:'Saved sales details are unavailable. Please retry.'});}
+  }
+  res.json({ records, pagination: paginationMeta(paging, count) });
 });
 
 app.get('/api/admin/merchants/:id/records', requireAuth, requireRole('admin'), async (req, res) => {
@@ -2949,20 +2954,22 @@ app.get('/api/customer/dashboard', requireCustomerAuth, async (req, res) => {
       .select('id', { count: 'exact', head: true })
       .eq('customer_id', req.customer.id);
     if (purchaseCount.error) throw purchaseCount.error;
-    const { data: orders } = await supabaseAdmin
+    const { data: orders, error: ordersError } = await supabaseAdmin
       .from('orders')
-      .select('id, created_at, amount, points_earned:reward_points, merchants(name)')
+      .select('id, merchant_id, created_at, amount, points_earned:reward_points, merchants(name)')
       .eq('customer_id', req.customer.id)
       .order('created_at', { ascending: false })
       .limit(5);
 
-    const { data: redemptions } = await supabaseAdmin
+    const { data: redemptions, error: redemptionsError } = await supabaseAdmin
       .from('point_redemptions')
       .select('id, created_at, transaction_amount, points_redeemed, merchants(name)')
       .eq('customer_id', req.customer.id)
       .order('created_at', { ascending: false })
       .limit(5);
 
+    if(ordersError||redemptionsError)throw ordersError||redemptionsError;
+    const purchaseActivity=await require('./backend/customer-purchase-activity.cjs').customerPurchaseActivity(supabaseAdmin,orders||[],checkoutBillDatabase);
     const bonusResult = await supabaseAdmin.from('loyalty_bonuses').select('id,created_at,points,merchants(name)').eq('customer_id', req.customer.id).order('created_at', { ascending: false }).limit(5);
     if (bonusResult.error && !['PGRST205', '42P01'].includes(bonusResult.error.code)) throw bonusResult.error;
     const welcomeBonusResult = await supabaseAdmin.from('customer_onboarding_bonuses').select('customer_id,points,created_at').eq('customer_id', req.customer.id).limit(1);
@@ -2973,7 +2980,7 @@ app.get('/api/customer/dashboard', requireCustomerAuth, async (req, res) => {
       ...(adminGrantResult.data || []).map(g => ({ id: `admin-grant-${g.id}`, created_at: g.created_at, type: 'bonus', merchant_name: 'AE', amount: 0, points: g.points, reason: g.reason })),
       ...(welcomeBonusResult.data || []).map(customerWelcomeBonusActivity),
       ...(bonusResult.data || []).map(b => ({ id: b.id, created_at: b.created_at, type: 'bonus', merchant_name: b.merchants?.name, amount: 0, points: b.points })),
-      ...(orders || []).map(o => ({ id: o.id, created_at: o.created_at, type: 'earn', merchant_name: o.merchants?.name, amount: o.amount, points: o.points_earned })),
+      ...purchaseActivity,
       ...(redemptions || []).map(r => ({ id: r.id, created_at: r.created_at, type: 'redeem', merchant_name: r.merchants?.name, amount: r.transaction_amount, points: r.points_redeemed }))
     ].sort((a, b) => new Date(b.created_at) - new Date(a.created_at)).slice(0, 5);
 
@@ -2991,18 +2998,20 @@ app.get('/api/customer/dashboard', requireCustomerAuth, async (req, res) => {
 app.get('/api/customer/transactions', requireCustomerAuth, async (req, res) => {
   const paging = paginationFromRequest(req, 20, 100);
   try {
-    const { data: orders } = await supabaseAdmin
+    const { data: orders, error: ordersError } = await supabaseAdmin
       .from('orders')
-      .select('id, created_at, amount, points_earned:reward_points, merchants(name)')
+      .select('id, merchant_id, created_at, amount, points_earned:reward_points, merchants(name)')
       .eq('customer_id', req.customer.id)
       .order('created_at', { ascending: false });
 
-    const { data: redemptions } = await supabaseAdmin
+    const { data: redemptions, error: redemptionsError } = await supabaseAdmin
       .from('point_redemptions')
       .select('id, created_at, transaction_amount, points_redeemed, merchants(name)')
       .eq('customer_id', req.customer.id)
       .order('created_at', { ascending: false });
 
+    if(ordersError||redemptionsError)throw ordersError||redemptionsError;
+    const purchaseActivity=await require('./backend/customer-purchase-activity.cjs').customerPurchaseActivity(supabaseAdmin,orders||[],checkoutBillDatabase);
     const bonusResult = await supabaseAdmin.from('loyalty_bonuses').select('id,created_at,points,merchants(name)').eq('customer_id', req.customer.id).order('created_at', { ascending: false });
     if (bonusResult.error && !['PGRST205', '42P01'].includes(bonusResult.error.code)) throw bonusResult.error;
     const welcomeBonusResult = await supabaseAdmin.from('customer_onboarding_bonuses').select('customer_id,points,created_at').eq('customer_id', req.customer.id).limit(1);
@@ -3013,7 +3022,7 @@ app.get('/api/customer/transactions', requireCustomerAuth, async (req, res) => {
       ...(adminGrantResult.data || []).map(g => ({ id: `admin-grant-${g.id}`, created_at: g.created_at, type: 'bonus', merchant_name: 'AE', amount: 0, points: g.points, reason: g.reason })),
       ...(welcomeBonusResult.data || []).map(customerWelcomeBonusActivity),
       ...(bonusResult.data || []).map(b => ({ id: b.id, created_at: b.created_at, type: 'bonus', merchant_name: b.merchants?.name, amount: 0, points: b.points })),
-      ...(orders || []).map(o => ({ id: o.id, created_at: o.created_at, type: 'earn', merchant_name: o.merchants?.name, amount: o.amount ?? null, points: o.points_earned })),
+      ...purchaseActivity,
       ...(redemptions || []).map(r => ({ id: r.id, created_at: r.created_at, type: 'redeem', merchant_name: r.merchants?.name, amount: r.transaction_amount ?? null, points: r.points_redeemed }))
     ].sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
 
@@ -6554,7 +6563,7 @@ app.get('/api/orders', requireAuth, (req, res, next) => {
     orders: data.map((row) => ({
       earningPointsPer100: null, discountType: null, discountPercentage: null, discountAmount: null,
       ...rewardDetails.get(row.id),
-      ...(checkoutDiscounts.has(row.id)?{earningPointsPer100:rewardDetails.get(row.id)?.earningPointsPer100??checkoutDiscounts.get(row.id).earningPointsPer100,totalDiscountAmount:checkoutDiscounts.get(row.id).discount,campaignDiscount:checkoutDiscounts.get(row.id).campaignDiscount,aeContribution:checkoutDiscounts.get(row.id).aeContribution,merchantSalesAmount:checkoutDiscounts.get(row.id).merchantSalesAmount,customerPayable:checkoutDiscounts.get(row.id).payable,customerPaidAmount:checkoutDiscounts.get(row.id).customerPaidAmount,paymentStatus:checkoutDiscounts.get(row.id).paymentStatus,couponDiscount:checkoutDiscounts.get(row.id).couponDiscount}:{}),
+      ...(checkoutDiscounts.has(row.id)?{earningPointsPer100:rewardDetails.get(row.id)?.earningPointsPer100??checkoutDiscounts.get(row.id).earningPointsPer100,totalDiscountAmount:checkoutDiscounts.get(row.id).discount,merchantDiscount:checkoutDiscounts.get(row.id).merchantDiscount,campaignDiscount:checkoutDiscounts.get(row.id).campaignDiscount,aeContribution:checkoutDiscounts.get(row.id).aeContribution,merchantSalesAmount:checkoutDiscounts.get(row.id).merchantSalesAmount,customerPayable:checkoutDiscounts.get(row.id).payable,customerPaidAmount:checkoutDiscounts.get(row.id).customerPaidAmount,paymentStatus:checkoutDiscounts.get(row.id).paymentStatus,couponDiscount:checkoutDiscounts.get(row.id).couponDiscount}:{}),
       id: row.id, orderNo: row.order_no, cid: row.customers?.customer_code,
       customer: row.customers?.name, phone: row.customers?.phone,
       email: row.customers?.email || '', amount: Number(row.amount),
