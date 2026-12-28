@@ -90,14 +90,7 @@ async function sendPushNotification(token, title, body, data = {}, imageUrl = nu
           ...(data.type === 'shop_checkout' && data.requestId ? { tag: `shop-checkout-${data.requestId}` } : {})
         }
       },
-      ...(imageUrl ? {
-        apns: {
-          payload: {
-            aps: { 'mutable-content': 1 },
-          },
-          fcm_options: { image: imageUrl },
-        },
-      } : {}),
+      apns: require('./backend/ios-push-options.cjs').apnsOptions(data, imageUrl),
     });
     return true;
   } catch (error) {
