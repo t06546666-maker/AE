@@ -16,7 +16,7 @@ async function save(body){const r={code:200,set(){},status(n){this.code=n;return
 (async()=>{
  for(const v of [-1,'',null,true,undefined,NaN,Infinity,1.234,100001])assert.throws(()=>money(v));
  assert.equal(money('20'),20);assert.deepEqual(applyDiscount(1000,100,20),{regularDiscount:100,campaignDiscount:20,payableBeforeCoupon:880});assert.equal(applyDiscount(15,10,20).payableBeforeCoupon,0);assert.throws(()=>applyDiscount(15,20,10));
- assert.deepEqual(await current(database,SHOP),{enabled:false,amount:0,revision:0});assert.equal((await save({...config,revision:0})).code,200);
+ assert.deepEqual(await current(database,SHOP),{enabled:false,amount:0,minimumPurchase:0,revision:0});assert.equal((await save({...config,revision:0})).code,200);
  assert.equal(routes['put/api/admin/campaign-discounts'][0],auth);assert.equal(routes['put/api/admin/campaign-discounts'][1],admin);
  assert.equal((await save({...config,revision:0})).code,409);assert.equal((await save({...config,shops:[config.shops[0],config.shops[0]]})).code,400);assert.equal((await save({...config,shops:[{...config.shops[0],amount:''}]})).code,400);
  const args={database,merchantId:SHOP,operationKey:'stable',bill:1000,regularDiscount:100,context:{customer:'customer'},expectedRevision:1};

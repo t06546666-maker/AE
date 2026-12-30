@@ -1,0 +1,30 @@
+const assert=require('node:assert/strict');
+const {applyDiscount,prepare,register}=require('../backend/campaign-discounts.cjs');
+const {quote,policy}=require('../backend/counter-staff.cjs');
+for(const [bill,expected] of [[49.99,0],[50,20],[50.01,20]])assert.equal(applyDiscount(bill,0,20,50).campaignDiscount,expected);
+assert.deepEqual(applyDiscount(50,10,20,50),{regularDiscount:10,campaignDiscount:20,payableBeforeCoupon:20},'threshold uses gross bill, not remaining payment');
+assert.equal(applyDiscount(50,45,20,50).campaignDiscount,5,'discount remains capped');
+assert.equal(applyDiscount(49,10,20,50).payableBeforeCoupon,39,'merchant discount unaffected');
+for(const minimum of [-1,null,'',true,1.234])assert.throws(()=>applyDiscount(50,0,20,minimum));
+const p=policy({discountType:'percentage',discountValue:10,minimumBillAmount:10});
+const calc=(bill)=>({amount:bill/10}),points=()=>5,campaign={enabled:true,amount:20,minimumPurchase:50,revision:1};
+assert.equal(quote(49,'combined',p,calc,points,campaign).campaignDiscount,0);
+assert.equal(quote(50,'combined',p,calc,points,campaign).campaignDiscount,20);
+assert.equal(quote(49,'earn',p,calc,points,campaign).campaignDiscount,0);
+const data=new Map([['ae_campaign_discount_settings/campaign',{enabled:true,minimumPurchase:50,revision:1,shops:[{merchantId:'11111111-1111-4111-8111-111111111111',enabled:true,amount:20}]}]]);
+const ref=key=>({key}),snap=r=>({exists:data.has(r.key),data:()=>structuredClone(data.get(r.key))});
+const db={collection:n=>({doc:id=>ref(n+'/'+(id||'audit'))}),runTransaction:fn=>fn({get:async r=>snap(r),set:(r,v)=>data.set(r.key,structuredClone(v))})};
+const database=async()=>db,routes={},app={get(){},put:(url,...h)=>routes[url]=h.at(-1)};
+register(app,{database,supabase:{from:()=>({select(){return this},in:async()=>({data:[{id:'11111111-1111-4111-8111-111111111111',name:'Test'}]})})}});
+async function save(body){const r={set(){},status(n){this.code=n;return this},json(v){this.body=v}};await routes['/api/admin/campaign-discounts']({body,auth:{profile:{id:'test-admin'}}},r);return r;}
+(async()=>{
+ const args={database,merchantId:'11111111-1111-4111-8111-111111111111',operationKey:'below',bill:49,regularDiscount:0,context:{},expectedRevision:1};
+ const before=await prepare(args);assert.equal(before.campaignDiscount,0);
+ const old=data.get('ae_campaign_discount_settings/campaign');const saved=await save({...old});assert.equal(saved.body.success,true);assert.equal(data.get('ae_campaign_discount_settings/campaign').minimumPurchase,50,'older Admin saves preserve the minimum');
+ assert.equal((await save({...old,revision:2,minimumPurchase:-1})).code,400);
+ assert.equal((await save({...old,revision:2,minimumPurchase:100})).body.success,true);
+ assert.deepEqual(await prepare(args),before,'existing checkout stays frozen after threshold changes');
+ await assert.rejects(()=>prepare({...args,operationKey:'stale'}),e=>e.status===409);
+ assert.equal((await prepare({...args,operationKey:'exact',bill:100,expectedRevision:3})).campaignDiscount,20);
+ console.log('PASS: ₹50 boundary, gross bill basis, merchant discounts, caps, earn/redeem previews, immutable quotes, stale revisions and backwards-compatible Admin saves');
+})().catch(e=>{console.error(e);process.exitCode=1});

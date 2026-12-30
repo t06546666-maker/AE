@@ -5,16 +5,18 @@ function money(value, max = 100000) {
   if (!['string','number'].includes(typeof value) || String(value).trim() === '' || value === null || typeof value === 'boolean' || !Number.isFinite(n) || n < 0 || n > max || Math.abs(n * 100 - Math.round(n * 100)) > 0.00001) throw Object.assign(Error('Enter a valid fixed rupee amount with up to two decimal places.'), { status: 400 });
   return Math.round(n * 100) / 100;
 }
-function applyDiscount(bill, shopDiscount, configured) {
+function applyDiscount(bill, shopDiscount, configured, minimumPurchase = 0) {
   const total = money(bill, 10000000), regularDiscount = money(shopDiscount, 10000000);
   if (regularDiscount > total) throw Object.assign(Error('Shop discount exceeds the bill.'), { status: 400 });
-  const campaignDiscount = Math.min(money(configured), Math.round((total - regularDiscount) * 100) / 100);
+  const minimum = money(minimumPurchase, 10000000);
+  const configuredAmount = money(configured);
+  const campaignDiscount = total < minimum ? 0 : Math.min(configuredAmount, Math.round((total - regularDiscount) * 100) / 100);
   return { campaignDiscount, regularDiscount, payableBeforeCoupon: Math.round((total - regularDiscount - campaignDiscount) * 100) / 100 };
 }
 async function current(database, merchantId) {
   const db = await database(), snap = await db.collection(SETTINGS).doc('campaign').get();
   const settings = snap.data() || {}, shop = (settings.shops || []).find(row => row.merchantId === merchantId);
-  return { enabled: settings.enabled === true && shop?.enabled === true, amount: shop?.amount ?? 0, revision: settings.revision || 0 };
+  return { enabled: settings.enabled === true && shop?.enabled === true, amount: shop?.amount ?? 0, minimumPurchase: settings.minimumPurchase ?? 0, revision: settings.revision || 0 };
 }
 async function prepare({ database, merchantId, operationKey, bill, regularDiscount, context, expectedRevision }) {
   if (!operationKey) throw Object.assign(Error('Refresh the checkout and retry.'), { status: 400 });
@@ -29,7 +31,7 @@ async function prepare({ database, merchantId, operationKey, bill, regularDiscou
     }
     const settings = config.data() || {}, row = (settings.shops || []).find(shop => shop.merchantId === merchantId);
     if (expectedRevision !== undefined && Number(expectedRevision) !== Number(settings.revision || 0)) throw Object.assign(Error('Campaign discount changed. Review the checkout again.'), { status: 409 });
-    const quote = { ...applyDiscount(bill, regularDiscount, settings.enabled === true && row?.enabled === true ? row.amount : 0), revision: settings.revision || 0 };
+    const quote = { ...applyDiscount(bill, regularDiscount, settings.enabled === true && row?.enabled === true ? row.amount : 0, settings.minimumPurchase ?? 0), revision: settings.revision || 0 };
     tx.set(ref, { merchantId, signature, quote, createdAt: new Date().toISOString() });
     return quote;
   });
@@ -58,7 +60,8 @@ function register(app, { auth, adminRole, merchantRole, database, supabase }) {
     await db.runTransaction(async tx => {
       const old = (await tx.get(ref)).data() || {};
       if (Number(req.body.revision) !== Number(old.revision || 0)) throw Object.assign(Error('Settings changed. Refresh before saving.'), { status: 409 });
-      const next = { enabled: req.body.enabled, shops: rows.map(row => ({ ...row, name: merchants.data.find(m => m.id === row.merchantId).name })), revision: Number(old.revision || 0) + 1, updatedAt: new Date().toISOString(), updatedBy: req.auth.profile.id };
+      const minimumPurchase = money(req.body.minimumPurchase === undefined ? old.minimumPurchase ?? 0 : req.body.minimumPurchase, 10000000);
+      const next = { enabled: req.body.enabled, minimumPurchase, shops: rows.map(row => ({ ...row, name: merchants.data.find(m => m.id === row.merchantId).name })), revision: Number(old.revision || 0) + 1, updatedAt: new Date().toISOString(), updatedBy: req.auth.profile.id };
       tx.set(ref, next);
       tx.set(db.collection('ae_campaign_discount_audit').doc(), { ...next, previousRevision: old.revision || 0 });
     });
