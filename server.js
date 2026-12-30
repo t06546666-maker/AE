@@ -4203,6 +4203,9 @@ app.patch('/api/field/merchants/:id/settings', requireAuth, requireRole('field_m
 
 app.get('/api/merchants/:id', requireAuth, async (req, res, next) => {
   if (req.params.id === 'summary' || req.params.id === 'reset-password') return next(); // Skip specific routes
+  if (req.auth.profile.role === 'merchant' && req.auth.profile.merchant_id !== req.params.id) {
+    return res.status(403).json({ success: false, error: 'You can access only your own merchant profile.' });
+  }
   const { data, error } = await supabaseAdmin
     .from('active_merchants')
     .select('*')
