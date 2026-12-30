@@ -340,10 +340,8 @@ function redemptionDiscount(amount, type, value) {
   const normalizedType = type === 'flat' ? 'flat' : 'percentage';
   const numericValue = Number(value);
   if (!Number.isFinite(numericValue) || numericValue < 0) return null;
-  if (normalizedType === 'flat') {
-    const allowed = !Number.isFinite(amount) || amount < 100 ? [] : amount < 200 ? [2, 5] : amount < 500 ? [2, 5, 10] : [2, 5, 10, 50];
-    if (!allowed.includes(numericValue)) return null;
-  }
+  // Checkout validates the merchant's saved rule and minimum bill before this
+  // calculation. Do not impose the retired bill-size/flat-amount tiers here.
   const rawAmount = normalizedType === 'flat' ? numericValue : amount * numericValue / 100;
   const discountAmount = Math.min(amount, Math.max(0, rawAmount));
   return {
