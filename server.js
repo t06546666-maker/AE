@@ -411,11 +411,11 @@ async function requireAuth(req, res, next) {
 
   req.auth = { user, profile, token };
   const isDigitalMarketingPath = /^\/api\/digital-marketing(\/|$)/.test(req.path);
-  if (['staff', 'account_head'].includes(profile.role) && !isDigitalMarketingPath && !/^\/api\/(expenses|accounts|auth|notifications|push|legal)(\/|$)/.test(req.path) && req.path !== '/api/profile/preferences') {
+  if (['staff', 'account_head'].includes(profile.role) && !isDigitalMarketingPath && !/^\/api\/(expenses|accounts|auth|notifications|push|legal)(\/|$)/.test(req.path) && !['/api/profile/preferences', '/api/profile/deletion-request'].includes(req.path)) {
     return res.status(403).json({ error: 'Use your assigned staff portal.' });
   }
   const passwordRoute = req.path === '/api/auth/change-password'
-    || req.path === '/api/auth/me';
+    || req.path === '/api/auth/me' || req.path === '/api/profile/deletion-request';
   if (['merchant', 'staff', 'account_head', 'field_manager'].includes(profile.role) && profile.must_change_password && !passwordRoute) {
     return res.status(403).json({
       success: false,
@@ -2082,6 +2082,42 @@ app.get('/api/customer/legal', requireCustomerAuth, legalStatus);
 app.post('/api/customer/legal', requireCustomerAuth, acceptLegal);
 app.get('/api/profile/legal', requireAuth, legalStatus);
 app.post('/api/profile/legal', requireAuth, acceptLegal);
+
+const deletionRequestsModule = require('./backend/account-deletion-requests.cjs');
+const accountDeletionRequests = deletionRequestsModule.createAccountDeletionRequests({
+  database: checkoutBillDatabase,
+  verifyPassword: async (actor, password) => {
+    if (actor.role === 'customer') {
+      const found = await supabaseAdmin.from('customers').select('password_hash').eq('id', actor.id).maybeSingle();
+      if (found.error) throw found.error;
+      return Boolean(found.data && verifyPassword(password, found.data.password_hash));
+    }
+    const client = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+    const result = await client.auth.signInWithPassword({ email: actor.email, password });
+    return !result.error && result.data.user?.id === actor.id;
+  },
+  identityRemoved: async row => {
+    if (row.actorRole === 'customer') {
+      const result = await supabaseAdmin.from('customers').select('id').eq('id', row.actorId).maybeSingle();
+      if (result.error) throw result.error;
+      return !result.data;
+    }
+    const result = await supabaseAdmin.auth.admin.getUserById(row.actorId);
+    if (result.error && result.error.status !== 404 && result.error.code !== 'user_not_found') throw result.error;
+    return !result.data?.user;
+  },
+  notifyAdmin: async row => {
+    const admins = await supabaseAdmin.from('profiles').select('id').eq('role', 'admin');
+    if (admins.error) throw admins.error;
+    await Promise.all((admins.data || []).map(profile => profileNotificationInbox.save(profile.id, 'Account deletion requested', `${row.reference}: ${row.actorRole} account deletion is due by ${new Date(row.dueAt).toLocaleDateString('en-IN')}.`, { url: '/admin/privacy-requests', type: 'account_deletion_request', requestId: row.id })));
+  },
+  sendConfirmation: async row => {
+    if (!resend || !process.env.RESEND_FROM_EMAIL) throw Error('Email is not configured');
+    const result = await resend.emails.send({ from: `AE <${process.env.RESEND_FROM_EMAIL}>`, to: [row.email], subject: 'AE account deletion completed', text: `Your account-deletion request ${row.reference} has been completed.\n\n${row.retainedInfo}\n\nYou can also check the saved deletion receipt without signing in.\n\nAE\ninfo@affiliateinnovations.co.in` }, { idempotencyKey: 'ae-deletion-completed-' + row.id });
+    if (result.error) throw Error(result.error.message);
+  },
+});
+deletionRequestsModule.registerAccountDeletionRequests(app, accountDeletionRequests, { customerAuth: requireCustomerAuth, profileAuth: requireAuth, adminRole: requireRole('admin') });
 
 app.get('/api/field/merchants', requireAuth, fieldManagerRole, async (_req, res) => {
   let selectQuery = 'id,merchant_code,name,email,phone,address,latitude,longitude,category_id,created_at,image_url,images,route_name,merchant_categories(name)';

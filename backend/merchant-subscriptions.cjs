@@ -23,6 +23,7 @@ function featureForPath(path) {
   return 'crm';
 }
 function exemptPath(path) {
+  if (path === '/api/profile/deletion-request') return true;
   return /^\/api\/(auth|legal|merchant\/subscription)(\/|$)/.test(path) || path === '/api/subscription-catalog' || path === '/api/merchant/puc/subscription' || /^\/api\/(support|profile\/preferences)(\/|$)/.test(path);
 }
 function createMerchantSubscriptions({ db, database, razorpay, publicKey, webhookSecret, now = () => Date.now() }) {

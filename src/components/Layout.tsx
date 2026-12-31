@@ -24,6 +24,7 @@ import { useAppTheme } from '../useAppTheme';
 import '../merchant-shell-fixes.css';
 
 const adminNav = [
+  ['/admin/privacy-requests', 'Privacy Requests', UserCog],
   ['/admin/app-updates', 'App Updates', Settings2],
   ['/dashboard', 'nav.dashboard', LayoutDashboard],
   ['/merchants', 'nav.merchants', Building2],

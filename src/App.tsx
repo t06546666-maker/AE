@@ -1,4 +1,5 @@
 import {AdminAppUpdates} from './pages/AdminAppUpdates';
+import {AdminPrivacyRequests} from './pages/AdminPrivacyRequests';
 import { useToast } from './toast';
 import { MerchantSubscriptionGate } from './components/MerchantSubscription';
 import { SubscriptionCatalog } from './components/SubscriptionCatalog';
@@ -417,7 +418,7 @@ export function App() {
 
   if (counterToken() && !getAccessToken() && ['/', '/customer/login', '/customer/home'].includes(location.pathname)) return <Navigate to="/counter" replace/>;
   if (location.pathname === '/counter' || location.pathname === '/counter/login') return <Suspense fallback={<StartupFallback/>}><CounterStaff/></Suspense>;
-  if (location.pathname === '/delete-account') return <Suspense fallback={<StartupFallback />}><AccountDeletion /></Suspense>;
+  if (location.pathname === '/delete-account') return <Suspense fallback={<StartupFallback />}><AccountDeletion user={user} restoring={restoring}/></Suspense>;
   if (import.meta.env.DEV && location.pathname === '/consent-preview') {
     const role = new URLSearchParams(location.search).get('role') === 'merchant' ? 'merchant' : 'customer';
     if (new URLSearchParams(location.search).get('version') === 'old') return <OldLegalGate preview user={{ id: 'old-local-preview', email: '', full_name: 'Preview', role, merchant_id: null }} onLogout={() => navigate('/customer/login')}>{null}</OldLegalGate>;
@@ -550,6 +551,7 @@ export function App() {
           <Route path="/field-managers/:id" element={<RoleRoute user={user} role="admin"><ReadOnlyProfiles kind="manager" /></RoleRoute>} />
           <Route path="/locations" element={<RoleRoute user={user} role="admin"><Locations /></RoleRoute>} />
           <Route path="/locations/:id" element={<RoleRoute user={user} role="admin"><LocationProfile /></RoleRoute>} />
+          <Route path="/admin/privacy-requests" element={<RoleRoute user={user} role="admin"><AdminPrivacyRequests /></RoleRoute>} />
           <Route path="/administrators" element={<RoleRoute user={user} role="admin"><Administrators /></RoleRoute>} />
           <Route path="/field-managers" element={<RoleRoute user={user} role="admin"><FieldManagers /></RoleRoute>} />
           <Route path="/admin/shop-visit-tracking" element={<RoleRoute user={user} role="admin"><Navigate to="/field-managers" replace /></RoleRoute>} />
