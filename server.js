@@ -6180,6 +6180,14 @@ async function onboardShopCustomer(req, res) {
   let createdCustomer = false;
   if (error) return res.status(400).json({ success: false, error: error.message });
   if (customer && req.newCustomerOnly === true) return res.status(409).json({ success: false, code: 'CUSTOMER_ALREADY_REGISTERED', error: 'This mobile number is already registered. Please try another number.' });
+  const purchaseKey=cleanText(req.get('Idempotency-Key'),120)||crypto.randomUUID();
+  const purchaseLocation=cleanText(req.body.location,160)||'In-store';
+  let entryDiscount;
+  try {
+    entryDiscount=await require('./backend/customer-entry-discounts.cjs').prepare({database:checkoutBillDatabase,merchantId,operationKey:purchaseKey,amount,phone,rate:selectedPoints,location:purchaseLocation});
+  } catch(error) {
+    return res.status(error.status||503).json({success:false,error:error.status?error.message:'Could not calculate the AE discount. Retry before collecting payment.'});
+  }
   if (!customer) {
     const { data: merchantData } = await supabaseAdmin.from('active_merchants').select('network_id').eq('id', merchantId).single();
     const networkId = merchantData?.network_id;
@@ -6222,8 +6230,8 @@ async function onboardShopCustomer(req, res) {
     p_amount: amount,
     p_points_per_100: pointsToIssue,
     p_source: 'registration',
-    p_location: cleanText(req.body.location, 160) || 'In-store',
-  }, req.get('Idempotency-Key'));
+    p_location: purchaseLocation,
+  }, purchaseKey, null, entryDiscount.campaignDiscount>0);
   if (purchaseError || !purchases?.[0]) {
     if (createdCustomer) await supabaseAdmin.from('customers').delete().eq('id', customer.id);
     return res.status(400).json({
@@ -6232,17 +6240,24 @@ async function onboardShopCustomer(req, res) {
     });
   }
   const purchase = purchases[0];
+  let entryReceipt;
+  try {
+    entryReceipt=await require('./backend/customer-entry-discounts.cjs').record({database:checkoutBillDatabase,merchantId,purchase,amount,quote:entryDiscount,rate:pointsToIssue});
+  } catch(error) {
+    console.error('Customer entry discount receipt pending:',error.message);
+    return res.status(503).json({success:false,code:'PURCHASE_RECORDED_RECEIPT_PENDING',orderId:purchase.order_id||purchase.id,requestKey:purchaseKey,error:'Purchase recorded; discount details need review. Do not add this purchase again. Retry only with the same reference.'});
+  }
   // Attach temporary password to purchase so it is included in the welcome QR template
   if (customer.temporaryPassword) {
     purchase.temporary_password = customer.temporaryPassword;
     purchase.send_temporary_password = createdCustomer && req.auth.profile.role === 'merchant';
   }
   const notificationKind = createdCustomer ? 'registration' : 'reward';
-  const whatsapp = await queueWhatsApp(purchase, notificationKind);
+  const whatsapp = entryReceipt.replay?{skipped:true,reason:'replay'}:await queueWhatsApp(purchase, notificationKind);
   const emailResult = purchase.customer_email && resend && process.env.RESEND_FROM_EMAIL
     ? { queued: true, sent: false }
     : { queued: false, sent: false, error: 'Email not configured or not provided' };
-  scheduleBackground(() => runPurchaseNotifications(
+  if(!entryReceipt.replay)scheduleBackground(() => runPurchaseNotifications(
     purchase,
     notificationKind,
     whatsapp,
@@ -6265,6 +6280,9 @@ async function onboardShopCustomer(req, res) {
       welcomeBonusPendingAppLogin: createdCustomer,
     },
     order: purchase,
+    campaignDiscount:entryReceipt.bill.campaignDiscount,
+    discountAmount:entryReceipt.bill.discount,
+    customerPayable:entryReceipt.bill.payable,
     notifications: { whatsapp, email: emailResult },
   });
 }
