@@ -16,7 +16,7 @@ function applyDiscount(bill, shopDiscount, configured, minimumPurchase = 0) {
 async function current(database, merchantId) {
   const db = await database(), snap = await db.collection(SETTINGS).doc('campaign').get();
   const settings = snap.data() || {}, shop = (settings.shops || []).find(row => row.merchantId === merchantId);
-  return { enabled: settings.enabled === true && shop?.enabled === true, amount: shop?.amount ?? 0, minimumPurchase: settings.minimumPurchase ?? 0, revision: settings.revision || 0 };
+  return { enabled: settings.enabled === true && shop?.enabled === true, amount: shop?.amount ?? 0, minimumPurchase: shop?.minimumPurchase ?? settings.minimumPurchase ?? 0, revision: settings.revision || 0 };
 }
 async function prepare({ database, merchantId, operationKey, bill, regularDiscount, context, expectedRevision }) {
   if (!operationKey) throw Object.assign(Error('Refresh the checkout and retry.'), { status: 400 });
@@ -31,7 +31,7 @@ async function prepare({ database, merchantId, operationKey, bill, regularDiscou
     }
     const settings = config.data() || {}, row = (settings.shops || []).find(shop => shop.merchantId === merchantId);
     if (expectedRevision !== undefined && Number(expectedRevision) !== Number(settings.revision || 0)) throw Object.assign(Error('Campaign discount changed. Review the checkout again.'), { status: 409 });
-    const quote = { ...applyDiscount(bill, regularDiscount, settings.enabled === true && row?.enabled === true ? row.amount : 0, settings.minimumPurchase ?? 0), revision: settings.revision || 0 };
+    const quote = { ...applyDiscount(bill, regularDiscount, settings.enabled === true && row?.enabled === true ? row.amount : 0, row?.minimumPurchase ?? settings.minimumPurchase ?? 0), revision: settings.revision || 0 };
     tx.set(ref, { merchantId, signature, quote, createdAt: new Date().toISOString() });
     return quote;
   });
@@ -52,7 +52,7 @@ function register(app, { auth, adminRole, merchantRole, database, supabase }) {
     const rows = req.body.shops.map(row => {
       if (!/^[a-f0-9-]{36}$/i.test(row.merchantId) || ids.has(row.merchantId) || typeof row.enabled !== 'boolean') fail('Choose each shop only once.');
       ids.add(row.merchantId);
-      return { merchantId: row.merchantId, enabled: row.enabled, amount: money(row.amount) };
+      return { merchantId: row.merchantId, enabled: row.enabled, amount: money(row.amount), ...(row.minimumPurchase === undefined ? {} : {minimumPurchase:row.minimumPurchase===null?null:money(row.minimumPurchase,10000000)}) };
     });
     const merchants = ids.size ? await supabase.from('active_merchants').select('id,name').in('id', [...ids]) : { data: [] };
     if (merchants.error || merchants.data.length !== ids.size) fail('A selected shop is unavailable.');
@@ -61,7 +61,13 @@ function register(app, { auth, adminRole, merchantRole, database, supabase }) {
       const old = (await tx.get(ref)).data() || {};
       if (Number(req.body.revision) !== Number(old.revision || 0)) throw Object.assign(Error('Settings changed. Refresh before saving.'), { status: 409 });
       const minimumPurchase = money(req.body.minimumPurchase === undefined ? old.minimumPurchase ?? 0 : req.body.minimumPurchase, 10000000);
-      const next = { enabled: req.body.enabled, minimumPurchase, shops: rows.map(row => ({ ...row, name: merchants.data.find(m => m.id === row.merchantId).name })), revision: Number(old.revision || 0) + 1, updatedAt: new Date().toISOString(), updatedBy: req.auth.profile.id };
+      // Older Admin clients omit per-shop minimums. Preserve those overrides
+      // on save; an explicit null restores the shared minimum for that shop.
+      const shops=rows.map(({minimumPurchase:shopMinimum,...row})=>{
+        const value=shopMinimum===undefined?(old.shops||[]).find(s=>s.merchantId===row.merchantId)?.minimumPurchase:shopMinimum;
+        return {...row,...(value==null?{}:{minimumPurchase:money(value,10000000)}),name:merchants.data.find(m=>m.id===row.merchantId).name};
+      });
+      const next = { enabled: req.body.enabled, minimumPurchase, shops, revision: Number(old.revision || 0) + 1, updatedAt: new Date().toISOString(), updatedBy: req.auth.profile.id };
       tx.set(ref, next);
       tx.set(db.collection('ae_campaign_discount_audit').doc(), { ...next, previousRevision: old.revision || 0 });
     });
