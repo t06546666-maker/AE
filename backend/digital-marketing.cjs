@@ -47,7 +47,7 @@ function registerDigitalMarketing(app, { auth, adminRole, database, supabase, bc
           try {
             await supabase.from('expense_members').upsert({
               profile_id: userId,
-              department: 'Marketing',
+              department: role === 'sales' ? 'Sales' : 'Digital Marketing',
               active: true,
             }, { onConflict: 'profile_id' });
           } catch {}
@@ -266,6 +266,22 @@ function registerDigitalMarketing(app, { auth, adminRole, database, supabase, bc
   });
 
   // 5. Admin assigns project to Digital Marketer
+  // Allow the original sales author to repair a missing attachment without creating another brief.
+  app.patch('/api/digital-marketing/requests/:id/reference', auth, async (req, res) => {
+    try {
+      const uid = req.auth?.user?.id || req.auth?.profile?.id || req.user?.id || req.user?.uid || '';
+      const role = req.auth?.profile?.role || req.user?.role;
+      const ref = (await col()).doc(req.params.id);
+      const saved = await ref.get();
+      if (!saved.exists) return res.status(404).json({error:'Poster request not found'});
+      if (role !== 'admin' && (!uid || saved.data().createdByUid !== uid)) return res.status(403).json({error:'Only the creator or Admin can change this reference'});
+      const url = String(req.body?.referenceImageUrl || '').trim();
+      if (!/^https:\/\//i.test(url)) return res.status(400).json({error:'Upload and attach a saved reference file first'});
+      await ref.update({referenceImageUrl:url,updatedAt:new Date().toISOString()});
+      res.json({ok:true});
+    } catch (err) { res.status(500).json({error:err.message}); }
+  });
+
   app.patch('/api/digital-marketing/requests/:id/assign', ...admin, async (req, res) => {
     try {
       const { assignedToUid, assignedToName } = req.body || {};
@@ -426,6 +442,8 @@ function registerDigitalMarketing(app, { auth, adminRole, database, supabase, bc
   function resolveDmMime(fileName, rawMime) {
     let detectedMime = String(rawMime || 'application/octet-stream').split(';')[0].trim().toLowerCase() || 'application/octet-stream';
     const extLower = (String(fileName || '').split('.').pop() || '').toLowerCase();
+    const mediaMimes = { jpg:'image/jpeg', jpeg:'image/jpeg', png:'image/png', webp:'image/webp', gif:'image/gif', heic:'image/heic', heif:'image/heif', mp4:'video/mp4', mov:'video/quicktime', webm:'video/webm' };
+    if (detectedMime === 'application/octet-stream' && mediaMimes[extLower]) detectedMime = mediaMimes[extLower];
     if (detectedMime === 'application/octet-stream' && DM_DOC_MIMES[extLower]) {
       detectedMime = DM_DOC_MIMES[extLower];
     }

@@ -4,7 +4,7 @@ const serverSource = require('node:fs').readFileSync(require('node:path').join(_
 assert.match(serverSource, /registerDigitalMarketing\(app, \{[^\n]*database: checkoutBillDatabase/, 'Server registration must use the available lazy database provider');
 (async () => {
   const routes = new Map();
-  const app = Object.fromEntries(['get', 'post', 'patch'].map(method => [method, (path, ...handlers) => routes.set(method + path, handlers.at(-1))]));
+  const app = Object.fromEntries(['get', 'post', 'patch', 'delete'].map(method => [method, (path, ...handlers) => routes.set(method + path, handlers.at(-1))]));
   let calls = 0;
   let fail = false;
   registerDigitalMarketing(app, { auth() {}, database: async () => {

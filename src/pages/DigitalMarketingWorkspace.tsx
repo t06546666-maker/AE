@@ -158,7 +158,10 @@ export const DigitalMarketingWorkspace: React.FC<{ user: any; onLogout?: () => v
   useEffect(() => {
     load();
     const timer = setInterval(() => setNowMs(Date.now()), 1000);
-    return () => clearInterval(timer);
+    const refresh = () => { void apiFetch<{requests:PosterRequest[]}>('/api/digital-marketing/requests').then(result => setRequests(result.requests || [])).catch(() => {}); };
+    const requestsTimer = setInterval(refresh, 30000);
+    window.addEventListener('focus', refresh);
+    return () => { clearInterval(timer); clearInterval(requestsTimer); window.removeEventListener('focus', refresh); };
   }, []);
 
   const handlePunchIn = async () => {
@@ -621,6 +624,7 @@ export const DigitalMarketingWorkspace: React.FC<{ user: any; onLogout?: () => v
                           </button>
                         </div>
                         {r.details && <p className="text-xs text-slate-500">{r.details}</p>}
+                        {!r.referenceImageUrl && <p className="text-xs text-amber-700">No reference photo was attached to this brief. Ask Sales to add the original photo.</p>}
                         {r.referenceImageUrl && (
                           isVideoUrl(r.referenceImageUrl) ? (
                             <video src={r.referenceImageUrl} controls className="max-h-32 rounded-xl border" />

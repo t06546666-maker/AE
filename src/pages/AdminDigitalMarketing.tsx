@@ -705,6 +705,7 @@ export const AdminDigitalMarketing: React.FC = () => {
                           </span>
                         </div>
                         {r.details && <p className="text-xs text-slate-500">{r.details}</p>}
+                        {!r.referenceImageUrl && <p className="text-xs text-amber-700">No reference photo attached. Sales can add it to the existing brief.</p>}
                         {r.referenceImageUrl && (
                           <div className="pt-2 flex items-center gap-3 flex-wrap">
                             <span className="text-[11px] font-semibold text-slate-500 uppercase">Reference:</span>

@@ -3952,7 +3952,7 @@ app.post('/api/auth/login', async (req, res) => {
         try {
           await supabaseAdmin.from('expense_members').upsert({
             profile_id: data.user.id,
-            department: 'Marketing',
+            department: 'Digital Marketing',
             active: true,
           }, { onConflict: 'profile_id' });
         } catch {}

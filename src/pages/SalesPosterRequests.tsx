@@ -39,8 +39,10 @@ export const SalesPosterRequests: React.FC = () => {
   const [referenceImageUrl, setReferenceImageUrl] = useState('');
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState('');
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
+  const [repairingId, setRepairingId] = useState('');
 
   const load = async () => {
     try {
@@ -59,13 +61,24 @@ export const SalesPosterRequests: React.FC = () => {
     load();
   }, []);
 
+  const repairReference = async (id: string, file?: File) => {
+    if (!file) return;
+    setRepairingId(id); setSubmitError('');
+    try {
+      const url = await uploadDigitalMarketingMedia(file);
+      await apiFetch(`/api/digital-marketing/requests/${encodeURIComponent(id)}/reference`, {method:'PATCH',body:JSON.stringify({referenceImageUrl:url})});
+      await load();
+    } catch (error) { setSubmitError(error instanceof Error ? error.message : 'Could not attach photo. Please retry.'); }
+    finally { setRepairingId(''); }
+  };
+
   const togglePlatform = (p: string) => {
     setPlatforms((prev) => (prev.includes(p) ? prev.filter((x) => x !== p) : [...prev, p]));
   };
 
-  const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const uploadReference = async (file: File) => {
+    setSelectedFile(file);
+    setReferenceImageUrl('');
     setUploadError('');
     setUploading(true);
     try {
@@ -75,13 +88,17 @@ export const SalesPosterRequests: React.FC = () => {
       setUploadError(err?.message || 'Upload failed. Please try again.');
     } finally {
       setUploading(false);
-      e.target.value = '';
     }
+  };
+  const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (file) await uploadReference(file);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title || uploading) return;
+    if (!title || uploading || uploadError || (selectedFile && !referenceImageUrl)) return;
     setSubmitError('');
     setSubmitting(true);
     try {
@@ -100,6 +117,7 @@ export const SalesPosterRequests: React.FC = () => {
       setDetails('');
       setDeadline('');
       setReferenceImageUrl('');
+      setSelectedFile(null);
       setUploadError('');
       await load();
     } catch (err: any) {
@@ -167,8 +185,9 @@ export const SalesPosterRequests: React.FC = () => {
               <input type="file" accept="image/*,video/*" onChange={handleFile} className="hidden" />
             </label>
             {uploadError && (
-              <div className="mt-1 text-xs font-medium text-rose-600">{uploadError}</div>
+              <div className="mt-1 text-xs font-medium text-rose-600" role="alert">{uploadError} {selectedFile && <button type="button" onClick={() => void uploadReference(selectedFile)} disabled={uploading}>Retry upload</button>}</div>
             )}
+            {selectedFile && <div className="mt-1 text-xs">{selectedFile.name} · {uploading ? 'Uploading…' : referenceImageUrl ? 'Attached' : 'Not attached'} <button type="button" disabled={uploading} onClick={() => { setSelectedFile(null); setReferenceImageUrl(''); setUploadError(''); }}>Remove attachment</button></div>}
             {referenceImageUrl && (
               isVideoUrl(referenceImageUrl) ? (
                 <video src={referenceImageUrl} controls className="mt-2 max-h-32 rounded-xl border w-full" />
@@ -201,7 +220,7 @@ export const SalesPosterRequests: React.FC = () => {
           )}
           <button
             type="submit"
-            disabled={submitting || uploading}
+            disabled={submitting || uploading || !!uploadError || !!(selectedFile && !referenceImageUrl)}
             className="w-full py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700 disabled:opacity-50 flex items-center justify-center gap-2"
           >
             <Send className="w-4 h-4" />
@@ -254,7 +273,8 @@ export const SalesPosterRequests: React.FC = () => {
                   return true;
                 })
                 .map((r) => (
-                <div key={r.id} className="p-4 flex items-center justify-between gap-4">
+                <div key={r.id} className="p-4 flex items-center justify-between gap-4 flex-wrap">
+                  {!r.referenceImageUrl && <label className="text-xs text-indigo-700 cursor-pointer">{repairingId===r.id ? 'Attaching photo…' : 'No reference attached · Add photo'}<input type="file" className="hidden" accept="image/*,video/*" disabled={!!repairingId} onChange={e=>{void repairReference(r.id,e.target.files?.[0]);e.target.value='';}} /></label>}
                   <div className="flex items-center gap-3">
                     {r.finalPosterUrl || r.referenceImageUrl ? (
                       isVideoUrl(r.finalPosterUrl || r.referenceImageUrl) ? (

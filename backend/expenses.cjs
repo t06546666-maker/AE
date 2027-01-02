@@ -2,7 +2,7 @@ const multer=require('multer');
 const crypto=require('node:crypto');
 const {validNewPassword,PASSWORD_HELP}=require('./password-policy.cjs');
 const {summarize,filters:reportFilters}=require('./expense-reports.cjs');
-const departments=['Accounts','Developer','Field Manager','HR','Marketing','Other'];
+const departments=['Accounts','Developer','Digital Marketing','Sales','Field Manager','HR','Marketing','Other'];
 const categories=['Petrol/Fuel','Travel','IT Support','Marketing','Office Supplies','Other'];
 const statuses=['draft','submitted','corrections','approved','rejected','paid','cancelled'];
 const uuid=value=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
@@ -18,8 +18,8 @@ function registerExpenses(app,{db,auth,requireAuth,requireRole,notifyProfile,not
  const wrap=fn=>async(req,res)=>{try{await fn(req,res)}catch(error){console.warn('Expense request failed:',error.code||error.message);res.status(error.status||503).json({error:error.status?error.message:'Expenses unavailable. Check the expense migration and retry.'})}};
  const fail=(message,status=400)=>{throw Object.assign(Error(message),{status})};
  async function member(profile){
-  if(profile.role==='field_manager'){
-   const added=await db.from('expense_members').upsert({profile_id:profile.id,department:'Field Manager'},{onConflict:'profile_id',ignoreDuplicates:true});if(added.error)throw added.error;
+  if(['field_manager','digital_marketing'].includes(profile.role)){
+   const added=await db.from('expense_members').upsert({profile_id:profile.id,department:profile.role==='field_manager'?'Field Manager':'Digital Marketing'},{onConflict:'profile_id',ignoreDuplicates:true});if(added.error)throw added.error;
   }
   const result=await db.from('expense_members').select('*').eq('profile_id',profile.id).maybeSingle();if(result.error)throw result.error;return result.data;
  }
